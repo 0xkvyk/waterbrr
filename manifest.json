@@ -23,6 +23,8 @@
         "https://gemini.google.com/*"
       ],
       "js": [
+        "src/tokenizer.js",
+        "src/adapters.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
