@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.crx
+*.pem
+*.zip
+.env
+.env.*
+.DS_Store
+Thumbs.db
