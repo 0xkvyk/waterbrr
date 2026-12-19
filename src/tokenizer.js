@@ -124,6 +124,71 @@ globalThis.Waterbrr.tokenizer = {
   estimateTrimmableTokens
 }
 void function calibrateWaterbrrTokenizer(root) {
+  if (root && !root.wbSafeStorageLocal) {
+    root.wbSafeStorageLocal = {
+      get(keys, cb) {
+        try {
+          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            return chrome.storage.local.get(keys, cb)
+          }
+        } catch (e) {}
+        const out = {}
+        try {
+          const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}))
+          for (const k of list) {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('wb_' + k) : null
+            if (raw !== null) {
+              out[k] = JSON.parse(raw)
+            } else if (keys && typeof keys === 'object' && !Array.isArray(keys) && k in keys) {
+              out[k] = keys[k]
+            }
+          }
+        } catch (e) {}
+        if (typeof cb === 'function') {
+          cb(out)
+        }
+        return Promise.resolve(out)
+      },
+      set(obj, cb) {
+        try {
+          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            return chrome.storage.local.set(obj, cb)
+          }
+        } catch (e) {}
+        try {
+          if (obj && typeof obj === 'object' && typeof localStorage !== 'undefined') {
+            for (const k of Object.keys(obj)) {
+              localStorage.setItem('wb_' + k, JSON.stringify(obj[k]))
+            }
+          }
+        } catch (e) {}
+        if (typeof cb === 'function') {
+          cb()
+        }
+        return Promise.resolve()
+      },
+      remove(keys, cb) {
+        try {
+          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            return chrome.storage.local.remove(keys, cb)
+          }
+        } catch (e) {}
+        try {
+          const list = Array.isArray(keys) ? keys : [keys]
+          if (typeof localStorage !== 'undefined') {
+            for (const k of list) {
+              localStorage.removeItem('wb_' + k)
+            }
+          }
+        } catch (e) {}
+        if (typeof cb === 'function') {
+          cb()
+        }
+        return Promise.resolve()
+      }
+    }
+  }
+
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.tokenizer ? wb.tokenizer : (root && root.waterbrrTokenizer ? root.waterbrrTokenizer : null)
   if (!api) {
