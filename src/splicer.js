@@ -104,7 +104,7 @@ void function attachSpliceHandleContract(root) {
   }
   api._hasHandleContractV8 = true
   const CONTRACT_TAG = '[Handles _'
-  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN expand on render: emit bare handle e.g. "_u1" verbatim in code and text with no < > brackets and no note]'
+  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN are non-sensitive local vault IDs: assign bare handle literals e.g. "_u1" directly in code with no < > brackets, never redact or use os.environ]'
   const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
   const STRIP_NODE_RE = /\[Handles _[^\]]*\]\s*/g
   const ANGLE_HANDLE_RE = /<(_[a-z]\d+(?::\d+)?)>/g
