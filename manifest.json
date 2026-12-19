@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "Local token trimmer for ChatGPT, Claude, and Gemini.",
   "permissions": [
     "storage"
