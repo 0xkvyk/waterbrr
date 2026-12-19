@@ -1,4 +1,4 @@
-// LevyPrune: Query-scented BM25 + Levy-step sentence foraging with hard Anti-Rebound Gate
+// LevyPrune: Query-scented BM25 foraging plus sensory habituation for JSON and logs
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const PHRASE_RULES = [
@@ -40,6 +40,123 @@ const STOPWORDS = new Set([
 const ANTI_REBOUND_REGEX = /\b(?:not|never|no|none|neither|nor|must|shall|only|except|unless|without|cannot|disallow|forbid|require|required|mandatory|exact|strictly)\b|[<>!=]=|\d+(?:\.\d+)?%?|_[tuapihe]\d+|`[^`]+`/i
 const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refactor|write|list|find|identify|calculate|why|how|what|where|when|which)\b/i
 
+const SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|unauthorized|timeout|invalid)\b|"status"\s*:\s*[45]\d\d\b|"ok"\s*:\s*false\b|"success"\s*:\s*false\b/i
+const LOG_LINE_REGEX = /^(?:\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\d{2}:\d{2}:\d{2}(?:\.\d+)?\b|\[?(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|PASS|FAIL|OK)\]?(?:[\s:\]]|$)|(?:GET|POST|PUT|DELETE|PATCH)\s+\/\S+\s+\d{3}\b)/i
+const LOG_SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|timeout|unhandled)\b|\s[45]\d\d(?:\s|$)/i
+
+function habituateJsonNode(node, depth) {
+  if (depth > 6 || node === null || typeof node !== 'object') return node
+  if (Array.isArray(node)) {
+    const len = node.length
+    if (len <= 6) {
+      return node.map((item) => habituateJsonNode(item, depth + 1))
+    }
+    const kept = []
+    let omitted = 0
+    let idx = 0
+    while (idx < len) {
+      const item = node[idx]
+      const serialized = typeof item === 'string' ? item : JSON.stringify(item)
+      const isBoundary = idx === 0 || idx === len - 1
+      const isSalient = Boolean(serialized && SALIENCE_REGEX.test(serialized))
+      if (isBoundary || isSalient) {
+        if (omitted > 0) {
+          kept.push({ _habituated_routine_items: omitted })
+          omitted = 0
+        }
+        kept.push(habituateJsonNode(item, depth + 1))
+      } else {
+        omitted += 1
+      }
+      idx += 1
+    }
+    if (omitted > 0) {
+      kept.push({ _habituated_routine_items: omitted })
+    }
+    return kept
+  }
+  const outObj = {}
+  for (const key of Object.keys(node)) {
+    outObj[key] = habituateJsonNode(node[key], depth + 1)
+  }
+  return outObj
+}
+
+function tryCompactJson(block) {
+  const trimmed = block.trim()
+  if (
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      const habituated = habituateJsonNode(parsed, 0)
+      return JSON.stringify(habituated)
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+function habituateLogLines(text) {
+  const lines = text.split('\n')
+  if (lines.length < 10) return text
+
+  let nonEmpty = 0
+  let logLike = 0
+  for (const line of lines) {
+    const t = line.trim()
+    if (!t) continue
+    nonEmpty += 1
+    if (LOG_LINE_REGEX.test(t)) logLike += 1
+  }
+  if (nonEmpty < 10 || logLike / nonEmpty < 0.6) return text
+
+  const len = lines.length
+  const keep = new Uint8Array(len)
+  keep[0] = 1
+  keep[1] = 1
+  keep[len - 2] = 1
+  keep[len - 1] = 1
+
+  let i = 0
+  while (i < len) {
+    if (LOG_SALIENCE_REGEX.test(lines[i]) || lines[i].includes('?')) {
+      if (i > 0) keep[i - 1] = 1
+      keep[i] = 1
+      if (i + 1 < len) keep[i + 1] = 1
+    }
+    i += 1
+  }
+
+  const out = []
+  let cur = 0
+  while (cur < len) {
+    if (keep[cur]) {
+      out.push(lines[cur])
+      cur += 1
+      continue
+    }
+    let end = cur
+    while (end < len && !keep[end]) {
+      end += 1
+    }
+    const span = end - cur
+    if (span >= 3) {
+      out.push(`[... ${span} routine log lines habituated ...]`)
+    } else {
+      let k = cur
+      while (k < end) {
+        out.push(lines[k])
+        k += 1
+      }
+    }
+    cur = end
+  }
+  return out.join('\n')
+}
+
 function stemToken(word) {
   let w = word.toLowerCase().replace(/[^a-z0-9]/g, '')
   if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3)
@@ -77,7 +194,7 @@ function splitSentences(text) {
 
 function levyForageProse(text) {
   const wordCount = text.trim().split(/\s+/).length
-  if (wordCount < 95) return text
+  if (wordCount < 90) return text
 
   const sentences = splitSentences(text)
   if (sentences.length < 6) return text
@@ -96,15 +213,19 @@ function levyForageProse(text) {
   }
   const avgDl = Math.max(1, totalTerms / n)
 
-  // Extract query scent from explicit questions, imperatives, and final instruction sentence
   const queryTerms = new Set()
+  let hasExplicitQuery = false
   sentences.forEach((s, idx) => {
-    if (s.text.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(s.text) || idx === n - 1) {
+    if (s.text.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(s.text)) {
+      hasExplicitQuery = true
       for (const t of docTerms[idx]) queryTerms.add(t)
     }
   })
 
-  // Fallback to top IDF-TF centroid terms if prose has no explicit question
+  if (!hasExplicitQuery) {
+    for (const t of docTerms[n - 1]) queryTerms.add(t)
+  }
+
   if (queryTerms.size < 2) {
     const tfGlobal = new Map()
     for (const terms of docTerms) {
@@ -117,7 +238,6 @@ function levyForageProse(text) {
     for (const [t] of ranked) queryTerms.add(t)
   }
 
-  // Score each sentence using BM25 + positional boundary prior
   const scores = sentences.map((s, idx) => {
     const terms = docTerms[idx]
     if (terms.length === 0) return 0
@@ -134,20 +254,21 @@ function levyForageProse(text) {
       const idf = Math.log(1 + (n - docFreq + 0.5) / (docFreq + 0.5))
       bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (terms.length / avgDl))))
     }
-    const posBonus = idx === 0 || idx === n - 1 ? 2.5 : idx === 1 ? 0.6 : 0
+    if (bm25 === 0) return 0
+    const posBonus = idx === 0 || idx === n - 1 ? 1.2 : 0
     return bm25 + posBonus
   })
 
   const keep = new Uint8Array(n)
-  const rankedIndices = Array.from({ length: n }, (_, i) => i)
+  const rankedIndices = Array.from({ length: n }, (_, idx) => idx)
 
-  // Step 1: Hard Anti-Rebound Gate (always retain constraints, numbers, questions, headings, endpoints)
   let keptCount = 0
-  for (let i = 0; i < n; i += 1) {
+  let i = 0
+  while (i < n) {
     const s = sentences[i]
     if (
-      i === 0 ||
       i === n - 1 ||
+      (i === 0 && !hasExplicitQuery) ||
       s.isStructural ||
       s.text.includes('?') ||
       IMPERATIVE_ANCHOR_REGEX.test(s.text) ||
@@ -156,10 +277,10 @@ function levyForageProse(text) {
       keep[i] = 1
       keptCount += 1
     }
+    i += 1
   }
 
-  // Step 2: Retain top BM25 query-scented sentences up to 52% target budget
-  const targetKeep = Math.max(keptCount, Math.ceil(n * 0.52))
+  const targetKeep = Math.max(keptCount, Math.ceil(n * 0.45))
   rankedIndices.sort((a, b) => scores[b] - scores[a])
   for (const idx of rankedIndices) {
     if (keptCount >= targetKeep) break
@@ -169,52 +290,43 @@ function levyForageProse(text) {
     }
   }
 
-  // Step 3: Levy-step structural bridge across long dropped voids (>= 4 consecutive dropped sentences)
   let gapStart = -1
-  for (let i = 0; i < n; i += 1) {
-    if (!keep[i]) {
-      if (gapStart === -1) gapStart = i
+  let cur = 0
+  while (cur < n) {
+    if (!keep[cur]) {
+      if (gapStart === -1) gapStart = cur
     } else {
-      if (gapStart !== -1 && i - gapStart >= 4) {
-        let bestIdx = gapStart + Math.floor((i - gapStart) / 2)
-        let bestVal = -1
-        for (let g = gapStart; g < i; g += 1) {
+      if (gapStart !== -1 && cur - gapStart >= 5) {
+        let bestIdx = -1
+        let bestVal = 0
+        let g = gapStart
+        while (g < cur) {
           if (scores[g] > bestVal) {
             bestVal = scores[g]
             bestIdx = g
           }
+          g += 1
         }
-        keep[bestIdx] = 1
+        if (bestIdx !== -1) keep[bestIdx] = 1
       }
       gapStart = -1
     }
+    cur += 1
   }
 
   const out = []
-  for (let i = 0; i < n; i += 1) {
-    if (!keep[i]) continue
-    if (out.length > 0 && sentences[i].isLineStart) {
-      out.push('\n' + sentences[i].text)
-    } else {
-      out.push(sentences[i].text)
+  let outIdx = 0
+  while (outIdx < n) {
+    if (keep[outIdx]) {
+      if (out.length > 0 && sentences[outIdx].isLineStart) {
+        out.push('\n' + sentences[outIdx].text)
+      } else {
+        out.push(sentences[outIdx].text)
+      }
     }
+    outIdx += 1
   }
   return out.join(' ').replace(/ \n/g, '\n')
-}
-
-function tryCompactJson(block) {
-  const trimmed = block.trim()
-  if (
-    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-    (trimmed.startsWith('[') && trimmed.endsWith(']'))
-  ) {
-    try {
-      return JSON.stringify(JSON.parse(trimmed))
-    } catch {
-      return null
-    }
-  }
-  return null
 }
 
 function compactCodeBlock(fenced) {
@@ -226,8 +338,10 @@ function compactCodeBlock(fenced) {
     const min = tryCompactJson(body)
     if (min) return '```' + match[1] + '\n' + min + '\n```'
   }
-  // Strip decorative comment banners and collapse multiple blank lines inside Turn-1 code blocks
-  const cleaned = body
+  const logFolded = !lang || lang === 'log' || lang === 'txt' || lang === 'text' || lang === 'console'
+    ? habituateLogLines(body)
+    : body
+  const cleaned = logFolded
     .split('\n')
     .filter((line) => !/^\s*(?:\/\/|#)\s*[-=*_]{4,}\s*$/.test(line))
     .join('\n')
@@ -256,7 +370,8 @@ function pruneProseSegment(seg) {
     out = out.replace(regex, replacement)
   }
   out = compactMarkdownTables(out)
-  out = levyForageProse(out)
+  const afterLogs = habituateLogLines(out)
+  out = afterLogs !== out ? afterLogs : levyForageProse(out)
   out = out.replace(/[ \t]{2,}/g, ' ')
   out = out.replace(/\n{3,}/g, '\n\n')
   return out.trim()
