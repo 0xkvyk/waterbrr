@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Local token trimmer for ChatGPT, Claude, and Gemini.",
   "permissions": [
     "storage"
@@ -25,6 +25,7 @@
       "js": [
         "src/tokenizer.js",
         "src/vault.js",
+        "src/pruner.js",
         "src/splicer.js",
         "src/differ.js",
         "src/imagepack.js",
