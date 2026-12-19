@@ -1,4 +1,4 @@
-// Coordinate pruner, splicer, differ, and logged-in file input image optimization
+// Coordinate pruner, splicer, differ, and preserve green image badge after Ctrl+V keyup
 const state = {
   enabled: true,
   savedTotal: 0,
@@ -7,6 +7,7 @@ const state = {
   bypassNextSend: false,
   isInternalWrite: false,
   isInternalUpload: false,
+  imageNoteUntil: 0,
   pendingSentRaw: null
 }
 
@@ -152,7 +153,7 @@ function attachFileToHost(file, targetEl) {
     fileInput.dispatchEvent(new Event('change', { bubbles: true }))
     setTimeout(() => {
       state.isInternalUpload = false
-    }, 80)
+    }, 350)
     return true
   }
   if (targetEl) {
@@ -162,7 +163,7 @@ function attachFileToHost(file, targetEl) {
     targetEl.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
     setTimeout(() => {
       state.isInternalUpload = false
-    }, 80)
+    }, 350)
     return true
   }
   return false
@@ -182,17 +183,33 @@ function extractClipboardImage(clipboardData) {
 }
 
 function installInterceptors() {
-  const onEditorActivity = (e) => {
-    if (state.isInternalWrite) return
-    if (e && e.target) {
-      globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
-    }
-    state.lastActionNote = ''
-    refreshStats()
-  }
+  document.addEventListener(
+    'input',
+    (e) => {
+      if (state.isInternalWrite || state.isInternalUpload) return
+      if (e && e.target) {
+        globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
+      }
+      if (Date.now() > state.imageNoteUntil) {
+        state.lastActionNote = ''
+      }
+      refreshStats()
+    },
+    true
+  )
 
-  document.addEventListener('input', onEditorActivity, true)
-  document.addEventListener('keyup', onEditorActivity, true)
+  document.addEventListener(
+    'keyup',
+    (e) => {
+      if (state.isInternalWrite || state.isInternalUpload) return
+      if (e && e.target) {
+        globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
+      }
+      refreshStats()
+    },
+    true
+  )
+
   document.addEventListener('focusin', refreshStats, true)
 
   document.addEventListener(
@@ -204,21 +221,16 @@ function installInterceptors() {
       if (state.enabled && e.clipboardData) {
         const imgFile = extractClipboardImage(e.clipboardData)
         if (imgFile) {
-          const fileInput = findImageFileInput()
-          if (!fileInput && location.hostname === 'chatgpt.com') {
-            state.lastActionNote = 'log in to attach img'
-            renderPill('', 0)
-            return
-          }
           e.preventDefault()
           e.stopImmediatePropagation()
+          state.imageNoteUntil = Date.now() + 1200
           globalThis.Waterbrr.imagepack.optimizeImageFile(imgFile).then((res) => {
             if (res.changed && res.savedTokens > 0) {
               state.savedTotal += res.savedTokens
               state.lastActionNote = `-${res.savedTokens} img tok`
               chrome.storage.local.set({ savedTokens: state.savedTotal })
             } else {
-              state.lastActionNote = 'img optimal'
+              state.lastActionNote = 'img optimal (0 margin)'
             }
             attachFileToHost(res.file, targetEl)
             refreshStats()
@@ -243,8 +255,13 @@ function installInterceptors() {
       const f = inp.files[0]
       if (!f.type.startsWith('image/')) return
 
+      state.imageNoteUntil = Date.now() + 1200
       globalThis.Waterbrr.imagepack.optimizeImageFile(f).then((res) => {
-        if (!res.changed || res.savedTokens <= 0) return
+        if (!res.changed || res.savedTokens <= 0) {
+          state.lastActionNote = 'img optimal (0 margin)'
+          refreshStats()
+          return
+        }
         const dt = new DataTransfer()
         dt.items.add(res.file)
         state.isInternalUpload = true
@@ -256,7 +273,7 @@ function installInterceptors() {
         setTimeout(() => {
           state.isInternalUpload = false
           refreshStats()
-        }, 80)
+        }, 350)
       })
     },
     true
@@ -353,7 +370,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'waterbrr v0.4.0 · Click to optimize · Shift+Click to toggle'
+  pill.title = 'waterbrr v0.4.1 · Click to optimize · Shift+Click to toggle'
 
   Object.assign(pill.style, {
     position: 'fixed',
