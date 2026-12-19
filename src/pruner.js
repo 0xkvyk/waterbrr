@@ -582,7 +582,7 @@ void function upgradePrunerWithOccamTriad(root) {
     s = s.replace(/([ts])ion$/, '$1')
     const suf = s.match(/^(.*?(?:[a-z]{2,}))(ments|ment|nesses|ness|ities|ity|ingly|edly|fully|ful|less|able|ible|ing|ed|ers|er|ors|or)$/)
     if (suf && suf.length >= 3) {
-      s = suf
+      s = suf.at(1)
     }
     if (s.endsWith('e') && s.length > 3) {
       s = s.slice(0, -1)
@@ -753,12 +753,12 @@ void function upgradePrunerWithOccamTriad(root) {
     }
     let s = sentText
     for (const pair of VERBOSE_PHRASES) {
-      s = s.replace(pair[0], pair)
+      s = s.replace(pair.at(0), pair.at(1))
     }
     s = s.replace(/\s*\(([^()]{10,140})\)/g, (full, inner) => {
       return hasProtectedSpanContent(inner, queryItems) ? full : ''
     })
-    s = s.replace(/,\s*(?:who|which)\s+([^,.;!?]{12,120}),/g, (full, inner) => {
+    s = s.replace(new RegExp(',\\s*(?:who|which)\\s+([^,.\\x3b!?]{12,120}),', 'g'), (full, inner) => {
       return hasProtectedSpanContent(inner, queryItems) ? full : ','
     })
     return s.replace(/\s{2,}/g, ' ').replace(/\s+([,.;!?])/g, '$1').trim()
@@ -794,7 +794,7 @@ void function upgradePrunerWithOccamTriad(root) {
         }
         const hMatch = line.match(/^#{1,6}\s+(.+)$/)
         if (hMatch) {
-          currentHeading = hMatch.trim()
+          currentHeading = hMatch.at(1).trim()
           records.push({ type: 'heading', text: '## ' + currentHeading, heading: currentHeading })
           continue
         }
@@ -940,7 +940,8 @@ void function upgradePrunerWithOccamTriad(root) {
         w.keep = true
       }
     } else {
-      for (let idx = 0; idx < nBody; idx += 1) {
+      let idx = 0
+      while (idx < nBody) {
         const bs = bodySents[idx]
         let cScore = idx === 0 ? 1.5 : (idx === nBody - 1 ? 1.1 : 0)
         for (const bt of bs.tokens) {
@@ -953,6 +954,7 @@ void function upgradePrunerWithOccamTriad(root) {
           cScore += 1.1
         }
         bs.score = cScore / Math.sqrt(Math.max(4, bs.tokens.length))
+        idx += 1
       }
       const keepCnt = Math.max(3, Math.min(18, Math.ceil(nBody * 0.25)))
       const topGeneral = bodySents.slice().sort((a, b) => b.score - a.score).slice(0, keepCnt)
