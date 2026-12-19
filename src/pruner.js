@@ -513,3 +513,142 @@ function pruneText(text) {
 globalThis.Waterbrr.pruner = {
   pruneText
 }
+
+void function shieldUnfencedCodeInPruner(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.pruner ? wb.pruner : (root && root.waterbrrPruner ? root.waterbrrPruner : null)
+  if (!api || api._hasCodeShieldV9) {
+    return
+  }
+  api._hasCodeShieldV9 = true
+
+  const FENCE = String.fromCharCode(96, 96, 96)
+  const SHIELD_OPEN = FENCE + 'wb_shield'
+  const FENCE_SPLIT_RE = new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g')
+  const SHIELD_STRIP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
+  const SHIELD_TAG_RE = new RegExp(SHIELD_OPEN, 'g')
+  const DOT_SENTINEL = '\uE000'
+  const DOT_PROTECT_RE = /(\S)\.(\S)/g
+  const DOT_RESTORE_RE = /\uE000/g
+
+  const LOG_LINE_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}:\d{2}:\d{2}|\[?\d{4}-)|\b(?:INFO|WARN|WARNING|ERROR|DEBUG|TRACE)\s+\[/
+  const MD_LIST_RE = /^\s*(?:[*+-]|\d+\.)\s|^\s*#+\s|^\s*\[(?!SUPERSEDES\b)/
+  const CODE_HEAD_RE = /^(?:def\s+\w+|class\s+\w+|function\s+\w+|const\s+\w+\s*=|let\s+\w+\s*=|var\s+\w+\s*=|import\s+[A-Za-z_{(*]|from\s+[A-Za-z_][\w.]*\s+import\s+|return(?:\s+[^\n]+|$)|if\s+.+:|if\s*\(.+\)\s*\{?|elif\s+.+:|else\s*[:{]|for\s+.+:|for\s*\(.+\)\s*\{?|while\s+.+:|while\s*\(.+\)\s*\{?|try\s*[:{]|except(?:\s|:)|catch\s*\(|finally\s*[:{]|async\s+(?:def|function)\s+|export\s+(?:default\s+|function\s+|const\s+|class\s+)|fn\s+\w+\s*\(|package\s+\w+|#include\s*[<"]|@@\s+-\d|[+-]{3}\s+\S|\[SUPERSEDES\b|\}$|\}\s*else\b|[+-]\s*(?:max_|min_|def\s|return\s|const\s|let\s|if\s))/
+  const CODE_STMT_RE = /^(?:[A-Za-z_]\w*\s*(?:\+|-|\*|\/)?=\s+\S|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\s*\()/
+
+  function isCodeLine(ln) {
+    const s = ln.trim()
+    if (!s || LOG_LINE_RE.test(s) || MD_LIST_RE.test(ln)) {
+      return false
+    }
+    if (s.endsWith('?') && !s.startsWith('#') && !s.startsWith('//')) {
+      return false
+    }
+    return CODE_HEAD_RE.test(s) || CODE_STMT_RE.test(s)
+  }
+
+  function wrapUnfencedForPruner(rawText) {
+    if (!rawText || typeof rawText !== 'string' || rawText.includes(SHIELD_OPEN)) {
+      return rawText
+    }
+    const normText = rawText.replace(/\r\n/g, '\n')
+    const parts = normText.split(FENCE_SPLIT_RE)
+    let pIdx = 0
+    while (pIdx < parts.length) {
+      const chunk = parts[pIdx]
+      if (!chunk.startsWith(FENCE)) {
+        const lines = chunk.split('\n')
+        const n = lines.length
+        const out = []
+        let i = 0
+        while (i < n) {
+          if (isCodeLine(lines[i])) {
+            let j = i
+            let codeCnt = 0
+            let lastCodeJ = i
+            while (j < n) {
+              const trimmed = lines[j].trim()
+              if (!trimmed) {
+                j += 1
+                continue
+              }
+              if (isCodeLine(lines[j]) || lines[j].startsWith('@@ ') || lines[j].startsWith('+') || lines[j].startsWith('-')) {
+                codeCnt += 1
+                lastCodeJ = j
+                j += 1
+              } else {
+                break
+              }
+            }
+            if (codeCnt >= 4 || lines[i].trim().startsWith('[SUPERSEDES')) {
+              out.push(SHIELD_OPEN)
+              let k = i
+              while (k <= lastCodeJ) {
+                out.push(lines[k])
+                k += 1
+              }
+              out.push(FENCE)
+              i = lastCodeJ + 1
+              continue
+            }
+          }
+          out.push(lines[i].replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2').replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2'))
+          i += 1
+        }
+        parts[pIdx] = out.join('\n')
+      }
+      pIdx += 1
+    }
+    return parts.join('')
+  }
+
+  function unwrapShield(text) {
+    if (!text || typeof text !== 'string') {
+      return text
+    }
+    let clean = text.replace(DOT_RESTORE_RE, '.')
+    if (clean.includes(SHIELD_OPEN)) {
+      clean = clean.replace(SHIELD_STRIP_RE, '$1')
+    }
+    return clean
+  }
+
+  root._wbAutoFenceCode = function autoFenceForDiffer(text) {
+    if (!text || typeof text !== 'string' || text.includes(FENCE) || text.includes('[SUPERSEDES')) {
+      return text
+    }
+    const wrapped = wrapUnfencedForPruner(text).replace(DOT_RESTORE_RE, '.')
+    if (!wrapped.includes(SHIELD_OPEN)) {
+      return text
+    }
+    return wrapped.replace(SHIELD_TAG_RE, FENCE)
+  }
+
+  for (const key of Object.keys(api)) {
+    if (typeof api[key] !== 'function') {
+      continue
+    }
+    const orig = api[key].bind(api)
+    api[key] = function shieldedPrunerFn() {
+      const args = Array.prototype.slice.call(arguments)
+      const raw0 = args[0]
+      if (typeof raw0 === 'string') {
+        args[0] = wrapUnfencedForPruner(raw0)
+      }
+      const res = orig.apply(null, args)
+      if (typeof res === 'string') {
+        return unwrapShield(res)
+      }
+      if (res && typeof res === 'object' && typeof res.text === 'string') {
+        const copy = Object.assign({}, res)
+        copy.text = unwrapShield(copy.text)
+        const normRaw = typeof raw0 === 'string' ? raw0.replace(/\r\n/g, '\n') : raw0
+        if (copy.text === normRaw && typeof copy.savedTokens === 'number') {
+          copy.savedTokens = 0
+        }
+        return copy
+      }
+      return res
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
