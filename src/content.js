@@ -121,7 +121,7 @@ async function optimizeComposerNow(commitToHistory) {
     if (diffRes.savedTokens > 0) label = 'diffed'
     else if (spliceRes.savedTokens > 0) label = 'spliced'
     state.lastActionNote = `-${totalSaved} ${label}`
-    chrome.storage.local.set({ savedTokens: state.savedTotal })
+    (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
     renderPill(working, 0)
   } finally {
     setTimeout(() => {
@@ -243,7 +243,7 @@ function installInterceptors() {
             if (res.changed && res.savedTokens > 0) {
               state.savedTotal += res.savedTokens
               state.lastActionNote = `-${res.savedTokens} img tok`
-              chrome.storage.local.set({ savedTokens: state.savedTotal })
+              (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
             } else {
               state.lastActionNote = 'img optimal (0 margin)'
             }
@@ -284,7 +284,7 @@ function installInterceptors() {
         inp.files = dt.files
         state.savedTotal += res.savedTokens
         state.lastActionNote = `-${res.savedTokens} img tok`
-        chrome.storage.local.set({ savedTokens: state.savedTotal })
+        (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
         inp.dispatchEvent(new Event('change', { bubbles: true }))
         setTimeout(() => {
           state.isInternalUpload = false
@@ -416,7 +416,7 @@ function mountPill() {
   pill.addEventListener('click', async (e) => {
     if (e.shiftKey) {
       state.enabled = !state.enabled
-      chrome.storage.local.set({ enabled: state.enabled })
+      (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ enabled: state.enabled })
       refreshStats()
       return
     }
@@ -426,7 +426,7 @@ function mountPill() {
     const didOptimize = await optimizeComposerNow(false)
     if (!didOptimize) {
       state.enabled = !state.enabled
-      chrome.storage.local.set({ enabled: state.enabled })
+      (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ enabled: state.enabled })
       refreshStats()
     }
   })
@@ -440,7 +440,7 @@ function mountPill() {
     globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
   })
 
-  chrome.storage.local.get(['enabled', 'savedTokens'], (res) => {
+  (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).get(['enabled', 'savedTokens'], (res) => {
     if (typeof res.enabled === 'boolean') state.enabled = res.enabled
     if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
     refreshStats()
