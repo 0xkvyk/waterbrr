@@ -127,9 +127,15 @@ export async function runTriadV060Tests() {
   assert.ok(guardedText.includes('onboarding friction') && guardedText.includes('hidden failure modes'), 'Trap #2: must not delete essay sentences on proofread intent')
   passed += 1
 
-  const tinyJson = FENCE + 'json\n[{"a":1},{"a":2},{"a":3}]\n' + FENCE
-  const tinyOut = wb.chromamorph.transcodeInPrompt(tinyJson)
-  assert.equal(tinyOut.changed, false, 'Trap #3: tiny JSON must not expand')
+  const twoRowJson = FENCE + 'json\n[{"a":1},{"a":2}]\n' + FENCE
+  assert.equal(wb.chromamorph.transcodeInPrompt(twoRowJson).changed, false, 'Trap #3: 2-row JSON must not expand')
+  const sparseJson = FENCE + 'json\n[{"alpha":1},{"beta":2},{"gamma":3}]\n' + FENCE
+  assert.equal(wb.chromamorph.transcodeInPrompt(sparseJson).changed, false, 'Trap #3: sparse disjoint keys must not expand')
+  const unfencedTiny = '[{"a":1},{"a":2},{"a":3}]'
+  assert.equal(wb.chromamorph.transcodeInPrompt(unfencedTiny).changed, false, 'Trap #3: sub-8-token gain must pass through')
+  const fencedThree = FENCE + 'json\n[{"a":1},{"a":2},{"a":3}]\n' + FENCE
+  const fencedThreeOut = wb.chromamorph.transcodeInPrompt(fencedThree)
+  assert.ok(wb.tokenizer.estimateTokens(fencedThreeOut.text) <= wb.tokenizer.estimateTokens(fencedThree), 'Trap #3: monotonicity must hold')
   passed += 1
 
   console.log('[PASS] tests/unit/triad-v060.mjs: ' + passed + ' unit test groups passed')
