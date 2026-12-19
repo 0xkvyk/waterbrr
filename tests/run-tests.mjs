@@ -1,3 +1,4 @@
+import { runTriadV060Tests } from './triad-v060.mjs'
 // Automated unit tests for all biomimetic engines and anti-rebound fidelity
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -75,3 +76,5 @@ assert.ok(largeDiff.text.includes('[SUPERSEDES #c1'))
 assert.ok(largeDiff.text.includes('(calculateRisk)'))
 
 console.log('ALL BIOMIMETIC ENGINE UNIT TESTS PASSED')
+
+runTriadV060Tests()
