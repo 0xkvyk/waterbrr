@@ -1,10 +1,11 @@
-// Capture paste, keyup, and input events across dynamic editors
+// Capture editor activity, guard internal writes, and show green spliced feedback
 const state = {
   enabled: true,
   savedTotal: 0,
   lastActionNote: '',
   pill: null,
-  bypassNextSend: false
+  bypassNextSend: false,
+  isInternalWrite: false
 }
 
 function renderPill(text, trimmable) {
@@ -32,6 +33,9 @@ function renderPill(text, trimmable) {
   if (trimmable > 0) {
     state.pill.textContent = `waterbrr · ${tokens} tok (-${trimmable} ready)`
     state.pill.style.color = '#38bdf8'
+  } else if (state.lastActionNote) {
+    state.pill.textContent = `waterbrr · ${tokens} tok (${state.lastActionNote})`
+    state.pill.style.color = '#4ade80'
   } else {
     state.pill.textContent = `waterbrr · ${tokens} tok`
     state.pill.style.color = '#cbd5e1'
@@ -51,15 +55,20 @@ function applySpliceToComposer() {
   const el = adapters.findComposer()
   if (!el) return false
 
-  const raw = adapters.readComposerText(el)
+  const raw = adapters.readComposerText(el).trimEnd()
   const res = globalThis.Waterbrr.splicer.splicePrompt(raw)
   if (res.savedTokens <= 0 || res.text === raw) return false
 
+  state.isInternalWrite = true
   adapters.writeComposerText(el, res.text)
   state.savedTotal += res.savedTokens
-  state.lastActionNote = `-${res.savedTokens} tok spliced`
+  state.lastActionNote = `-${res.savedTokens} spliced`
   chrome.storage.local.set({ savedTokens: state.savedTotal })
   renderPill(res.text, 0)
+
+  setTimeout(() => {
+    state.isInternalWrite = false
+  }, 80)
   return true
 }
 
@@ -78,6 +87,7 @@ function findSendButton() {
 
 function installInterceptors() {
   const onEditorActivity = (e) => {
+    if (state.isInternalWrite) return
     if (e && e.target) {
       globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
     }
@@ -91,6 +101,7 @@ function installInterceptors() {
   document.addEventListener(
     'paste',
     (e) => {
+      if (state.isInternalWrite) return
       if (e && e.target) {
         globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
       }
@@ -126,7 +137,7 @@ function installInterceptors() {
             state.bypassNextSend = false
             refreshStats()
           }, 90)
-        }, 30)
+        }, 40)
       }
     },
     true
