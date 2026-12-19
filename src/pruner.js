@@ -1130,7 +1130,12 @@ void function upgradePrunerWithOccamTriad(root) {
     if (typeof templateRes === 'string') {
       return outText
     }
+    if (Array.isArray(templateRes)) {
+      return templateRes
+    }
     if (templateRes && typeof templateRes === 'object') {
+      const afterTok = estimateTok(outText)
+      const beforeTok = afterTok + Math.max(0, savedTok)
       const copy = Object.assign({}, templateRes)
       if ('text' in copy || !('pruned' in copy)) {
         copy.text = outText
@@ -1143,7 +1148,19 @@ void function upgradePrunerWithOccamTriad(root) {
       }
       copy.savedTokens = savedTok
       if ('afterTokens' in copy) {
-        copy.afterTokens = estimateTok(outText)
+        copy.afterTokens = afterTok
+      }
+      if ('prunedTokens' in copy) {
+        copy.prunedTokens = afterTok
+      }
+      if ('beforeTokens' in copy) {
+        copy.beforeTokens = beforeTok
+      }
+      if ('originalTokens' in copy) {
+        copy.originalTokens = beforeTok
+      }
+      if ('ratio' in copy) {
+        copy.ratio = beforeTok > 0 ? afterTok / beforeTok : 1
       }
       return copy
     }
