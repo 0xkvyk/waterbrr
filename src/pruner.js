@@ -1,4 +1,4 @@
-// LevyPrune: Query-scented BM25 foraging plus sensory habituation and reference footer stripping
+// LevyPrune: Pure query-scented BM25 RAG foraging, sensory habituation, and DOM navbox stripping
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const PHRASE_RULES = [
@@ -33,8 +33,9 @@ const PHRASE_RULES = [
   [/\bthanks\s+in\s+advance[.!]*/gi, '']
 ]
 
-const WEB_FOOTER_LINE_REGEX = /^(?:\^\s+|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+const WEB_FOOTER_LINE_REGEX = /^(?:\^\s+|v\s*·\s*t\s*·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
 const CITATION_RETRIEVED_REGEX = /\bretrieved\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
+const BIBLIO_SECTION_HEADER_REGEX = /^(?:references|external\s+links|further\s+reading|see\s+also)(?:\s*\[edit\])?$/i
 
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'from', 'have', 'has', 'had', 'are', 'was',
@@ -43,7 +44,8 @@ const STOPWORDS = new Set([
   'what', 'who', 'whom', 'whose', 'your', 'ours', 'very', 'just', 'also', 'some', 'such'
 ])
 
-const ANTI_REBOUND_REGEX = /\b(?:not|never|no|none|neither|nor|must|shall|only|except|unless|without|cannot|disallow|forbid|require|required|mandatory|exact|strictly)\b|[<>!=]=|_[tuapihe]\d+|`[^`]+`/i
+const STRICT_SPEC_MODAL_REGEX = /\b(?:must|never|shall|cannot|disallow|forbid|require|required|mandatory|strictly)\b|[<>!=]=|_[tuapihe]\d+|`[^`]+`/i
+const SOFT_NEGATION_REGEX = /\b(?:not|no|none|neither|nor|only|except|unless|without|exact)\b/i
 const NUMERIC_UNIT_REGEX = /(?:\$\d+|\d+(?:\.\d+)?\s*(?:%|ms|s|sec|minutes|million|billion|mb|gb|tb|kb|px|tok|x)\b)/i
 const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refactor|write|list|find|identify|calculate|why|how|what|where|when|which)\b/i
 
@@ -51,18 +53,45 @@ const SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|ex
 const LOG_LINE_REGEX = /^(?:\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\d{2}:\d{2}:\d{2}(?:\.\d+)?\b|\[?(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|PASS|FAIL|OK)\]?(?:[\s:\]]|$)|(?:GET|POST|PUT|DELETE|PATCH)\s+\/\S+\s+\d{3}\b)/i
 const LOG_SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|timeout|unhandled)\b|\s[45]\d\d(?:\s|$)/i
 
+function isMashedNavboxLine(t) {
+  if (t.length < 60) return false
+  const glued = t.match(/[a-z0-9][A-Z]/g)
+  return Boolean(glued && glued.length >= 4 && !/[{}()=]/.test(t))
+}
+
 function stripWebBibliography(text) {
-  return text
-    .split('\n')
-    .filter((line) => {
-      const t = line.trim()
-      if (!t) return true
-      if (t.includes('?')) return true
-      if (WEB_FOOTER_LINE_REGEX.test(t)) return false
-      if (CITATION_RETRIEVED_REGEX.test(t)) return false
-      return true
-    })
-    .join('\n')
+  const lines = text.split('\n')
+  let lastQueryIdx = -1
+  lines.forEach((line, idx) => {
+    const t = line.trim()
+    if (t.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(t)) {
+      lastQueryIdx = idx
+    }
+  })
+
+  let inBiblioTail = false
+  const out = []
+  lines.forEach((line, idx) => {
+    const t = line.trim()
+    if (!t) {
+      if (!inBiblioTail) out.push(line)
+      return
+    }
+    if (idx === lastQueryIdx || t.includes('?')) {
+      out.push(line)
+      return
+    }
+    if (lines.length > 40 && idx > lines.length * 0.45 && BIBLIO_SECTION_HEADER_REGEX.test(t)) {
+      inBiblioTail = true
+      return
+    }
+    if (inBiblioTail) return
+    if (WEB_FOOTER_LINE_REGEX.test(t)) return
+    if (CITATION_RETRIEVED_REGEX.test(t)) return
+    if (isMashedNavboxLine(t)) return
+    out.push(line)
+  })
+  return out.join('\n')
 }
 
 function habituateJsonNode(node, depth) {
@@ -221,6 +250,7 @@ function levyForageProse(text) {
   if (sentences.length < 6) return text
 
   const n = sentences.length
+  const isLargeRagPaste = wordCount >= 350 && n > 30
   const docTerms = sentences.map((s) => extractTerms(s.text))
   const df = new Map()
   let totalTerms = 0
@@ -247,7 +277,7 @@ function levyForageProse(text) {
     for (const t of docTerms[n - 1]) queryTerms.add(t)
   }
 
-  if (queryTerms.size < 3) {
+  if (!hasExplicitQuery && queryTerms.size < 3) {
     const tfGlobal = new Map()
     for (const terms of docTerms) {
       for (const t of terms) tfGlobal.set(t, (tfGlobal.get(t) || 0) + 1)
@@ -275,10 +305,11 @@ function levyForageProse(text) {
       const idf = Math.log(1 + (n - docFreq + 0.5) / (docFreq + 0.5))
       bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (terms.length / avgDl))))
     }
-    const unitBonus = NUMERIC_UNIT_REGEX.test(s.text) ? 1.1 : 0
-    if (bm25 === 0) return hasExplicitQuery ? 0 : unitBonus
-    const posBonus = idx === 0 || idx === n - 1 ? 1.2 : 0
-    return bm25 + posBonus + unitBonus
+    const unitBonus = NUMERIC_UNIT_REGEX.test(s.text) ? 1.4 : 0
+    const leadBonus = idx < 6 ? 0.6 : 0
+    if (bm25 === 0) return hasExplicitQuery ? (unitBonus > 0 ? unitBonus + leadBonus : 0) : unitBonus + leadBonus
+    const posBonus = idx === 0 || idx === n - 1 ? 1.2 : leadBonus
+    return bm25 * 3 + posBonus + unitBonus
   })
 
   const keep = new Uint8Array(n)
@@ -288,13 +319,17 @@ function levyForageProse(text) {
   let i = 0
   while (i < n) {
     const s = sentences[i]
+    const hardModal = STRICT_SPEC_MODAL_REGEX.test(s.text)
+    const softNeg = !isLargeRagPaste && SOFT_NEGATION_REGEX.test(s.text)
+    const structKeep = !isLargeRagPaste && s.isStructural
     if (
       i === n - 1 ||
       (i === 0 && !hasExplicitQuery) ||
-      s.isStructural ||
+      structKeep ||
       s.text.includes('?') ||
-      IMPERATIVE_ANCHOR_REGEX.test(s.text) ||
-      ANTI_REBOUND_REGEX.test(s.text)
+      (!isLargeRagPaste && IMPERATIVE_ANCHOR_REGEX.test(s.text)) ||
+      hardModal ||
+      softNeg
     ) {
       keep[i] = 1
       keptCount += 1
@@ -302,39 +337,48 @@ function levyForageProse(text) {
     i += 1
   }
 
-  const ratio = n > 80 ? 0.28 : 0.45
-  const targetKeep = Math.max(keptCount, Math.ceil(n * ratio))
+  const ratio = isLargeRagPaste && hasExplicitQuery ? 0.1 : n > 80 ? 0.25 : 0.45
+  const targetKeep = Math.max(keptCount, Math.min(isLargeRagPaste ? 28 : n, Math.ceil(n * ratio)))
   rankedIndices.sort((a, b) => scores[b] - scores[a])
+
+  let topNeighborBudget = 6
   for (const idx of rankedIndices) {
     if (keptCount >= targetKeep) break
     if (!keep[idx] && scores[idx] > 0) {
       keep[idx] = 1
       keptCount += 1
+      if (isLargeRagPaste && topNeighborBudget > 0 && idx + 1 < n - 1 && !keep[idx + 1]) {
+        keep[idx + 1] = 1
+        keptCount += 1
+        topNeighborBudget -= 1
+      }
     }
   }
 
-  let gapStart = -1
-  let cur = 0
-  while (cur < n) {
-    if (!keep[cur]) {
-      if (gapStart === -1) gapStart = cur
-    } else {
-      if (gapStart !== -1 && cur - gapStart >= 5) {
-        let bestIdx = -1
-        let bestVal = 0
-        let g = gapStart
-        while (g < cur) {
-          if (scores[g] > bestVal) {
-            bestVal = scores[g]
-            bestIdx = g
+  if (!isLargeRagPaste) {
+    let gapStart = -1
+    let cur = 0
+    while (cur < n) {
+      if (!keep[cur]) {
+        if (gapStart === -1) gapStart = cur
+      } else {
+        if (gapStart !== -1 && cur - gapStart >= 5) {
+          let bestIdx = -1
+          let bestVal = 0
+          let g = gapStart
+          while (g < cur) {
+            if (scores[g] > bestVal) {
+              bestVal = scores[g]
+              bestIdx = g
+            }
+            g += 1
           }
-          g += 1
+          if (bestIdx !== -1) keep[bestIdx] = 1
         }
-        if (bestIdx !== -1) keep[bestIdx] = 1
+        gapStart = -1
       }
-      gapStart = -1
+      cur += 1
     }
-    cur += 1
   }
 
   const out = []
