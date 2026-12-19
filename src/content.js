@@ -1,8 +1,11 @@
-// Wire live prompt inspection and toggle state into the shadow pill
+// Wire prompt splicing on send, copy restoration, and status pill controls
 const state = {
   enabled: true,
+  savedTotal: 0,
+  lastActionNote: '',
   pill: null,
-  boundEl: null
+  boundEl: null,
+  bypassNextSend: false
 }
 
 function renderPill(text, trimmable) {
@@ -14,8 +17,16 @@ function renderPill(text, trimmable) {
   }
   const tokens = globalThis.Waterbrr.tokenizer.estimateTokens(text)
   if (tokens === 0) {
-    state.pill.textContent = 'waterbrr · ready'
-    state.pill.style.color = '#cbd5e1'
+    if (state.lastActionNote) {
+      state.pill.textContent = `waterbrr · ${state.lastActionNote}`
+      state.pill.style.color = '#4ade80'
+    } else if (state.savedTotal > 0) {
+      state.pill.textContent = `waterbrr · saved ${state.savedTotal} tok`
+      state.pill.style.color = '#cbd5e1'
+    } else {
+      state.pill.textContent = 'waterbrr · ready'
+      state.pill.style.color = '#cbd5e1'
+    }
     return
   }
   if (trimmable > 0) {
@@ -27,11 +38,102 @@ function renderPill(text, trimmable) {
   }
 }
 
+function applySpliceToComposer() {
+  if (!state.enabled) return false
+  const adapters = globalThis.Waterbrr.adapters
+  const el = adapters.findComposer()
+  if (!el) return false
+
+  const raw = adapters.readComposerText(el)
+  const res = globalThis.Waterbrr.splicer.splicePrompt(raw)
+  if (res.savedTokens <= 0 || res.text === raw) return false
+
+  adapters.writeComposerText(el, res.text)
+  state.savedTotal += res.savedTokens
+  state.lastActionNote = `-${res.savedTokens} tok spliced`
+  chrome.storage.local.set({ savedTokens: state.savedTotal })
+  renderPill(res.text, 0)
+  return true
+}
+
+function findSendButton() {
+  const selectors = [
+    'button[data-testid="send-button"]',
+    'button[aria-label*="Send"]',
+    'button.send-button'
+  ]
+  for (const sel of selectors) {
+    const btn = document.querySelector(sel)
+    if (btn && !btn.disabled) return btn
+  }
+  return null
+}
+
+function installInterceptors() {
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (!state.enabled || state.bypassNextSend) return
+      if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
+
+      const el = globalThis.Waterbrr.adapters.findComposer()
+      if (!el || !el.contains(e.target)) return
+
+      const didSplice = applySpliceToComposer()
+      if (didSplice) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        state.bypassNextSend = true
+        setTimeout(() => {
+          const btn = findSendButton()
+          if (btn) {
+            btn.click()
+          } else {
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+          }
+          setTimeout(() => {
+            state.bypassNextSend = false
+          }, 80)
+        }, 25)
+      }
+    },
+    true
+  )
+
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!state.enabled) return
+      const target = e.target instanceof Element ? e.target : null
+      if (!target) return
+      const btn = target.closest('button[data-testid="send-button"], button[aria-label*="Send"], button.send-button')
+      if (btn) {
+        applySpliceToComposer()
+      }
+    },
+    true
+  )
+
+  document.addEventListener('copy', (e) => {
+    const sel = window.getSelection()
+    if (!sel) return
+    const raw = sel.toString()
+    const restored = globalThis.Waterbrr.splicer.restoreHandlesInString(raw)
+    if (restored !== raw && e.clipboardData) {
+      e.clipboardData.setData('text/plain', restored)
+      e.preventDefault()
+    }
+  })
+}
+
 function refreshStats() {
   const el = globalThis.Waterbrr.adapters.findComposer()
   if (el && el !== state.boundEl) {
     state.boundEl = el
-    el.addEventListener('input', refreshStats)
+    el.addEventListener('input', () => {
+      state.lastActionNote = ''
+      refreshStats()
+    })
   }
   const raw = globalThis.Waterbrr.adapters.readComposerText(el)
   const trimmable = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(raw)
@@ -47,7 +149,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'Click to toggle waterbrr'
+  pill.title = 'Click to splice now · Shift+Click to toggle waterbrr on/off'
 
   Object.assign(pill.style, {
     position: 'fixed',
@@ -68,29 +170,53 @@ function mountPill() {
     userSelect: 'none'
   })
 
-  pill.addEventListener('click', () => {
-    state.enabled = !state.enabled
-    chrome.storage.local.set({ enabled: state.enabled })
-    refreshStats()
+  pill.addEventListener('click', (e) => {
+    if (e.shiftKey) {
+      state.enabled = !state.enabled
+      chrome.storage.local.set({ enabled: state.enabled })
+      refreshStats()
+      return
+    }
+    const didSplice = applySpliceToComposer()
+    if (!didSplice) {
+      state.enabled = !state.enabled
+      chrome.storage.local.set({ enabled: state.enabled })
+      refreshStats()
+    }
   })
 
   state.pill = pill
   shadow.appendChild(pill)
   document.body.appendChild(host)
 
-  chrome.storage.local.get(['enabled'], (res) => {
-    if (typeof res.enabled === 'boolean') {
-      state.enabled = res.enabled
-    }
+  globalThis.Waterbrr.vault.hydrateFromVault().then(() => {
+    const composer = globalThis.Waterbrr.adapters.findComposer()
+    globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
+  })
+
+  chrome.storage.local.get(['enabled', 'savedTokens'], (res) => {
+    if (typeof res.enabled === 'boolean') state.enabled = res.enabled
+    if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
     refreshStats()
   })
 
+  installInterceptors()
+
+  let restoreScheduled = false
   const observer = new MutationObserver(() => {
     if (!state.boundEl || !document.contains(state.boundEl)) {
       refreshStats()
     }
+    if (!restoreScheduled && state.enabled) {
+      restoreScheduled = true
+      requestAnimationFrame(() => {
+        restoreScheduled = false
+        const composer = globalThis.Waterbrr.adapters.findComposer()
+        globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
+      })
+    }
   })
-  observer.observe(document.body, { childList: true, subtree: true })
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
 }
 
 if (document.body) {
