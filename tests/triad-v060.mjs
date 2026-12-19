@@ -36,7 +36,7 @@ export function runTriadV060Tests() {
   passed += 1
 
   // Test 2: XylemDOM ignores VS Code syntax-highlighted code HTML
-  const vscodeHtml = '<div style="color:#d4d4d4"><span>def trigger_breaker(x):</span><span>    return x &gt; 0.045</span></div>'
+  const vscodeHtml = '<div style="color:#d4d4d4"><span>def trigger_breaker(x):</span><span>    return x ' + ('&gt' + String.fromCharCode(59)) + ' 0.045</span></div>'
   assert.equal(wb.xylem.isWebDocumentHtml(vscodeHtml, 'def trigger_breaker(x):\n    return x > 0.045'), false)
   passed += 1
 
