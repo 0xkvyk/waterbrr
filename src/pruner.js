@@ -517,10 +517,10 @@ globalThis.Waterbrr.pruner = {
 void function upgradePrunerWithOccamTriad(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.pruner ? wb.pruner : (root && root.waterbrrPruner ? root.waterbrrPruner : null)
-  if (!api || api._hasOccamTriadV061) {
+  if (!api || api._hasOccamTriadV062) {
     return
   }
-  api._hasOccamTriadV061 = true
+  api._hasOccamTriadV062 = true
 
   const FENCE = String.fromCharCode(96, 96, 96)
   const SHIELD_TAG = 'wb_shield'
@@ -529,6 +529,8 @@ void function upgradePrunerWithOccamTriad(root) {
   const SHIELD_STRIP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
   const SHIELD_TAG_RE = new RegExp(SHIELD_OPEN, 'g')
   const TOON_HEADER_RE = /^[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:$/
+  const CITE_INLINE_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|edit)\]/gi
+  const BIBLIO_HEAD_RE = /^(?:#{1,6}\s*)?(?:references|external\s+links|see\s+also|further\s+reading|bibliography|citations|notes\s+and\s+references|categories)(?:\s*\[edit\])?\s*:?$/i
   const DOT_SENTINEL = '\uE000'
   const DOT_PROTECT_RE = /(\S)\.(\S)/g
   const ABBR_PROTECT_RE = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|approx|dept|est|fig|inc|ltd|corp)\./gi
@@ -806,16 +808,20 @@ void function upgradePrunerWithOccamTriad(root) {
     return s.replace(/\s{2,}/g, ' ').replace(PUNCT_SPACE_RE, '$1').trim()
   }
 
-  function runOccamProsePrune(shieldedText) {
+  function runOccamProsePrune(shieldedText, extraOpts) {
     const chunks = shieldedText.split(FENCE_SPLIT_RE)
     const records = []
     let currentHeading = ''
+    let inBiblio = false
+    let strippedBiblio = false
 
     let cIdx = 0
     while (cIdx < chunks.length) {
       const chunk = chunks[cIdx]
       if (chunk.startsWith(FENCE)) {
-        records.push({ type: 'fenced', text: chunk, heading: currentHeading })
+        if (!inBiblio) {
+          records.push({ type: 'fenced', text: chunk, heading: currentHeading })
+        }
         cIdx += 1
         continue
       }
@@ -829,9 +835,24 @@ void function upgradePrunerWithOccamTriad(root) {
       if (logCount >= 5) {
         return null
       }
-      for (const rawLine of lines) {
-        const line = rawLine.trim()
+      let lIdx = 0
+      while (lIdx < lines.length) {
+        const rawLine = lines[lIdx]
+        const line = rawLine.replace(CITE_INLINE_RE, '').replace(/[ \t]+/g, ' ').trim()
+        lIdx += 1
         if (!line) {
+          continue
+        }
+        if (BIBLIO_HEAD_RE.test(line)) {
+          inBiblio = true
+          strippedBiblio = true
+          continue
+        }
+        if (inBiblio) {
+          const isTrailingQuestion = lIdx >= lines.length - 2 && line.length <= 420 && (line.endsWith('?') || QUERY_LEAD_RE.test(line))
+          if (isTrailingQuestion) {
+            records.push({ type: 'sent', text: line, heading: '' })
+          }
           continue
         }
         if (line.length > 4096 && !line.includes(' ')) {
@@ -866,7 +887,10 @@ void function upgradePrunerWithOccamTriad(root) {
 
     const sents = records.filter((r) => r.type === 'sent')
     const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 && !s.text.includes(' ') ? 1 : s.text.split(/\s+/).length), 0)
-    if (sents.length < 7 || totalWords < 95) {
+    if (!strippedBiblio && (sents.length < 6 || totalWords < 75)) {
+      return null
+    }
+    if (sents.length < 2) {
       return null
     }
 
@@ -892,6 +916,22 @@ void function upgradePrunerWithOccamTriad(root) {
       }
     }
 
+    let optRatio = null
+    if (typeof extraOpts === 'string' && extraOpts.trim()) {
+      queryRecords.push({ text: extraOpts.trim() })
+    } else if (typeof extraOpts === 'number' && extraOpts > 0 && extraOpts < 1) {
+      optRatio = extraOpts
+    } else if (extraOpts && typeof extraOpts === 'object') {
+      const qHint = extraOpts.query || extraOpts.queryHint
+      if (typeof qHint === 'string' && qHint.trim()) {
+        queryRecords.push({ text: qHint.trim() })
+      }
+      const rHint = extraOpts.ratio || extraOpts.targetRatio || extraOpts.keepRatio
+      if (typeof rHint === 'number' && rHint > 0 && rHint < 1) {
+        optRatio = rHint
+      }
+    }
+
     const queryMap = new Map()
     for (const qr of queryRecords) {
       for (const tok of tokenizeStems(qr.text)) {
@@ -903,7 +943,10 @@ void function upgradePrunerWithOccamTriad(root) {
     const queryItems = Array.from(queryMap.values())
     const bodySents = sents.filter((s) => !s.isQuery)
     const nBody = bodySents.length
-    if (nBody < 5) {
+    if (nBody < 3 && !strippedBiblio) {
+      return null
+    }
+    if (nBody === 0) {
       return null
     }
 
@@ -941,7 +984,7 @@ void function upgradePrunerWithOccamTriad(root) {
           }
           if (tf > 0 || hTf > 0) {
             const docFreq = df.get(qt.stem) || 1
-            const idf = Math.max(0.04, Math.log((nBody - docFreq + 0.5) / (docFreq + 0.5)))
+            const idf = Math.log(1 + (nBody - docFreq + 0.5) / (docFreq + 0.5))
             if (tf > 0) {
               const bm = (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * (dl / avgDl)))
               score += idf * bm
@@ -951,7 +994,7 @@ void function upgradePrunerWithOccamTriad(root) {
             }
           }
         }
-        if (score > 0.25) {
+        if (score > 0.2) {
           if (/^[A-Za-z0-9 _-]{2,30}:\s+\S/.test(bs.text)) {
             score *= 1.35
           }
@@ -966,24 +1009,34 @@ void function upgradePrunerWithOccamTriad(root) {
       }
 
       const sortedScores = bodySents.map((b) => b.score).sort((a, b) => a - b)
-      const bgCut = Math.max(2, Math.floor(nBody * 0.65))
+      const bgCut = Math.max(1, Math.floor(nBody * 0.65))
       const bgSlice = sortedScores.slice(0, bgCut)
       const mu = bgSlice.reduce((a, b) => a + b, 0) / bgSlice.length
       const variance = bgSlice.reduce((acc, v) => acc + (v - mu) * (v - mu), 0) / bgSlice.length
       const sigma = Math.sqrt(variance)
       const maxScore = sortedScores[sortedScores.length - 1] || 0
 
-      if (maxScore <= 0.15) {
-        return null
-      }
-      const tau = Math.max(mu + 1.15 * sigma, maxScore * 0.24, 0.45)
-      let winners = bodySents.filter((b) => b.score >= tau)
-      const maxCap = nBody > 80 ? 16 : Math.max(6, Math.ceil(nBody * 0.45))
-      if (winners.length > maxCap) {
-        winners = winners.slice().sort((a, b) => b.score - a.score).slice(0, maxCap)
-      }
-      for (const w of winners) {
-        w.keep = true
+      if (maxScore <= 0.1) {
+        if (!strippedBiblio) {
+          return null
+        }
+        for (const b of bodySents) {
+          b.keep = true
+        }
+      } else {
+        const rawTau = Math.max(mu + 1.15 * sigma, maxScore * 0.25, 0.25)
+        const tau = Math.min(maxScore * 0.88, rawTau)
+        let winners = bodySents.filter((b) => b.score >= tau)
+        let maxCap = nBody > 80 ? 16 : Math.max(4, Math.ceil(nBody * 0.45))
+        if (optRatio !== null) {
+          maxCap = Math.min(maxCap, Math.max(2, Math.ceil(nBody * optRatio)))
+        }
+        if (winners.length > maxCap) {
+          winners = winners.slice().sort((a, b) => b.score - a.score).slice(0, maxCap)
+        }
+        for (const w of winners) {
+          w.keep = true
+        }
       }
     } else {
       let idx = 0
@@ -1002,7 +1055,8 @@ void function upgradePrunerWithOccamTriad(root) {
         bs.score = cScore / Math.sqrt(Math.max(4, bs.tokens.length))
         idx += 1
       }
-      const keepCnt = Math.max(3, Math.min(18, Math.ceil(nBody * 0.25)))
+      const ratioUse = optRatio !== null ? optRatio : 0.25
+      const keepCnt = Math.max(2, Math.min(18, Math.ceil(nBody * ratioUse)))
       const topGeneral = bodySents.slice().sort((a, b) => b.score - a.score).slice(0, keepCnt)
       for (const tg of topGeneral) {
         tg.keep = true
@@ -1072,6 +1126,30 @@ void function upgradePrunerWithOccamTriad(root) {
     return outBlocks.join('\n\n')
   }
 
+  function applyResultShape(templateRes, outText, savedTok) {
+    if (typeof templateRes === 'string') {
+      return outText
+    }
+    if (templateRes && typeof templateRes === 'object') {
+      const copy = Object.assign({}, templateRes)
+      if ('text' in copy || !('pruned' in copy)) {
+        copy.text = outText
+      }
+      if ('pruned' in copy) {
+        copy.pruned = outText
+      }
+      if ('output' in copy) {
+        copy.output = outText
+      }
+      copy.savedTokens = savedTok
+      if ('afterTokens' in copy) {
+        copy.afterTokens = estimateTok(outText)
+      }
+      return copy
+    }
+    return outText
+  }
+
   api.porterStem = porterStem
 
   for (const key of Object.keys(api)) {
@@ -1092,16 +1170,7 @@ void function upgradePrunerWithOccamTriad(root) {
         const lightClean = normRaw.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\n{3,}/g, '\n\n')
         const lightSaved = Math.max(0, beforeTok - estimateTok(lightClean))
         const probe = orig.apply(null, args)
-        if (typeof probe === 'string') {
-          return lightSaved >= 8 ? lightClean : raw0
-        }
-        if (probe && typeof probe === 'object') {
-          const copy = Object.assign({}, probe)
-          copy.text = lightSaved >= 8 ? lightClean : raw0
-          copy.savedTokens = lightSaved >= 8 ? lightSaved : 0
-          return copy
-        }
-        return probe
+        return applyResultShape(probe, lightSaved >= 8 ? lightClean : raw0, lightSaved >= 8 ? lightSaved : 0)
       }
 
       let working = shieldUnfencedCodeBlocks(normRaw)
@@ -1112,31 +1181,20 @@ void function upgradePrunerWithOccamTriad(root) {
         }
       }
 
-      const occamOut = runOccamProsePrune(working)
+      const sampleOrig = orig.apply(null, [working].concat(args.slice(1)))
+      const origRawOut = typeof sampleOrig === 'string' ? sampleOrig : (sampleOrig && (sampleOrig.text || sampleOrig.pruned || ''))
+      if (origRawOut && (origRawOut.includes('_habituated_routine_items') || origRawOut.includes('routine log lines folded'))) {
+        const cleanHab = unwrapShields(origRawOut)
+        const habSaved = Math.max(0, beforeTok - estimateTok(cleanHab))
+        return applyResultShape(sampleOrig, habSaved >= 5 ? cleanHab : raw0, habSaved >= 5 ? habSaved : 0)
+      }
+
+      const occamOut = runOccamProsePrune(working, args.at(1))
       if (occamOut !== null) {
         const finalCandidate = unwrapShields(occamOut)
         const netSaved = beforeTok - estimateTok(finalCandidate)
-        const sampleOrig = orig.apply(null, [working].concat(args.slice(1)))
         if (netSaved >= 8) {
-          if (typeof sampleOrig === 'string') {
-            return finalCandidate
-          }
-          if (sampleOrig && typeof sampleOrig === 'object') {
-            const copy = Object.assign({}, sampleOrig)
-            copy.text = finalCandidate
-            copy.savedTokens = netSaved
-            return copy
-          }
-        } else {
-          if (typeof sampleOrig === 'string') {
-            return raw0
-          }
-          if (sampleOrig && typeof sampleOrig === 'object') {
-            const copy = Object.assign({}, sampleOrig)
-            copy.text = raw0
-            copy.savedTokens = 0
-            return copy
-          }
+          return applyResultShape(sampleOrig, finalCandidate, netSaved)
         }
       }
 
@@ -1144,38 +1202,18 @@ void function upgradePrunerWithOccamTriad(root) {
         const unshieldedOnly = unwrapShields(working)
         const cmOnlySaved = beforeTok - estimateTok(unshieldedOnly)
         if (cmOnlySaved >= 8) {
-          const sampleCm = orig.apply(null, args)
-          if (typeof sampleCm === 'string') {
-            return unshieldedOnly
-          }
-          if (sampleCm && typeof sampleCm === 'object') {
-            const copy = Object.assign({}, sampleCm)
-            copy.text = unshieldedOnly
-            copy.savedTokens = cmOnlySaved
-            return copy
-          }
+          return applyResultShape(sampleOrig, unshieldedOnly, cmOnlySaved)
         }
       }
 
-      args[0] = working
-      const fallbackRes = orig.apply(null, args)
-      if (typeof fallbackRes === 'string') {
-        const unshielded = unwrapShields(fallbackRes)
-        return beforeTok - estimateTok(unshielded) >= 5 ? unshielded : raw0
-      }
-      if (fallbackRes && typeof fallbackRes === 'object' && typeof fallbackRes.text === 'string') {
-        const copy = Object.assign({}, fallbackRes)
-        copy.text = unwrapShields(copy.text)
-        const fbSaved = beforeTok - estimateTok(copy.text)
-        if (fbSaved < 5) {
-          copy.text = raw0
-          copy.savedTokens = 0
-        } else if (typeof copy.savedTokens === 'number') {
-          copy.savedTokens = fbSaved
+      if (origRawOut) {
+        const cleanOrig = unwrapShields(origRawOut)
+        const origSaved = beforeTok - estimateTok(cleanOrig)
+        if (origSaved >= 5) {
+          return applyResultShape(sampleOrig, cleanOrig, origSaved)
         }
-        return copy
       }
-      return fallbackRes
+      return applyResultShape(sampleOrig, raw0, 0)
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
