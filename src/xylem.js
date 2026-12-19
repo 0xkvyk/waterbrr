@@ -130,8 +130,8 @@ void function initWaterbrrXylem(root) {
       let i = 0
       while (i < matrix.length) {
         const r = matrix[i]
-        if (r.length === 2 && r[0].text && r.text) {
-          kvLines.push(r[0].text.replace(/:\s*$/, '') + ': ' + r.text)
+        if (r.length === 2 && r.at(0).text && r.at(1).text) {
+          kvLines.push(r.at(0).text.replace(/:\s*$/, '') + ': ' + r.at(1).text)
         } else if (r.length === 1 && r[0].text && r[0].text.toLowerCase() !== 'poster') {
           kvLines.push(r[0].text)
         }
@@ -200,7 +200,7 @@ void function initWaterbrrXylem(root) {
         return ''
       }
       if (maxC <= 2) {
-        return '\n' + parsedRows.map((r) => (r.length === 2 && r[0] && r ? r[0].replace(/:\s*$/, '') + ': ' + r : r[0] || '')).filter(Boolean).join('\n') + '\n'
+        return '\n' + parsedRows.map((r) => (r.length === 2 && r.at(0) && r.at(1) ? r.at(0).replace(/:\s*$/, '') + ': ' + r.at(1) : r.at(0) || '')).filter(Boolean).join('\n') + '\n'
       }
       const outT = []
       let idx = 0
