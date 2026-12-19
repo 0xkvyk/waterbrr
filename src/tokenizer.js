@@ -1,50 +1,122 @@
-// Local token and bloat estimator without double counting nested patterns
+// BPE pre-tokenization fertility estimator and Shannon entropy gate
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
-const HIGH_TOKEN_PATTERNS = [
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /https?:\/\/[^\s)>\]"']{18,}/g,
-  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
-  /\b[0-9a-f]{32,128}\b/gi
+const BPE_PIECE_REGEX = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+|[^A-Za-z0-9\s]/g
+const HANDLE_TOKEN_REGEX = /^_[tuapihe]\d+$/
+
+const STRUCTURED_SPLICE_RULES = [
+  { prefix: 't', regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
+  { prefix: 'u', regex: /https?:\/\/[^\s)>\]"'`]{18,}/g },
+  { prefix: 'a', regex: /\b(?:arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:[^\s"'`)\]]+|sha256:[0-9a-f]{32,64})\b/gi },
+  { prefix: 'p', regex: /\b[A-Za-z]:\\(?:[^\s\\/:*?"<>|"'`)\]\x3b]+\\){2,}[^\s\\/:*?"<>|"'`)\]:\x3b]+/g },
+  { prefix: 'p', regex: /(?<![:\w])(?:\/|~\/|\.\.?\/)(?:[A-Za-z0-9_@.-]+\/){2,}[A-Za-z0-9_@.-]{2,}/g },
+  { prefix: 'p', regex: /\b(?:[A-Za-z0-9_@.-]+\/){2,}[A-Za-z0-9_@.-]+\.[A-Za-z0-9]{1,6}\b/g },
+  { prefix: 'i', regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
+  { prefix: 'h', regex: /\b[0-9a-f]{28,128}\b/gi }
 ]
+
+const ENTROPY_CANDIDATE_REGEX = /(?<![A-Za-z0-9_])[A-Za-z0-9+/_-]{22,}={0,2}(?![A-Za-z0-9_])/g
+
+function shannonEntropy(str) {
+  const len = str ? str.length : 0
+  if (len === 0) return 0
+  const freq = new Map()
+  let i = 0
+  while (i < len) {
+    const ch = str[i]
+    freq.set(ch, (freq.get(ch) || 0) + 1)
+    i += 1
+  }
+  let h = 0
+  for (const count of freq.values()) {
+    const p = count / len
+    h -= p * Math.log2(p)
+  }
+  return h
+}
+
+function estimateWordTokens(word) {
+  if (!word) return 0
+  if (HANDLE_TOKEN_REGEX.test(word)) return 2
+  if (word.length <= 4 && /^[A-Za-z]+$/.test(word)) return 1
+
+  const pieces = word.match(BPE_PIECE_REGEX)
+  if (!pieces) return Math.ceil(word.length / 4)
+
+  let count = 0
+  for (const seg of pieces) {
+    const first = seg.charCodeAt(0)
+    const isDigit = first >= 48 && first <= 57
+    const isAlpha = (first >= 65 && first <= 90) || (first >= 97 && first <= 122)
+    if (isDigit) {
+      count += Math.ceil(seg.length / 2.8)
+    } else if (isAlpha) {
+      count += seg.length <= 6 ? 1 : Math.ceil(seg.length / 4.5)
+    } else {
+      count += 1
+    }
+  }
+  return Math.max(1, count)
+}
 
 function estimateTokens(text) {
   if (!text) return 0
   const words = text.trim().split(/\s+/).filter(Boolean)
   let total = 0
   for (const word of words) {
-    if (word.length <= 4) {
-      total += 1
-    } else if (/^https?:\/\/|^[0-9a-f-]{20,}$/i.test(word)) {
-      total += Math.ceil(word.length / 2.4)
-    } else {
-      total += Math.ceil(word.length / 3.8)
-    }
+    total += estimateWordTokens(word)
   }
-  return total
+  const extraNewlines = (text.match(/\n{2,}/g) || []).length
+  return total + extraNewlines
+}
+
+function isHighEntropyMachineToken(token) {
+  if (!token || token.length < 22) return false
+  if (/^_[tuapihe]\d+$/.test(token) || /_[tuapihe]\d+/.test(token)) return false
+  if (!/[0-9+/=_-]/.test(token)) return false
+  if (token.includes('/') && !/[0-9+=]/.test(token) && !/[A-Z].*[a-z]/.test(token)) return false
+  const h = shannonEntropy(token)
+  if (h < 3.7) return false
+  return estimateWordTokens(token) >= 7
+}
+
+function simulateSplice(text) {
+  if (!text) return { text: '', changed: false }
+  let working = text.replace(/\n{3,}/g, '\n\n')
+  let changed = working !== text
+
+  for (const rule of STRUCTURED_SPLICE_RULES) {
+    working = working.replace(rule.regex, (match) => {
+      if (match.length < 20 || estimateWordTokens(match) <= 4) return match
+      changed = true
+      return `_${rule.prefix}1`
+    })
+  }
+
+  working = working.replace(ENTROPY_CANDIDATE_REGEX, (match) => {
+    if (!isHighEntropyMachineToken(match)) return match
+    changed = true
+    return '_e1'
+  })
+
+  return { text: working, changed }
 }
 
 function estimateTrimmableTokens(text) {
   if (!text) return 0
   const before = estimateTokens(text)
-  let simulated = text.replace(/\n{3,}/g, '\n\n')
-  let changed = simulated !== text
-
-  for (const pattern of HIGH_TOKEN_PATTERNS) {
-    simulated = simulated.replace(pattern, (match) => {
-      const rawCost = Math.ceil(match.length / 2.4)
-      if (rawCost <= 3) return match
-      changed = true
-      return '_u1'
-    })
-  }
-
-  if (!changed) return 0
-  const after = estimateTokens(simulated)
+  const sim = simulateSplice(text)
+  if (!sim.changed) return 0
+  const after = estimateTokens(sim.text)
   return Math.max(0, before - after)
 }
 
 globalThis.Waterbrr.tokenizer = {
+  STRUCTURED_SPLICE_RULES,
+  ENTROPY_CANDIDATE_REGEX,
+  shannonEntropy,
+  estimateWordTokens,
   estimateTokens,
+  isHighEntropyMachineToken,
   estimateTrimmableTokens
 }
