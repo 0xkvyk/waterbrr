@@ -1,4 +1,4 @@
-// LevyPrune: Pure query-scented BM25 RAG foraging, sensory habituation, and DOM navbox stripping
+// LevyPrune: Boundary-scoped BM25 + Dice k-mer homology foraging and sensory habituation
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const PHRASE_RULES = [
@@ -33,9 +33,9 @@ const PHRASE_RULES = [
   [/\bthanks\s+in\s+advance[.!]*/gi, '']
 ]
 
-const WEB_FOOTER_LINE_REGEX = /^(?:\^\s+|v\s*·\s*t\s*·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
-const CITATION_RETRIEVED_REGEX = /\bretrieved\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
-const BIBLIO_SECTION_HEADER_REGEX = /^(?:references|external\s+links|further\s+reading|see\s+also)(?:\s*\[edit\])?$/i
+const WEB_FOOTER_LINE_REGEX = /^(?:\^\s*|v\s*·\s*t\s*·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+const CITATION_RETRIEVED_REGEX = /\b(?:retrieved|archived\s+from\s+the\s+original\s+on)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
+const BIBLIO_SECTION_HEADER_REGEX = /^(?:references|notes|external\s+links|further\s+reading|see\s+also)(?:\s*\[edit\])?$/i
 
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'from', 'have', 'has', 'had', 'are', 'was',
@@ -47,7 +47,7 @@ const STOPWORDS = new Set([
 const STRICT_SPEC_MODAL_REGEX = /\b(?:must|never|shall|cannot|disallow|forbid|require|required|mandatory|strictly)\b|[<>!=]=|_[tuapihe]\d+|`[^`]+`/i
 const SOFT_NEGATION_REGEX = /\b(?:not|no|none|neither|nor|only|except|unless|without|exact)\b/i
 const NUMERIC_UNIT_REGEX = /(?:\$\d+|\d+(?:\.\d+)?\s*(?:%|ms|s|sec|minutes|million|billion|mb|gb|tb|kb|px|tok|x)\b)/i
-const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refactor|write|list|find|identify|calculate|why|how|what|where|when|which)\b/i
+const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refactor|write|list|find|identify|calculate|why|how|what|where|when|which|tell|give|show)\b/i
 
 const SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|unauthorized|timeout|invalid)\b|"status"\s*:\s*[45]\d\d\b|"ok"\s*:\s*false\b|"success"\s*:\s*false\b/i
 const LOG_LINE_REGEX = /^(?:\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\d{2}:\d{2}:\d{2}(?:\.\d+)?\b|\[?(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|PASS|FAIL|OK)\]?(?:[\s:\]]|$)|(?:GET|POST|PUT|DELETE|PATCH)\s+\/\S+\s+\d{3}\b)/i
@@ -61,27 +61,22 @@ function isMashedNavboxLine(t) {
 
 function stripWebBibliography(text) {
   const lines = text.split('\n')
-  let lastQueryIdx = -1
-  lines.forEach((line, idx) => {
-    const t = line.trim()
-    if (t.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(t)) {
-      lastQueryIdx = idx
-    }
-  })
-
+  const total = lines.length
   let inBiblioTail = false
   const out = []
+
   lines.forEach((line, idx) => {
     const t = line.trim()
+    const isUserBoundary = idx < 2 || idx >= total - 3
     if (!t) {
       if (!inBiblioTail) out.push(line)
       return
     }
-    if (idx === lastQueryIdx || t.includes('?')) {
+    if (isUserBoundary && (t.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(t))) {
       out.push(line)
       return
     }
-    if (lines.length > 40 && idx > lines.length * 0.45 && BIBLIO_SECTION_HEADER_REGEX.test(t)) {
+    if (total > 40 && idx > total * 0.45 && BIBLIO_SECTION_HEADER_REGEX.test(t)) {
       inBiblioTail = true
       return
     }
@@ -216,6 +211,29 @@ function stemToken(word) {
   return w
 }
 
+function bigramDice(q, term) {
+  if (q === term) return 1
+  if (q.length < 4 || term.length < 4) return 0
+  if (q[0] !== term[0] || Math.abs(q.length - term.length) > 3) return 0
+  const ga = new Set()
+  let i = 0
+  while (i < q.length - 1) {
+    ga.add(q.slice(i, i + 2))
+    i += 1
+  }
+  const gb = new Set()
+  let j = 0
+  while (j < term.length - 1) {
+    gb.add(term.slice(j, j + 2))
+    j += 1
+  }
+  let shared = 0
+  for (const g of ga) {
+    if (gb.has(g)) shared += 1
+  }
+  return (2 * shared) / (ga.size + gb.size)
+}
+
 function extractTerms(sentence) {
   return sentence
     .split(/\s+/)
@@ -267,7 +285,8 @@ function levyForageProse(text) {
   const queryTerms = new Set()
   let hasExplicitQuery = false
   sentences.forEach((s, idx) => {
-    if (s.text.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(s.text)) {
+    const isUserBoundary = idx < 2 || idx >= n - 3
+    if (isUserBoundary && (s.text.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(s.text))) {
       hasExplicitQuery = true
       for (const t of docTerms[idx]) queryTerms.add(t)
     }
@@ -289,7 +308,9 @@ function levyForageProse(text) {
     for (const [t] of ranked) queryTerms.add(t)
   }
 
+  const queryList = [...queryTerms]
   const scores = sentences.map((s, idx) => {
+    if (isLargeRagPaste && idx >= n - 2) return 0
     const terms = docTerms[idx]
     if (terms.length === 0) return 0
     const tf = new Map()
@@ -298,60 +319,76 @@ function levyForageProse(text) {
     let bm25 = 0
     const k1 = 1.2
     const b = 0.75
-    for (const q of queryTerms) {
-      const f = tf.get(q) || 0
+    for (const q of queryList) {
+      let f = tf.get(q) || 0
+      let matchedTerm = q
+      if (f === 0 && q.length >= 4) {
+        for (const [cand, count] of tf.entries()) {
+          if (bigramDice(q, cand) >= 0.75) {
+            f = count * 0.85
+            matchedTerm = cand
+            break
+          }
+        }
+      }
       if (f === 0) continue
-      const docFreq = df.get(q) || 1
+      const docFreq = df.get(matchedTerm) || 1
       const idf = Math.log(1 + (n - docFreq + 0.5) / (docFreq + 0.5))
       bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (terms.length / avgDl))))
     }
-    const unitBonus = NUMERIC_UNIT_REGEX.test(s.text) ? 1.4 : 0
-    const leadBonus = idx < 6 ? 0.6 : 0
-    if (bm25 === 0) return hasExplicitQuery ? (unitBonus > 0 ? unitBonus + leadBonus : 0) : unitBonus + leadBonus
-    const posBonus = idx === 0 || idx === n - 1 ? 1.2 : leadBonus
+    const unitBonus = NUMERIC_UNIT_REGEX.test(s.text) ? 0.9 : 0
+    const leadBonus = idx < 4 ? 0.5 : 0
+    if (bm25 === 0) return hasExplicitQuery ? 0 : unitBonus + leadBonus
+    const posBonus = idx === 0 || idx === n - 1 ? 1.0 : leadBonus
     return bm25 * 3 + posBonus + unitBonus
   })
 
   const keep = new Uint8Array(n)
   const rankedIndices = Array.from({ length: n }, (_, idx) => idx)
 
-  let keptCount = 0
   let i = 0
   while (i < n) {
     const s = sentences[i]
-    const hardModal = STRICT_SPEC_MODAL_REGEX.test(s.text)
+    const isUserBoundary = i < 2 || i >= n - 3
+    const hardModal = !isLargeRagPaste && STRICT_SPEC_MODAL_REGEX.test(s.text)
     const softNeg = !isLargeRagPaste && SOFT_NEGATION_REGEX.test(s.text)
     const structKeep = !isLargeRagPaste && s.isStructural
     if (
       i === n - 1 ||
       (i === 0 && !hasExplicitQuery) ||
       structKeep ||
-      s.text.includes('?') ||
-      (!isLargeRagPaste && IMPERATIVE_ANCHOR_REGEX.test(s.text)) ||
+      (isUserBoundary && (s.text.includes('?') || IMPERATIVE_ANCHOR_REGEX.test(s.text))) ||
       hardModal ||
       softNeg
     ) {
       keep[i] = 1
-      keptCount += 1
     }
     i += 1
   }
 
-  const ratio = isLargeRagPaste && hasExplicitQuery ? 0.1 : n > 80 ? 0.25 : 0.45
-  const targetKeep = Math.max(keptCount, Math.min(isLargeRagPaste ? 28 : n, Math.ceil(n * ratio)))
+  const bm25Quota = isLargeRagPaste && hasExplicitQuery ? 16 : Math.max(4, Math.ceil(n * (n > 80 ? 0.22 : 0.42)))
   rankedIndices.sort((a, b) => scores[b] - scores[a])
 
-  let topNeighborBudget = 6
+  let bm25Added = 0
+  let neighborBudget = 5
   for (const idx of rankedIndices) {
-    if (keptCount >= targetKeep) break
-    if (!keep[idx] && scores[idx] > 0) {
+    if (bm25Added >= bm25Quota) break
+    if (scores[idx] <= 0) break
+    if (!keep[idx]) {
       keep[idx] = 1
-      keptCount += 1
-      if (isLargeRagPaste && topNeighborBudget > 0 && idx + 1 < n - 1 && !keep[idx + 1]) {
+      bm25Added += 1
+      if (isLargeRagPaste && neighborBudget > 0 && idx + 1 < n - 1 && !keep[idx + 1]) {
         keep[idx + 1] = 1
-        keptCount += 1
-        topNeighborBudget -= 1
+        neighborBudget -= 1
       }
+    }
+  }
+
+  if (bm25Added === 0) {
+    let leadIdx = 0
+    while (leadIdx < Math.min(n, 8)) {
+      keep[leadIdx] = 1
+      leadIdx += 1
     }
   }
 
