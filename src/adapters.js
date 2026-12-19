@@ -1,4 +1,4 @@
-// Host DOM selectors that filter out hidden fallback textareas
+// Host DOM selectors and clean replace logic for ProseMirror and Quill editors
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
@@ -89,11 +89,18 @@ function writeComposerText(el, nextText) {
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return true
   }
+
   const sel = window.getSelection()
   const range = document.createRange()
   range.selectNodeContents(el)
   sel.removeAllRanges()
   sel.addRange(range)
+  document.execCommand('delete', false, null)
+
+  if (readComposerText(el).trim().length > 0) {
+    el.innerHTML = ''
+  }
+
   const ok = document.execCommand('insertText', false, nextText)
   if (!ok || readComposerText(el).trim() !== nextText.trim()) {
     el.textContent = nextText
