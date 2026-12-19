@@ -95,26 +95,30 @@ export async function runStressV060Suite() {
 
   // Suite 4: Padded Markdown Pipe Table + Wide Excel TSV Projection vs Tiny TSV Monotonicity Guard
   const pipeTablePrompt = [
-    '| emp_code   | full_name           | division_unit       | review_note         | delta_pct   |',
-    '| ---------- | ------------------- | ------------------- | ------------------- | ----------- |',
-    '| 0041       | Law, Yock Kee       | Systems Research    | said "ship it"      | -0.045      |',
-    '| 0042       | Tan, Mei Ling       | Cloud Platform      | clean, verified     | 1.25        |',
-    '| 0043       | Lim, Wei Jie        | Core Networking     | zero regressions    | 0           |',
-    '| 0044       | Ng, Kah Wai         | Applied Security    | ready for prod      | 2.795       |',
-    '| 0045       | Goh, Shu Ting       | Data Engineering    | passed audit        | 1.5         |',
-    '| 0046       | Chua, Jun Hao       | Storage Runtime     | latency nominal     | 0.5         |',
-    '| 0047       | Ong, Hui Min        | Edge Inference      | memory verified     | 2.0         |',
-    '| 0048       | Teo, Boon Kiat      | Release Pipeline    | green build         | 0.0         |',
+    '| emp_code   | full_name           | division_unit       | location_hub        | review_note         | delta_pct   |',
+    '| ---------- | ------------------- | ------------------- | ------------------- | ------------------- | ----------- |',
+    '| 0041       | Law, Yock Kee       | Systems Research    | One-North           | said "ship it"      | -0.045      |',
+    '| 0042       | Tan Mei Ling        | Cloud Platform      | Jurong              | verified clean      | 2.045       |',
+    '| 0043       | Lim Wei Jie         | Core Networking     | Changi              | zero regressions    | 1.0         |',
+    '| 0044       | Ng Kah Wai          | Applied Security    | Fusionopolis        | ready for prod      | 1.0         |',
+    '| 0045       | Goh Shu Ting        | Data Engineering    | Biopolis            | passed audit        | 1.0         |',
+    '| 0046       | Chua Jun Hao        | Storage Runtime     | Tampines            | latency nominal     | 1.0         |',
+    '| 0047       | Ong Hui Min         | Edge Inference      | Woodlands           | memory verified     | 1.0         |',
+    '| 0048       | Teo Boon Kiat       | Release Pipeline    | Kent Ridge          | green build         | 1.0         |',
+    '| 0049       | Koh Jia Yi          | Kernel Telemetry    | Punggol             | zero packet loss    | 1.0         |',
+    '| 0050       | Yeo Zhi Hao         | Vault Cryptography  | Buona Vista         | audited keys        | 1.0         |',
+    '| 0051       | Sim Pei Shan        | Query Planner       | Tuas                | index warm          | 1.0         |',
+    '| 0052       | Ho Kian Seng        | Cluster Scheduler   | Kallang             | quorum stable       | 1.0         |',
     '',
     'What is the total delta_pct across the table?'
   ].join('\n')
   const pipeRes = wb.chromamorph.transcodeInPrompt(pipeTablePrompt)
-  assert.equal(pipeRes.changed, true, 'Padded 8-row Markdown pipe table must compress to TOON')
+  assert.equal(pipeRes.changed, true, 'Padded 12-row Markdown pipe table must compress to TOON')
   assert.ok(pipeRes.text.includes('0041'), 'Markdown table leading-zero code 0041 must not become 41')
   assert.ok(pipeRes.text.includes('"Law, Yock Kee"'), 'Embedded comma must be CSV-quoted')
   assert.ok(pipeRes.text.includes('"said ""ship it"""'), 'Embedded double quotes must be RFC-4180 escaped')
   assert.ok(pipeRes.text.includes('-0.045'), 'Negative decimal -0.045 must remain exact')
-  assert.ok(pipeRes.text.includes('delta_pct: sum=8 avg=1'), 'Exact sum across negative and positive decimals must equal 8')
+  assert.ok(pipeRes.text.includes('delta_pct: sum=12 avg=1'), 'Exact sum across negative and positive decimals must equal 12')
   assertions += 6
 
   // Tiny 4x4 TSV is already minimal -> Monotonicity Gate must leave it untouched
