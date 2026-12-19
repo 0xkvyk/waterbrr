@@ -3,9 +3,6 @@ void function initWaterbrrChromaMorph(root) {
     return
   }
   root.Waterbrr = root.Waterbrr || {}
-  if (root.Waterbrr.chromamorph && root.Waterbrr.chromamorph._v060) {
-    return
-  }
 
   const FENCE = String.fromCharCode(96, 96, 96)
   const FENCED_JSON_RE = new RegExp(FENCE + '(?:json)?\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi')
@@ -13,12 +10,17 @@ void function initWaterbrrChromaMorph(root) {
   const AGG_INTENT_RE = /\b(?:sum|total|average|avg|mean|median|count|how\s+many|min|minimum|lowest|smallest|max|maximum|highest|largest|overall|aggregate|across\s+all)\b/i
   const LIST_ALL_RE = /\b(?:list\s+(?:all|every)|show\s+(?:all|every)|every\s+row|all\s+rows|full\s+table)\b/i
   const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
+  const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn)$/i
   const STATUS_COL_RE = /^(?:status|state|error|err|ok|halt|failed|reason|severity|level|code)$/i
   const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields)$/
 
   function simpleStem(word) {
-    const w = String(word || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (w.length <= 3 || /\d/.test(w)) {
+    const rawW = String(word || '')
+    if (rawW.length > 48) {
+      return rawW.slice(0, 24).toLowerCase()
+    }
+    const w = rawW.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (w.length <= 3 || w.length > 40 || /\d/.test(w)) {
       return w
     }
     let s = w.replace(/duc(?:tion|tions|tive|tor|tors|t)$/, 'duce')
@@ -41,11 +43,36 @@ void function initWaterbrrChromaMorph(root) {
     return s
   }
 
+  function parseSafeCellValue(rawCell) {
+    if (typeof rawCell !== 'string') {
+      return rawCell
+    }
+    const t = rawCell.trim()
+    if (!t || /^-?0\d+$/.test(t)) {
+      return rawCell
+    }
+    if (/^-?\d+(?:\.\d+)?$/.test(t)) {
+      const intPart = t.replace(/^-/, '').split('.').at(0)
+      if (intPart.length > 15) {
+        return rawCell
+      }
+      const n = Number(t)
+      if (!Number.isFinite(n)) {
+        return rawCell
+      }
+      if (!t.includes('.') && !Number.isSafeInteger(n)) {
+        return rawCell
+      }
+      return n
+    }
+    return rawCell
+  }
+
   function extractQueryStems(queryText) {
     if (!queryText || typeof queryText !== 'string') {
       return []
     }
-    const tokens = queryText.toLowerCase().match(/[a-z0-9_]{2,}/g) || []
+    const tokens = queryText.toLowerCase().match(/[a-z0-9_]{2,40}/g) || []
     const stems = new Set()
     for (const t of tokens) {
       if (!QUERY_STOP_RE.test(t)) {
@@ -84,7 +111,7 @@ void function initWaterbrrChromaMorph(root) {
       if (addedCols >= 6) {
         break
       }
-      if (/^(?:id|uuid|shard|index|idx|row)$/i.test(k)) {
+      if (NON_METRIC_COL_RE.test(k) || /(?:_id|Id|_zip|_code|_phone)$/.test(k)) {
         continue
       }
       let sum = 0
@@ -92,10 +119,18 @@ void function initWaterbrrChromaMorph(root) {
       let max = -Infinity
       let numCnt = 0
       let nonNullCnt = 0
+      let unsafeIdLike = false
       for (const r of rows) {
         const v = r[k]
         if (v !== null && typeof v !== 'undefined' && v !== '') {
           nonNullCnt += 1
+          if (typeof v === 'string') {
+            const st = v.trim()
+            if (/^-?0\d+$/.test(st) || (/^-?\d+$/.test(st) && st.replace(/^-/, '').length > 15)) {
+              unsafeIdLike = true
+              break
+            }
+          }
           const n = typeof v === 'number' ? v : (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v) : NaN)
           if (Number.isFinite(n)) {
             sum += n
@@ -109,7 +144,7 @@ void function initWaterbrrChromaMorph(root) {
           }
         }
       }
-      if (nonNullCnt >= 2 && numCnt >= Math.ceil(nonNullCnt * 0.7)) {
+      if (!unsafeIdLike && nonNullCnt >= 2 && numCnt >= Math.ceil(nonNullCnt * 0.7)) {
         const avg = sum / numCnt
         parts.push(k + ': sum=' + roundClean(sum) + ' avg=' + roundClean(avg) + ' min=' + roundClean(min) + ' max=' + roundClean(max))
         addedCols += 1
@@ -125,8 +160,11 @@ void function initWaterbrrChromaMorph(root) {
     if (textVal === null || typeof textVal === 'undefined' || queryStems.length === 0) {
       return false
     }
-    const str = String(textVal).toLowerCase()
-    const words = str.match(/[a-z0-9]+/g) || []
+    const str = String(textVal)
+    if (str.length > 2048) {
+      return false
+    }
+    const words = str.toLowerCase().match(/[a-z0-9]{1,40}/g) || []
     for (const w of words) {
       const ws = simpleStem(w)
       for (const qs of queryStems) {
@@ -154,7 +192,7 @@ void function initWaterbrrChromaMorph(root) {
       if ((lk === 'status' || lk === 'code' || lk === 'status_code') && Number(v) >= 400) {
         return true
       }
-      if (typeof v === 'string' && /\b(?:error|failed|fatal|timeout|exception|denied|breach|unhealthy|degraded)\b/i.test(v)) {
+      if (typeof v === 'string' && v.length <= 512 && /\b(?:error|failed|fatal|timeout|exception|denied|breach|unhealthy|degraded)\b/i.test(v)) {
         return true
       }
     }
@@ -169,10 +207,11 @@ void function initWaterbrrChromaMorph(root) {
       return String(val)
     }
     const raw = typeof val === 'object' ? JSON.stringify(val) : String(val)
-    if (raw.includes(',') || raw.includes('"') || raw.includes('\n') || raw.trim() !== raw) {
-      return '"' + raw.replace(/"/g, '""') + '"'
+    const flat = raw.replace(/\r?\n/g, '\\n')
+    if (flat.includes(',') || flat.includes('"') || flat.trim() !== flat) {
+      return '"' + flat.replace(/"/g, '""') + '"'
     }
-    return raw
+    return flat
   }
 
   function transcodeObjectArray(rows, label, queryText) {
@@ -282,9 +321,57 @@ void function initWaterbrrChromaMorph(root) {
     }
     if (parsed && typeof parsed === 'object') {
       const keys = Object.keys(parsed)
-      if (keys.length === 1 && Array.isArray(parsed[keys[0]])) {
-        return transcodeObjectArray(parsed[keys[0]], keys[0], queryText)
+      if (keys.length === 1 && Array.isArray(parsed[keys.at(0)])) {
+        return transcodeObjectArray(parsed[keys.at(0)], keys.at(0), queryText)
       }
+    }
+    return null
+  }
+
+  function findTopLevelJsonArraySpan(text) {
+    const len = text.length
+    let i = 0
+    while (i < len) {
+      if (text[i] === '[') {
+        let peek = i + 1
+        while (peek < len && /\s/.test(text[peek])) {
+          peek += 1
+        }
+        if (peek < len && text[peek] === '{') {
+          let depth = 0
+          let inStr = false
+          let esc = false
+          let j = i
+          while (j < len) {
+            const ch = text[j]
+            if (inStr) {
+              if (esc) {
+                esc = false
+              } else if (ch === '\\') {
+                esc = true
+              } else if (ch === '"') {
+                inStr = false
+              }
+            } else {
+              if (ch === '"') {
+                inStr = true
+              } else if (ch === '[') {
+                depth += 1
+              } else if (ch === ']') {
+                depth -= 1
+                if (depth === 0) {
+                  if (j - i > 40) {
+                    return { start: i, end: j }
+                  }
+                  break
+                }
+              }
+            }
+            j += 1
+          }
+        }
+      }
+      i += 1
     }
     return null
   }
@@ -304,7 +391,7 @@ void function initWaterbrrChromaMorph(root) {
           j += 1
         }
         if (tblLines.length >= 4 && /^\|[\s:|-]+\|$/.test(tblLines.at(1))) {
-          const headers = tblLines[0].slice(1, -1).split('|').map((h, idx) => h.trim() || ('col' + (idx + 1)))
+          const headers = tblLines.at(0).slice(1, -1).split('|').map((h, idx) => h.trim() || ('col' + (idx + 1)))
           const objs = []
           let r = 2
           while (r < tblLines.length) {
@@ -314,7 +401,7 @@ void function initWaterbrrChromaMorph(root) {
               let c = 0
               while (c < headers.length) {
                 const rawCell = c < cells.length ? cells[c] : ''
-                obj[headers[c]] = /^-?\d+(?:\.\d+)?$/.test(rawCell) ? Number(rawCell) : rawCell
+                obj[headers[c]] = parseSafeCellValue(rawCell)
                 c += 1
               }
               objs.push(obj)
@@ -338,7 +425,7 @@ void function initWaterbrrChromaMorph(root) {
           j += 1
         }
         if (tsvLines.length >= 4) {
-          const headers = tsvLines[0].split('\t').map((h, idx) => h.trim() || ('col' + (idx + 1)))
+          const headers = tsvLines.at(0).split('\t').map((h, idx) => h.trim() || ('col' + (idx + 1)))
           const objs = []
           let r = 1
           while (r < tsvLines.length) {
@@ -347,7 +434,7 @@ void function initWaterbrrChromaMorph(root) {
             let c = 0
             while (c < headers.length) {
               const rawCell = c < cells.length ? cells[c] : ''
-              obj[headers[c]] = /^-?\d+(?:\.\d+)?$/.test(rawCell) ? Number(rawCell) : rawCell
+              obj[headers[c]] = parseSafeCellValue(rawCell)
               c += 1
             }
             objs.push(obj)
@@ -391,15 +478,16 @@ void function initWaterbrrChromaMorph(root) {
     })
 
     if (!working.includes(FENCE)) {
-      const arrStart = working.indexOf('[')
-      const arrEnd = working.lastIndexOf(']')
-      if (arrStart !== -1 && arrEnd > arrStart + 40) {
-        const candidate = working.slice(arrStart, arrEnd + 1)
-        const outsideQuery = (working.slice(0, arrStart) + ' ' + working.slice(arrEnd + 1)).trim()
+      const span = findTopLevelJsonArraySpan(working)
+      if (span) {
+        const candidate = working.slice(span.start, span.end + 1)
+        const outsideQuery = (working.slice(0, span.start) + ' ' + working.slice(span.end + 1)).trim()
         if (!FORMAT_GUARD_RE.test(outsideQuery)) {
           const morphed = tryTranscodeJsonString(candidate, outsideQuery)
           if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
-            working = (working.slice(0, arrStart) + openTag + morphed + closeTag + working.slice(arrEnd + 1)).trim()
+            const pre = working.slice(0, span.start)
+            const post = working.slice(span.end + 1)
+            working = (pre + openTag + morphed + closeTag + post).trim()
           }
         }
       }
@@ -431,6 +519,8 @@ void function initWaterbrrChromaMorph(root) {
   root.Waterbrr.chromamorph = {
     _v060: true,
     simpleStem,
+    parseSafeCellValue,
+    findTopLevelJsonArraySpan,
     computeExactStats,
     transcodeObjectArray,
     transcodeInPrompt
