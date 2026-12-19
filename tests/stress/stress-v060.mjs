@@ -306,6 +306,16 @@ export async function runStressV060Suite() {
   }
   assertions += filesToAudit.length
 
+  // Suite 10: Manifest Path Integrity Gate (every script in manifest.json must exist on disk)
+  const manifestObj = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'))
+  const swRel = manifestObj.background && manifestObj.background.service_worker
+  assert.ok(swRel && fs.existsSync(path.join(rootDir, swRel)), 'Missing service_worker file: ' + swRel)
+  const csList = manifestObj.content_scripts.at(0).js
+  for (const csRel of csList) {
+    assert.ok(fs.existsSync(path.join(rootDir, csRel)), 'Missing content_script file: ' + csRel)
+  }
+  assertions += 1 + csList.length
+
   console.log('[PASS] tests/stress/stress-v060.mjs: ' + assertions + ' assertions passed (' + docMs.toFixed(1) + 'ms 300-sent / ' + jsonMs.toFixed(1) + 'ms 200-row JSON / ' + dosMs.toFixed(1) + 'ms 60KB DoS)')
   return assertions
 }

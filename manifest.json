@@ -10,7 +10,7 @@
     "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'"
   },
   "background": {
-    "service_worker": "src/background.js",
+    "service_worker": "src/extension/background.js",
     "type": "module"
   },
   "content_scripts": [
@@ -21,14 +21,16 @@
         "https://gemini.google.com/*"
       ],
       "js": [
-        "src/tokenizer.js",
-        "src/vault.js",
-        "src/xylem.js", "src/chromamorph.js", "src/pruner.js",
-        "src/splicer.js",
-        "src/differ.js",
-        "src/imagepack.js",
-        "src/adapters.js",
-        "src/content.js"
+        "src/core/tokenizer.js",
+        "src/core/vault.js",
+        "src/engines/xylem.js",
+        "src/engines/chromamorph.js",
+        "src/engines/pruner.js",
+        "src/engines/splicer.js",
+        "src/engines/differ.js",
+        "src/engines/imagepack.js",
+        "src/extension/adapters.js",
+        "src/extension/content.js"
       ],
       "run_at": "document_idle"
     }

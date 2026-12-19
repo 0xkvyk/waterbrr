@@ -6,11 +6,11 @@ if (typeof globalThis.self === 'undefined') {
 }
 
 export async function loadWaterbrrCore() {
-  await import('../../src/tokenizer.js')
-  await import('../../src/splicer.js')
-  await import('../../src/xylem.js')
-  await import('../../src/chromamorph.js')
-  await import('../../src/pruner.js')
-  await import('../../src/differ.js')
+  await import('../../src/core/tokenizer.js')
+  await import('../../src/engines/splicer.js')
+  await import('../../src/engines/xylem.js')
+  await import('../../src/engines/chromamorph.js')
+  await import('../../src/engines/pruner.js')
+  await import('../../src/engines/differ.js')
   return globalThis.Waterbrr
 }
