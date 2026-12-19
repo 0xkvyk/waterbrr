@@ -1,4 +1,4 @@
-// Detect edited re-pastes of multi-line blocks and build compact unified diffs
+// Compare normalized code pastes across sent turns without recording preview clicks
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const sentHistory = []
@@ -130,8 +130,11 @@ function buildUnifiedDiff(oldLines, newLines, refId) {
 
 function previewDiff(text) {
   syncRouteLifecycle()
+  if (!text || text.startsWith('[Updated earlier paste #c') || text.startsWith('[Same block as earlier paste #c')) {
+    return { text: text || '', savedTokens: 0, matchedId: null }
+  }
   const lines = splitCleanLines(text)
-  if (lines.length < 6 || (text || '').length < 140 || sentHistory.length === 0) {
+  if (lines.length < 6 || text.length < 140 || sentHistory.length === 0) {
     return { text, savedTokens: 0, matchedId: null }
   }
 
@@ -167,9 +170,12 @@ function previewDiff(text) {
 
 function recordSentPrompt(rawText) {
   syncRouteLifecycle()
+  if (!rawText) return
+  if (rawText.startsWith('[Updated earlier paste #c') || rawText.startsWith('[Same block as earlier paste #c')) {
+    return
+  }
   const lines = splitCleanLines(rawText)
-  if (lines.length < 6 || (rawText || '').length < 140) return
-  if ((rawText || '').startsWith('[Updated earlier paste #c')) return
+  if (lines.length < 6 || rawText.length < 140) return
 
   for (const entry of sentHistory) {
     const score = computeLineSimilarity(entry.lines, lines)
