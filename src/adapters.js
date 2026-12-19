@@ -1,4 +1,4 @@
-// Host DOM selectors and atomic paragraph replacement for Quill and ProseMirror
+// Host DOM adapters with async leaf selection so Quill updates savedRange before delete
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
@@ -75,7 +75,35 @@ function readComposerText(el) {
   return (el.innerText || el.textContent || '').replace(/\u200B/g, '')
 }
 
-function writeComposerText(el, nextText) {
+function selectAllLeafText(el) {
+  el.focus()
+  const sel = window.getSelection()
+  if (sel) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const first = walker.nextNode()
+    let last = first
+    let cur = first
+    while (cur) {
+      last = cur
+      cur = walker.nextNode()
+    }
+    if (first && last) {
+      const range = document.createRange()
+      range.setStart(first, 0)
+      range.setEnd(last, last.nodeValue ? last.nodeValue.length : 0)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      return
+    }
+  }
+  document.execCommand('selectAll', false, null)
+}
+
+function waitTick(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function writeComposerText(el, nextText) {
   if (!el) return false
   el.focus()
   if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
@@ -90,30 +118,26 @@ function writeComposerText(el, nextText) {
     return true
   }
 
-  const lines = nextText.replace(/\r\n/g, '\n').split('\n')
-  const paragraphs = lines.map((line) => {
-    const p = document.createElement('p')
-    if (line.length > 0) {
-      p.textContent = line
-    } else {
-      p.appendChild(document.createElement('br'))
-    }
-    return p
-  })
+  selectAllLeafText(el)
+  await waitTick(25)
 
-  el.replaceChildren(...paragraphs)
+  document.execCommand('delete', false, null)
+  await waitTick(15)
 
-  const lastP = paragraphs[paragraphs.length - 1]
-  const sel = window.getSelection()
-  if (sel && lastP) {
-    const range = document.createRange()
-    range.selectNodeContents(lastP)
-    range.collapse(false)
-    sel.removeAllRanges()
-    sel.addRange(range)
+  if (readComposerText(el).trim().length > 0) {
+    el.replaceChildren()
+    await waitTick(10)
   }
 
-  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: nextText }))
+  document.execCommand('insertText', false, nextText)
+  await waitTick(10)
+
+  if (readComposerText(el).trim() !== nextText.trim()) {
+    const p = document.createElement('p')
+    p.textContent = nextText
+    el.replaceChildren(p)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }))
+  }
   return true
 }
 
