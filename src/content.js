@@ -1,10 +1,9 @@
-// Wire prompt splicing on send, copy restoration, and status pill controls
+// Capture paste, keyup, and input events across dynamic editors
 const state = {
   enabled: true,
   savedTotal: 0,
   lastActionNote: '',
   pill: null,
-  boundEl: null,
   bypassNextSend: false
 }
 
@@ -15,7 +14,8 @@ function renderPill(text, trimmable) {
     state.pill.style.color = '#64748b'
     return
   }
-  const tokens = globalThis.Waterbrr.tokenizer.estimateTokens(text)
+  const clean = (text || '').trim()
+  const tokens = globalThis.Waterbrr.tokenizer.estimateTokens(clean)
   if (tokens === 0) {
     if (state.lastActionNote) {
       state.pill.textContent = `waterbrr · ${state.lastActionNote}`
@@ -36,6 +36,13 @@ function renderPill(text, trimmable) {
     state.pill.textContent = `waterbrr · ${tokens} tok`
     state.pill.style.color = '#cbd5e1'
   }
+}
+
+function refreshStats() {
+  const el = globalThis.Waterbrr.adapters.findComposer()
+  const raw = globalThis.Waterbrr.adapters.readComposerText(el)
+  const trimmable = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(raw)
+  renderPill(raw, trimmable)
 }
 
 function applySpliceToComposer() {
@@ -70,13 +77,37 @@ function findSendButton() {
 }
 
 function installInterceptors() {
+  const onEditorActivity = (e) => {
+    if (e && e.target) {
+      globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
+    }
+    state.lastActionNote = ''
+    refreshStats()
+  }
+
+  document.addEventListener('input', onEditorActivity, true)
+  document.addEventListener('keyup', onEditorActivity, true)
+  document.addEventListener('focusin', refreshStats, true)
+  document.addEventListener(
+    'paste',
+    (e) => {
+      if (e && e.target) {
+        globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
+      }
+      state.lastActionNote = ''
+      setTimeout(refreshStats, 25)
+      setTimeout(refreshStats, 120)
+    },
+    true
+  )
+
   document.addEventListener(
     'keydown',
     (e) => {
       if (!state.enabled || state.bypassNextSend) return
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
 
-      const el = globalThis.Waterbrr.adapters.findComposer()
+      const el = globalThis.Waterbrr.adapters.trackEditableTarget(e.target) || globalThis.Waterbrr.adapters.findComposer()
       if (!el || !el.contains(e.target)) return
 
       const didSplice = applySpliceToComposer()
@@ -93,8 +124,9 @@ function installInterceptors() {
           }
           setTimeout(() => {
             state.bypassNextSend = false
-          }, 80)
-        }, 25)
+            refreshStats()
+          }, 90)
+        }, 30)
       }
     },
     true
@@ -126,20 +158,6 @@ function installInterceptors() {
   })
 }
 
-function refreshStats() {
-  const el = globalThis.Waterbrr.adapters.findComposer()
-  if (el && el !== state.boundEl) {
-    state.boundEl = el
-    el.addEventListener('input', () => {
-      state.lastActionNote = ''
-      refreshStats()
-    })
-  }
-  const raw = globalThis.Waterbrr.adapters.readComposerText(el)
-  const trimmable = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(raw)
-  renderPill(raw, trimmable)
-}
-
 function mountPill() {
   if (document.getElementById('waterbrr-host')) return
 
@@ -168,6 +186,10 @@ function mountPill() {
     boxShadow: '0 4px 12px rgba(0, 0, 0, 0.28)',
     cursor: 'pointer',
     userSelect: 'none'
+  })
+
+  pill.addEventListener('mousedown', (e) => {
+    e.preventDefault()
   })
 
   pill.addEventListener('click', (e) => {
@@ -204,9 +226,6 @@ function mountPill() {
 
   let restoreScheduled = false
   const observer = new MutationObserver(() => {
-    if (!state.boundEl || !document.contains(state.boundEl)) {
-      refreshStats()
-    }
     if (!restoreScheduled && state.enabled) {
       restoreScheduled = true
       requestAnimationFrame(() => {
