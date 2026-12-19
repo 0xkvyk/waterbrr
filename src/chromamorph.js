@@ -12,15 +12,25 @@ void function initWaterbrrChromaMorph(root) {
   const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
   const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn)$/i
   const STATUS_COL_RE = /^(?:status|status_code|state|error|error_msg|err|ok|halt|failed|reason|severity|level|code)$/i
-  const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields)$/
+  const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields|transactions|transaction|records|record|entries|objects)$/
+
+  const stemMemo = new Map()
 
   function simpleStem(word) {
     const rawW = String(word || '')
     if (rawW.length > 48) {
       return rawW.slice(0, 24).toLowerCase()
     }
+    const cached = stemMemo.get(rawW)
+    if (cached !== undefined) {
+      return cached
+    }
     const w = rawW.toLowerCase().replace(/[^a-z0-9]/g, '')
     if (w.length <= 3 || w.length > 40 || /\d/.test(w)) {
+      if (stemMemo.size > 4096) {
+        stemMemo.clear()
+      }
+      stemMemo.set(rawW, w)
       return w
     }
     let s = w.replace(/duc(?:tion|tions|tive|tor|tors|t)$/, 'duce')
@@ -40,6 +50,10 @@ void function initWaterbrrChromaMorph(root) {
       s = s.slice(0, -1)
     }
     s = s.replace(/([bcdfghjklmnpqrstvwxz])\1$/, '$1')
+    if (stemMemo.size > 4096) {
+      stemMemo.clear()
+    }
+    stemMemo.set(rawW, s)
     return s
   }
 
@@ -105,7 +119,7 @@ void function initWaterbrrChromaMorph(root) {
     if (!rows || rows.length < 2) {
       return ''
     }
-    const parts = ['count=' + rows.length]
+    const metricParts = []
     let addedCols = 0
     for (const k of allKeys) {
       if (addedCols >= 6) {
@@ -146,27 +160,46 @@ void function initWaterbrrChromaMorph(root) {
       }
       if (!unsafeIdLike && nonNullCnt >= 2 && numCnt >= Math.ceil(nonNullCnt * 0.7)) {
         const avg = sum / numCnt
-        parts.push(k + ': sum=' + roundClean(sum) + ' avg=' + roundClean(avg) + ' min=' + roundClean(min) + ' max=' + roundClean(max))
+        metricParts.push(k + ': sum=' + roundClean(sum) + ' avg=' + roundClean(avg) + ' min=' + roundClean(min) + ' max=' + roundClean(max))
         addedCols += 1
       }
     }
-    if (parts.length <= 1 && addedCols === 0) {
+    if (metricParts.length === 0) {
       return '[Exact dataset stats (n=' + rows.length + ')]'
     }
-    return '[Exact dataset stats (n=' + rows.length + '): ' + parts.slice(1).join(' | ') + ']'
+    return '[Exact dataset stats (n=' + rows.length + '): ' + metricParts.join(' | ') + ']'
   }
 
-  function matchesStems(textVal, queryStems) {
-    if (textVal === null || typeof textVal === 'undefined' || queryStems.length === 0) {
-      return false
+  function getTokenizedPairs(textVal, valCache) {
+    if (textVal === null || typeof textVal === 'undefined') {
+      return []
     }
     const str = String(textVal)
-    if (str.length > 2048) {
-      return false
+    if (str.length === 0 || str.length > 2048) {
+      return []
+    }
+    if (valCache) {
+      const hit = valCache.get(str)
+      if (hit !== undefined) {
+        return hit
+      }
     }
     const words = str.toLowerCase().match(/[a-z0-9]{1,40}/g) || []
-    for (const w of words) {
-      const ws = simpleStem(w)
+    const pairs = words.map((w) => ({ w, ws: simpleStem(w) }))
+    if (valCache) {
+      valCache.set(str, pairs)
+    }
+    return pairs
+  }
+
+  function matchesStems(textVal, queryStems, valCache) {
+    if (!queryStems || queryStems.length === 0) {
+      return false
+    }
+    const pairs = getTokenizedPairs(textVal, valCache)
+    for (const p of pairs) {
+      const w = p.w
+      const ws = p.ws
       for (const qs of queryStems) {
         if (ws === qs || (qs.length >= 4 && ws.length >= 4 && (w.includes(qs) || qs.includes(ws)))) {
           return true
@@ -247,6 +280,8 @@ void function initWaterbrrChromaMorph(root) {
 
     const queryStems = extractQueryStems(queryText)
     const hasAgg = AGG_INTENT_RE.test(queryText || '')
+    const keepAllRows = LIST_ALL_RE.test(queryText || '')
+
     if (queryStems.length === 0 && !hasAgg && rows.length >= 6) {
       const sigFreq = new Map()
       let maxSig = 0
@@ -262,18 +297,45 @@ void function initWaterbrrChromaMorph(root) {
         return null
       }
     }
-    const keepAllRows = LIST_ALL_RE.test(queryText || '')
+
+    const valCache = new Map()
+    const maxSelectiveHits = Math.max(2, Math.floor(rows.length * 0.35))
+    const selectiveCellStems = []
+    if (queryStems.length > 0 && (allKeys.length >= 7 || rows.length > 12)) {
+      for (const qs of queryStems) {
+        if (/^\d+$/.test(qs) && Number(qs) === rows.length) {
+          continue
+        }
+        const single = [qs]
+        let hitRows = 0
+        let rCheck = 0
+        while (rCheck < rows.length) {
+          const rowObj = rows[rCheck]
+          if (allKeys.some((k) => matchesStems(rowObj[k], single, valCache))) {
+            hitRows += 1
+            if (hitRows > maxSelectiveHits) {
+              break
+            }
+          }
+          rCheck += 1
+        }
+        if (hitRows > 0 && hitRows <= maxSelectiveHits) {
+          selectiveCellStems.push(qs)
+        }
+      }
+    }
 
     let selectedCols = allKeys
     if (allKeys.length >= 7 && queryStems.length >= 1) {
+      const nonNumericSelective = selectiveCellStems.filter((qs) => !/^\d+$/.test(qs))
       const picked = []
       let idx = 0
       while (idx < allKeys.length) {
         const k = allKeys[idx]
         const isPk = idx === 0 || PK_COL_RE.test(k)
         const isStatus = STATUS_COL_RE.test(k)
-        const keyHit = matchesStems(k, queryStems)
-        const cellHit = rows.some((r) => matchesStems(r[k], queryStems))
+        const keyHit = matchesStems(k, queryStems, valCache)
+        const cellHit = nonNumericSelective.length > 0 && rows.some((r) => matchesStems(r[k], nonNumericSelective, valCache))
         if (isPk || isStatus || keyHit || cellHit) {
           picked.push(k)
         }
@@ -291,7 +353,7 @@ void function initWaterbrrChromaMorph(root) {
       let rIdx = 0
       while (rIdx < rows.length) {
         const r = rows[rIdx]
-        if (isAnomalyRow(r, allKeys) || allKeys.some((k) => matchesStems(r[k], queryStems))) {
+        if (isAnomalyRow(r, allKeys) || (selectiveCellStems.length > 0 && allKeys.some((k) => matchesStems(r[k], selectiveCellStems, valCache)))) {
           keptIndices.add(rIdx)
         }
         rIdx += 1
