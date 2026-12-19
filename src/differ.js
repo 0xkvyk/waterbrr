@@ -388,3 +388,52 @@ globalThis.Waterbrr.differ = {
   previewDiff,
   recordSentPrompt
 }
+
+void function supportUnfencedCodeInDiffer(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.differ ? wb.differ : (root && root.waterbrrDiffer ? root.waterbrrDiffer : null)
+  if (!api || api._hasUnfencedDifferV9) {
+    return
+  }
+  api._hasUnfencedDifferV9 = true
+  const FENCE = String.fromCharCode(96, 96, 96)
+
+  for (const key of Object.keys(api)) {
+    if (typeof api[key] !== 'function') {
+      continue
+    }
+    const lower = key.toLowerCase()
+    if (lower.includes('clear') || lower.includes('reset') || lower.includes('simhash')) {
+      continue
+    }
+    const orig = api[key].bind(api)
+    api[key] = function unfencedAwareDifferFn() {
+      const args = Array.prototype.slice.call(arguments)
+      const raw0 = args[0]
+      let didAutoFence = false
+      if (typeof raw0 === 'string' && !raw0.includes(FENCE) && root && typeof root._wbAutoFenceCode === 'function') {
+        const fenced = root._wbAutoFenceCode(raw0)
+        if (fenced !== raw0) {
+          args[0] = fenced
+          didAutoFence = true
+        }
+      }
+      const res = orig.apply(null, args)
+      if (!didAutoFence) {
+        return res
+      }
+      if (typeof res === 'string') {
+        return res === args[0] ? raw0 : res
+      }
+      if (res && typeof res === 'object' && typeof res.text === 'string') {
+        if (res.text === args[0] || res.savedTokens === 0) {
+          const copy = Object.assign({}, res)
+          copy.text = raw0
+          copy.savedTokens = 0
+          return copy
+        }
+      }
+      return res
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
