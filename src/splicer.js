@@ -1,40 +1,41 @@
-// Splice high token machine strings into compact handles and restore on output
+// Excise high-fertility structured and high-entropy tokens into local vault handles
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
-const SPLICE_RULES = [
-  { prefix: 't', regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
-  { prefix: 'u', regex: /https?:\/\/[^\s)>\]"']{18,}/g },
-  { prefix: 'i', regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
-  { prefix: 'h', regex: /\b[0-9a-f]{32,128}\b/gi }
-]
+const HANDLE_REGEX = /\b_([tuapihe]\d+)\b/g
 
-const HANDLE_REGEX = /\b_([tuih]\d+)\b/g
+function allocateOrReuseHandle(prefix, rawValue) {
+  const vault = globalThis.Waterbrr.vault
+  let handle = vault.findExistingHandle(rawValue)
+  if (!handle) {
+    const idx = vault.nextIndex(prefix)
+    handle = `_${prefix}${idx}`
+    vault.saveMapping(handle, rawValue)
+  }
+  return handle
+}
 
 function splicePrompt(text) {
   if (!text) return { text: '', savedTokens: 0, count: 0 }
 
-  const vault = globalThis.Waterbrr.vault
   const tokenizer = globalThis.Waterbrr.tokenizer
   const beforeTokens = tokenizer.estimateTokens(text)
 
   let working = text.replace(/\n{3,}/g, '\n\n')
   let count = 0
 
-  for (const rule of SPLICE_RULES) {
+  for (const rule of tokenizer.STRUCTURED_SPLICE_RULES) {
     working = working.replace(rule.regex, (match) => {
-      const rawCost = Math.ceil(match.length / 2.4)
-      if (rawCost <= 3) return match
-
-      let handle = vault.findExistingHandle(match)
-      if (!handle) {
-        const idx = vault.nextIndex(rule.prefix)
-        handle = `_${rule.prefix}${idx}`
-        vault.saveMapping(handle, match)
-      }
+      if (match.length < 20 || tokenizer.estimateWordTokens(match) <= 4) return match
       count += 1
-      return handle
+      return allocateOrReuseHandle(rule.prefix, match)
     })
   }
+
+  working = working.replace(tokenizer.ENTROPY_CANDIDATE_REGEX, (match) => {
+    if (!tokenizer.isHighEntropyMachineToken(match)) return match
+    count += 1
+    return allocateOrReuseHandle('e', match)
+  })
 
   if (count === 0 && working === text) {
     return { text, savedTokens: 0, count: 0 }
