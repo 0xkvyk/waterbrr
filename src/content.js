@@ -1,4 +1,4 @@
-// Capture editor activity, guard internal writes, and show green spliced feedback
+// Await async composer replacement on pill click, Enter key, and Send click
 const state = {
   enabled: true,
   savedTotal: 0,
@@ -49,8 +49,8 @@ function refreshStats() {
   renderPill(raw, trimmable)
 }
 
-function applySpliceToComposer() {
-  if (!state.enabled) return false
+async function applySpliceToComposer() {
+  if (!state.enabled || state.isInternalWrite) return false
   const adapters = globalThis.Waterbrr.adapters
   const el = adapters.findComposer()
   if (!el) return false
@@ -60,22 +60,26 @@ function applySpliceToComposer() {
   if (res.savedTokens <= 0 || res.text === raw) return false
 
   state.isInternalWrite = true
-  adapters.writeComposerText(el, res.text)
-  state.savedTotal += res.savedTokens
-  state.lastActionNote = `-${res.savedTokens} spliced`
-  chrome.storage.local.set({ savedTokens: state.savedTotal })
-  renderPill(res.text, 0)
-
-  setTimeout(() => {
-    state.isInternalWrite = false
-  }, 80)
+  try {
+    await adapters.writeComposerText(el, res.text)
+    state.savedTotal += res.savedTokens
+    state.lastActionNote = `-${res.savedTokens} spliced`
+    chrome.storage.local.set({ savedTokens: state.savedTotal })
+    renderPill(res.text, 0)
+  } finally {
+    setTimeout(() => {
+      state.isInternalWrite = false
+    }, 60)
+  }
   return true
 }
 
 function findSendButton() {
   const selectors = [
     'button[data-testid="send-button"]',
+    '#composer-submit-button',
     'button[aria-label*="Send"]',
+    'button[aria-label*="send"]',
     'button.send-button'
   ]
   for (const sel of selectors) {
@@ -115,44 +119,61 @@ function installInterceptors() {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (!state.enabled || state.bypassNextSend) return
+      if (!state.enabled || state.bypassNextSend || state.isInternalWrite) return
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
 
-      const el = globalThis.Waterbrr.adapters.trackEditableTarget(e.target) || globalThis.Waterbrr.adapters.findComposer()
+      const adapters = globalThis.Waterbrr.adapters
+      const el = adapters.trackEditableTarget(e.target) || adapters.findComposer()
       if (!el || !el.contains(e.target)) return
 
-      const didSplice = applySpliceToComposer()
-      if (didSplice) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
+      const raw = adapters.readComposerText(el).trimEnd()
+      const trimmable = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(raw)
+      if (trimmable <= 0) return
+
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      applySpliceToComposer().then(() => {
         state.bypassNextSend = true
+        const btn = findSendButton()
+        if (btn) {
+          btn.click()
+        } else {
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+        }
         setTimeout(() => {
-          const btn = findSendButton()
-          if (btn) {
-            btn.click()
-          } else {
-            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-          }
-          setTimeout(() => {
-            state.bypassNextSend = false
-            refreshStats()
-          }, 90)
-        }, 40)
-      }
+          state.bypassNextSend = false
+          refreshStats()
+        }, 90)
+      })
     },
     true
   )
 
   document.addEventListener(
-    'pointerdown',
+    'click',
     (e) => {
-      if (!state.enabled) return
+      if (!state.enabled || state.bypassNextSend || state.isInternalWrite) return
       const target = e.target instanceof Element ? e.target : null
       if (!target) return
-      const btn = target.closest('button[data-testid="send-button"], button[aria-label*="Send"], button.send-button')
-      if (btn) {
-        applySpliceToComposer()
-      }
+      const btn = target.closest('button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send"], button[aria-label*="send"], button.send-button')
+      if (!btn) return
+
+      const adapters = globalThis.Waterbrr.adapters
+      const el = adapters.findComposer()
+      const raw = adapters.readComposerText(el).trimEnd()
+      if (globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(raw) <= 0) return
+
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      applySpliceToComposer().then(() => {
+        state.bypassNextSend = true
+        const liveBtn = findSendButton() || btn
+        liveBtn.click()
+        setTimeout(() => {
+          state.bypassNextSend = false
+          refreshStats()
+        }, 90)
+      })
     },
     true
   )
@@ -178,7 +199,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'Click to splice now · Shift+Click to toggle waterbrr on/off'
+  pill.title = 'waterbrr v0.2.2 · Click to splice · Shift+Click to toggle'
 
   Object.assign(pill.style, {
     position: 'fixed',
@@ -203,14 +224,14 @@ function mountPill() {
     e.preventDefault()
   })
 
-  pill.addEventListener('click', (e) => {
+  pill.addEventListener('click', async (e) => {
     if (e.shiftKey) {
       state.enabled = !state.enabled
       chrome.storage.local.set({ enabled: state.enabled })
       refreshStats()
       return
     }
-    const didSplice = applySpliceToComposer()
+    const didSplice = await applySpliceToComposer()
     if (!didSplice) {
       state.enabled = !state.enabled
       chrome.storage.local.set({ enabled: state.enabled })
@@ -237,7 +258,7 @@ function mountPill() {
 
   let restoreScheduled = false
   const observer = new MutationObserver(() => {
-    if (!restoreScheduled && state.enabled) {
+    if (!restoreScheduled && state.enabled && !state.isInternalWrite) {
       restoreScheduled = true
       requestAnimationFrame(() => {
         restoreScheduled = false
