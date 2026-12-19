@@ -1,10 +1,10 @@
-// Local token and bloat estimator tuned for cl100k and o200k splits
+// Local token and bloat estimator without double counting nested patterns
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HIGH_TOKEN_PATTERNS = [
-  /https?:\/\/[^\s)>\]"']+/g,
-  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /https?:\/\/[^\s)>\]"']{18,}/g,
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
   /\b[0-9a-f]{32,128}\b/gi
 ]
 
@@ -26,21 +26,22 @@ function estimateTokens(text) {
 
 function estimateTrimmableTokens(text) {
   if (!text) return 0
-  let saved = 0
+  const before = estimateTokens(text)
+  let simulated = text.replace(/\n{3,}/g, '\n\n')
+  let changed = simulated !== text
+
   for (const pattern of HIGH_TOKEN_PATTERNS) {
-    const matches = text.match(pattern) || []
-    for (const match of matches) {
+    simulated = simulated.replace(pattern, (match) => {
       const rawCost = Math.ceil(match.length / 2.4)
-      if (rawCost > 3) {
-        saved += rawCost - 2
-      }
-    }
+      if (rawCost <= 3) return match
+      changed = true
+      return '_u1'
+    })
   }
-  const extraBlankRuns = text.match(/\n{3,}/g) || []
-  for (const run of extraBlankRuns) {
-    saved += run.length - 2
-  }
-  return saved
+
+  if (!changed) return 0
+  const after = estimateTokens(simulated)
+  return Math.max(0, before - after)
 }
 
 globalThis.Waterbrr.tokenizer = {
