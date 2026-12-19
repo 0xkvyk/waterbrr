@@ -1,8 +1,9 @@
-// Compare normalized code pastes across sent turns without recording preview clicks
+// DeltaSpike: 64-bit SimHash matching and linear-space anchor diff for 5000+ line pastes
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const sentHistory = []
 let lastSeenPath = location.pathname
+const SCOPE_REGEX = /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z0-9_\$]+)|class\s+([A-Za-z0-9_\$]+)|def\s+([A-Za-z0-9_]+)|(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\()/
 
 function isRootChatPath(path) {
   return path === '/' || path === '/new' || path === '/app'
@@ -20,6 +21,53 @@ function syncRouteLifecycle() {
 
 function splitCleanLines(text) {
   return (text || '').replace(/\r\n/g, '\n').trim().split('\n')
+}
+
+function hash32(str, seed) {
+  let h = seed >>> 0
+  let i = 0
+  while (i < str.length) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619) >>> 0
+    i += 1
+  }
+  return h
+}
+
+function computeSimHash64(lines) {
+  const weights = new Int32Array(64)
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    const h1 = hash32(trimmed, 2166136261)
+    const h2 = hash32(trimmed, 2654435761)
+    let bit = 0
+    while (bit < 32) {
+      weights[bit] += (h1 >>> bit) & 1 ? 1 : -1
+      weights[bit + 32] += (h2 >>> bit) & 1 ? 1 : -1
+      bit += 1
+    }
+  }
+  let lo = 0
+  let hi = 0
+  let b = 0
+  while (b < 32) {
+    if (weights[b] > 0) lo = (lo | (1 << b)) >>> 0
+    if (weights[b + 32] > 0) hi = (hi | (1 << b)) >>> 0
+    b += 1
+  }
+  return { lo, hi }
+}
+
+function popcount32(x) {
+  let v = x >>> 0
+  v = v - ((v >>> 1) & 0x55555555)
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333)
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24
+}
+
+function simHashDistance(a, b) {
+  return popcount32(a.lo ^ b.lo) + popcount32(a.hi ^ b.hi)
 }
 
 function computeLineSimilarity(linesA, linesB) {
@@ -45,17 +93,41 @@ function computeLineSimilarity(linesA, linesB) {
   return shared / denom
 }
 
-function buildUnifiedDiff(oldLines, newLines, refId) {
-  const m = oldLines.length
-  const n = newLines.length
-  if (m * n > 90000) return null
+function findEnclosingScope(lines, targetIdx) {
+  let idx = Math.min(lines.length - 1, Math.max(0, targetIdx))
+  while (idx >= 0) {
+    const m = lines[idx].match(SCOPE_REGEX)
+    if (m) {
+      return m[1] || m[2] || m[3] || m[4] || ''
+    }
+    idx -= 1
+  }
+  return ''
+}
+
+function smallSliceOps(oldSlice, newSlice, newOffset) {
+  const m = oldSlice.length
+  const n = newSlice.length
+  if (m === 0 && n === 0) return []
+  if (m === 0) {
+    return newSlice.map((t, idx) => ({ type: '+', text: t, newLine: newOffset + idx + 1 }))
+  }
+  if (n === 0) {
+    return oldSlice.map((t) => ({ type: '-', text: t, newLine: newOffset + 1 }))
+  }
+  if (m * n > 40000) {
+    const out = []
+    for (const t of oldSlice) out.push({ type: '-', text: t, newLine: newOffset + 1 })
+    newSlice.forEach((t, idx) => out.push({ type: '+', text: t, newLine: newOffset + idx + 1 }))
+    return out
+  }
 
   const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1))
   let i = m - 1
   while (i >= 0) {
     let j = n - 1
     while (j >= 0) {
-      if (oldLines[i] === newLines[j]) {
+      if (oldSlice[i] === newSlice[j]) {
         dp[i][j] = dp[i + 1][j + 1] + 1
       } else {
         dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]
@@ -69,27 +141,137 @@ function buildUnifiedDiff(oldLines, newLines, refId) {
   let x = 0
   let y = 0
   while (x < m && y < n) {
-    if (oldLines[x] === newLines[y]) {
-      ops.push({ type: ' ', text: oldLines[x], newLine: y + 1 })
+    if (oldSlice[x] === newSlice[y]) {
+      ops.push({ type: ' ', text: oldSlice[x], newLine: newOffset + y + 1 })
       x += 1
       y += 1
     } else if (dp[x + 1][y] >= dp[x][y + 1]) {
-      ops.push({ type: '-', text: oldLines[x], newLine: y + 1 })
+      ops.push({ type: '-', text: oldSlice[x], newLine: newOffset + y + 1 })
       x += 1
     } else {
-      ops.push({ type: '+', text: newLines[y], newLine: y + 1 })
+      ops.push({ type: '+', text: newSlice[y], newLine: newOffset + y + 1 })
       y += 1
     }
   }
   while (x < m) {
-    ops.push({ type: '-', text: oldLines[x], newLine: n })
+    ops.push({ type: '-', text: oldSlice[x], newLine: newOffset + n })
     x += 1
   }
   while (y < n) {
-    ops.push({ type: '+', text: newLines[y], newLine: y + 1 })
+    ops.push({ type: '+', text: newSlice[y], newLine: newOffset + y + 1 })
     y += 1
   }
+  return ops
+}
 
+function findUniqueAnchors(oldLines, oldStart, oldEnd, newLines, newStart, newEnd) {
+  const oldFreq = new Map()
+  const oldPos = new Map()
+  let i = oldStart
+  while (i < oldEnd) {
+    const s = oldLines[i].trim()
+    if (s.length >= 4) {
+      oldFreq.set(s, (oldFreq.get(s) || 0) + 1)
+      oldPos.set(s, i)
+    }
+    i += 1
+  }
+
+  const newFreq = new Map()
+  let j = newStart
+  while (j < newEnd) {
+    const s = newLines[j].trim()
+    if (oldFreq.get(s) === 1) {
+      newFreq.set(s, (newFreq.get(s) || 0) + 1)
+    }
+    j += 1
+  }
+
+  const pairs = []
+  let k = newStart
+  while (k < newEnd) {
+    const s = newLines[k].trim()
+    if (oldFreq.get(s) === 1 && newFreq.get(s) === 1) {
+      pairs.push({ oldIdx: oldPos.get(s), newIdx: k })
+    }
+    k += 1
+  }
+
+  if (pairs.length === 0) return []
+
+  const tails = []
+  const parent = new Int32Array(pairs.length).fill(-1)
+  let p = 0
+  while (p < pairs.length) {
+    const val = pairs[p].oldIdx
+    let lo = 0
+    let hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (pairs[tails[mid]].oldIdx < val) lo = mid + 1
+      else hi = mid
+    }
+    if (lo > 0) parent[p] = tails[lo - 1]
+    tails[lo] = p
+    p += 1
+  }
+
+  const anchors = []
+  let cur = tails[tails.length - 1]
+  while (cur !== -1) {
+    anchors.push(pairs[cur])
+    cur = parent[cur]
+  }
+  anchors.reverse()
+  return anchors
+}
+
+function buildAnchoredOps(oldLines, newLines) {
+  let start = 0
+  const minLen = Math.min(oldLines.length, newLines.length)
+  while (start < minLen && oldLines[start] === newLines[start]) {
+    start += 1
+  }
+
+  let oldEnd = oldLines.length
+  let newEnd = newLines.length
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd -= 1
+    newEnd -= 1
+  }
+
+  const ops = []
+  let pre = 0
+  while (pre < start) {
+    ops.push({ type: ' ', text: oldLines[pre], newLine: pre + 1 })
+    pre += 1
+  }
+
+  const anchors = findUniqueAnchors(oldLines, start, oldEnd, newLines, start, newEnd)
+  let curOld = start
+  let curNew = start
+
+  for (const anc of anchors) {
+    const sub = smallSliceOps(oldLines.slice(curOld, anc.oldIdx), newLines.slice(curNew, anc.newIdx), curNew)
+    for (const op of sub) ops.push(op)
+    ops.push({ type: ' ', text: newLines[anc.newIdx], newLine: anc.newIdx + 1 })
+    curOld = anc.oldIdx + 1
+    curNew = anc.newIdx + 1
+  }
+
+  const tailSub = smallSliceOps(oldLines.slice(curOld, oldEnd), newLines.slice(curNew, newEnd), curNew)
+  for (const op of tailSub) ops.push(op)
+
+  let suf = newEnd
+  while (suf < newLines.length) {
+    ops.push({ type: ' ', text: newLines[suf], newLine: suf + 1 })
+    suf += 1
+  }
+  return ops
+}
+
+function buildUnifiedDiff(oldLines, newLines, refId) {
+  const ops = buildAnchoredOps(oldLines, newLines)
   const keep = new Uint8Array(ops.length)
   let idx = 0
   let hasChanges = false
@@ -107,16 +289,18 @@ function buildUnifiedDiff(oldLines, newLines, refId) {
   }
 
   if (!hasChanges) {
-    return `[Same block as earlier paste ${refId} with no changes]`
+    return `[SUPERSEDES ${refId}: identical block with 0 line changes]`
   }
 
-  const out = [`[Updated earlier paste ${refId} - unified diff]:`]
+  const out = [`[SUPERSEDES ${refId} - apply unified diff]:`]
   let inHunk = false
   let p = 0
   while (p < ops.length) {
     if (keep[p]) {
       if (!inHunk) {
-        out.push(`@@ line ${ops[p].newLine} @@`)
+        const scope = findEnclosingScope(newLines, ops[p].newLine - 1)
+        const scopeLabel = scope ? ` (${scope})` : ''
+        out.push(`@@ line ${ops[p].newLine}${scopeLabel} @@`)
         inHunk = true
       }
       out.push(`${ops[p].type}${ops[p].text}`)
@@ -130,7 +314,7 @@ function buildUnifiedDiff(oldLines, newLines, refId) {
 
 function previewDiff(text) {
   syncRouteLifecycle()
-  if (!text || text.startsWith('[Updated earlier paste #c') || text.startsWith('[Same block as earlier paste #c')) {
+  if (!text || text.startsWith('[SUPERSEDES #c') || text.startsWith('[Updated earlier paste #c')) {
     return { text: text || '', savedTokens: 0, matchedId: null }
   }
   const lines = splitCleanLines(text)
@@ -138,13 +322,17 @@ function previewDiff(text) {
     return { text, savedTokens: 0, matchedId: null }
   }
 
+  const incomingHash = computeSimHash64(lines)
   let bestEntry = null
   let bestScore = 0
   for (const entry of sentHistory) {
-    const score = computeLineSimilarity(entry.lines, lines)
-    if (score >= 0.55 && score > bestScore) {
-      bestScore = score
-      bestEntry = entry
+    const hamming = simHashDistance(entry.simHash, incomingHash)
+    if (hamming <= 22 || lines.length >= 40) {
+      const score = computeLineSimilarity(entry.lines, lines)
+      if (score >= 0.45 && score > bestScore) {
+        bestScore = score
+        bestEntry = entry
+      }
     }
   }
 
@@ -171,28 +359,32 @@ function previewDiff(text) {
 function recordSentPrompt(rawText) {
   syncRouteLifecycle()
   if (!rawText) return
-  if (rawText.startsWith('[Updated earlier paste #c') || rawText.startsWith('[Same block as earlier paste #c')) {
+  if (rawText.startsWith('[SUPERSEDES #c') || rawText.startsWith('[Updated earlier paste #c')) {
     return
   }
   const lines = splitCleanLines(rawText)
   if (lines.length < 6 || rawText.length < 140) return
 
+  const incomingHash = computeSimHash64(lines)
   for (const entry of sentHistory) {
     const score = computeLineSimilarity(entry.lines, lines)
-    if (score >= 0.55) {
+    if (score >= 0.45) {
       entry.lines = lines
+      entry.simHash = incomingHash
       return
     }
   }
 
   const nextId = `#c${sentHistory.length + 1}`
-  sentHistory.push({ id: nextId, lines })
+  sentHistory.push({ id: nextId, lines, simHash: incomingHash })
   if (sentHistory.length > 12) {
     sentHistory.shift()
   }
 }
 
 globalThis.Waterbrr.differ = {
+  computeSimHash64,
+  simHashDistance,
   previewDiff,
   recordSentPrompt
 }
