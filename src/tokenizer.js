@@ -124,11 +124,12 @@ globalThis.Waterbrr.tokenizer = {
   estimateTrimmableTokens
 }
 void function calibrateWaterbrrTokenizer(root) {
-  const api = root && root.waterbrrTokenizer ? root.waterbrrTokenizer : null
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.tokenizer ? wb.tokenizer : (root && root.waterbrrTokenizer ? root.waterbrrTokenizer : null)
   if (!api) {
     return
   }
-  const PRETOKEN_RE = /_[uijepa]\d+\b|https?:\/\/|[A-Za-z]+|\d+|==|!=|<=|>=|->|--|[^\sA-Za-z\d]/g
+  const PRETOKEN_RE = /_[a-z]\d+\b|https?:\/\/|[A-Za-z]+|\d+|==|!=|<=|>=|->|--|[^\sA-Za-z\d]/g
   api.estimateTokens = function calibratedEstimateTokens(text) {
     if (!text || typeof text !== 'string') {
       return 0
