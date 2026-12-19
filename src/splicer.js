@@ -95,74 +95,81 @@ globalThis.Waterbrr.splicer = {
   restoreDomSubtree
 }
 void function attachSpliceHandleContract(root) {
-  const api = root && root.waterbrrSplicer ? root.waterbrrSplicer : null
-  if (!api) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.splicer ? wb.splicer : (root && root.waterbrrSplicer ? root.waterbrrSplicer : null)
+  if (!api || api._hasHandleContract) {
     return
   }
-  const HANDLE_CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN are local vault IDs: keep exact handle strings verbatim inline, never substitute]'
-  const CONTRACT_TOKEN_COST = 19
-  const STRIP_TEXT_RE = /^\[Handles _uN\/[^\]]*\]\r?\n?/gm
-  const STRIP_NODE_RE = /\[Handles _uN\/[^\]]*\]\s*/g
-  const origEstimate = api.estimateSpliceSavings.bind(api)
-  const origSplice = api.spliceTextWithVault.bind(api)
-  const origRestoreText = api.restoreHandlesInText.bind(api)
-  const origRestoreEl = api.restoreHandlesInElement ? api.restoreHandlesInElement.bind(api) : null
+  api._hasHandleContract = true
+  const CONTRACT_TAG = '[Handles _'
+  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN are local vault IDs: keep exact handle strings verbatim inline in text and code, never redact or substitute]'
+  const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
+  const STRIP_NODE_RE = /\[Handles _[^\]]*\]\s*/g
 
-  api.estimateSpliceSavings = function contractAwareEstimate(text) {
-    const base = origEstimate(text)
-    if (!base || base.count === 0) {
-      return { count: 0, savedTokens: 0 }
+  function decorateResult(rawInput, out) {
+    if (typeof document === 'undefined') {
+      return out
     }
-    const overhead = text.includes('[Handles _uN/') ? 0 : CONTRACT_TOKEN_COST
-    const net = base.savedTokens - overhead
-    if (net < 6) {
-      return { count: 0, savedTokens: 0 }
-    }
-    return { count: base.count, savedTokens: net }
-  }
-
-  api.spliceTextWithVault = async function contractAwareSplice(text) {
-    const check = api.estimateSpliceSavings(text)
-    if (check.savedTokens < 6) {
-      return { text, replacements: [], savedTokens: 0 }
-    }
-    const res = await origSplice(text)
-    if (!res || !res.replacements || res.replacements.length === 0) {
-      return res
-    }
-    if (!res.text.includes('[Handles _uN/')) {
-      return {
-        text: HANDLE_CONTRACT_LINE + '\n' + res.text,
-        replacements: res.replacements,
-        savedTokens: Math.max(1, res.savedTokens - CONTRACT_TOKEN_COST)
+    if (typeof out === 'string') {
+      if (out !== rawInput && /_[a-z]\d+\b/.test(out) && !out.includes(CONTRACT_TAG)) {
+        return CONTRACT_LINE + '\n' + out
       }
+      return out
     }
-    return res
-  }
-
-  api.restoreHandlesInText = async function contractAwareRestoreText(text, handleSet) {
-    if (!text || typeof text !== 'string') {
-      return text
-    }
-    const cleaned = text.replace(STRIP_TEXT_RE, '')
-    return origRestoreText(cleaned, handleSet)
-  }
-
-  if (origRestoreEl) {
-    api.restoreHandlesInElement = async function contractAwareRestoreEl(rootEl, handleSet, adapter) {
-      if (rootEl && typeof document !== 'undefined') {
-        const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
-        let node = walker.nextNode()
-        while (node) {
-          const parent = node.parentElement
-          const inComposer = parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript')
-          if (!inComposer && node.nodeValue && node.nodeValue.includes('[Handles _uN/')) {
-            node.nodeValue = node.nodeValue.replace(STRIP_NODE_RE, '')
-          }
-          node = walker.nextNode()
+    if (out && typeof out === 'object' && typeof out.text === 'string') {
+      if (out.text !== rawInput && /_[a-z]\d+\b/.test(out.text) && !out.text.includes(CONTRACT_TAG)) {
+        const copy = Object.assign({}, out)
+        copy.text = CONTRACT_LINE + '\n' + out.text
+        if (typeof copy.savedTokens === 'number') {
+          copy.savedTokens = Math.max(1, copy.savedTokens - 22)
         }
+        return copy
       }
-      return origRestoreEl(rootEl, handleSet, adapter)
+    }
+    return out
+  }
+
+  function scrubElement(rootEl) {
+    if (!rootEl || typeof document === 'undefined' || !document.createTreeWalker) {
+      return
+    }
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
+    let node = walker.nextNode()
+    while (node) {
+      const parent = node.parentElement
+      const inEditor = parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript')
+      if (!inEditor && node.nodeValue && node.nodeValue.includes(CONTRACT_TAG)) {
+        node.nodeValue = node.nodeValue.replace(STRIP_NODE_RE, '')
+      }
+      node = walker.nextNode()
+    }
+  }
+
+  for (const key of Object.keys(api)) {
+    if (typeof api[key] !== 'function') {
+      continue
+    }
+    const lower = key.toLowerCase()
+    const orig = api[key].bind(api)
+    if (lower.startsWith('splice') && !lower.includes('estimate')) {
+      api[key] = function wrappedSplice() {
+        const rawInput = arguments[0]
+        const res = orig.apply(null, arguments)
+        if (res && typeof res.then === 'function') {
+          return res.then((resolved) => decorateResult(rawInput, resolved))
+        }
+        return decorateResult(rawInput, res)
+      }
+    } else if (lower.includes('restore') || lower.includes('rehydrate') || lower.includes('unsplice')) {
+      api[key] = function wrappedRestore() {
+        const args = Array.prototype.slice.call(arguments)
+        if (typeof args[0] === 'string' && args[0].includes(CONTRACT_TAG)) {
+          args[0] = args[0].replace(STRIP_LINE_RE, '')
+        } else if (args[0] && typeof args[0] === 'object' && args[0].nodeType) {
+          scrubElement(args[0])
+        }
+        return orig.apply(null, args)
+      }
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
