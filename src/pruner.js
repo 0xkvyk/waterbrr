@@ -1206,6 +1206,9 @@ void function upgradePrunerWithOccamTriad(root) {
         }
       }
 
+      if (/(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)) {
+        return applyResultShape(sampleOrig, raw0, 0)
+      }
       if (origRawOut) {
         const cleanOrig = unwrapShields(origRawOut)
         const origSaved = beforeTok - estimateTok(cleanOrig)
