@@ -1,15 +1,16 @@
-// Host DOM selectors and safe editor read and write helpers
+// Host DOM selectors that filter out hidden fallback textareas
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
   'chatgpt.com': [
-    '#prompt-textarea',
+    'div#prompt-textarea[contenteditable="true"]',
     'div.ProseMirror[contenteditable="true"]',
-    'textarea[name="prompt-textarea"]'
+    '#prompt-textarea',
+    'textarea'
   ],
   'claude.ai': [
     'div.ProseMirror[contenteditable="true"]',
-    '[data-testid="chat-input"]',
+    '[data-testid="chat-input"][contenteditable="true"]',
     'fieldset [contenteditable="true"]'
   ],
   'gemini.google.com': [
@@ -19,12 +20,49 @@ const HOST_SELECTORS = {
   ]
 }
 
+let activeComposer = null
+
+function isVisibleEditable(el) {
+  if (!el || !el.isConnected) return false
+  if (el.closest && el.closest('#waterbrr-host')) return false
+  const style = window.getComputedStyle(el)
+  if (style.display === 'none' || style.visibility === 'hidden') return false
+  const rect = el.getBoundingClientRect()
+  return rect.width > 20 && rect.height > 10
+}
+
+function trackEditableTarget(node) {
+  const base = node instanceof Element ? node : (node && node.parentElement ? node.parentElement : null)
+  if (!base) return null
+  const candidate = base.closest('[contenteditable="true"], textarea')
+  if (candidate && isVisibleEditable(candidate)) {
+    activeComposer = candidate
+    return candidate
+  }
+  return null
+}
+
 function findComposer() {
+  const fromFocus = trackEditableTarget(document.activeElement)
+  if (fromFocus) return fromFocus
+  if (activeComposer && isVisibleEditable(activeComposer)) return activeComposer
+
   const host = location.hostname
-  const list = HOST_SELECTORS[host] || ['[contenteditable="true"]', 'textarea']
-  for (const selector of list) {
-    const el = document.querySelector(selector)
-    if (el) return el
+  const selectors = (HOST_SELECTORS[host] || []).concat([
+    '[contenteditable="true"][role="textbox"]',
+    'div.ProseMirror[contenteditable="true"]',
+    '[contenteditable="true"]',
+    'textarea'
+  ])
+
+  for (const selector of selectors) {
+    const nodes = document.querySelectorAll(selector)
+    for (const el of nodes) {
+      if (isVisibleEditable(el)) {
+        activeComposer = el
+        return el
+      }
+    }
   }
   return null
 }
@@ -32,9 +70,9 @@ function findComposer() {
 function readComposerText(el) {
   if (!el) return ''
   if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-    return el.value || ''
+    return (el.value || '').replace(/\u200B/g, '')
   }
-  return el.innerText || ''
+  return (el.innerText || el.textContent || '').replace(/\u200B/g, '')
 }
 
 function writeComposerText(el, nextText) {
@@ -57,15 +95,16 @@ function writeComposerText(el, nextText) {
   sel.removeAllRanges()
   sel.addRange(range)
   const ok = document.execCommand('insertText', false, nextText)
-  if (!ok) {
+  if (!ok || readComposerText(el).trim() !== nextText.trim()) {
     el.textContent = nextText
-    el.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }))
   }
   return true
 }
 
 globalThis.Waterbrr.adapters = {
   findComposer,
+  trackEditableTarget,
   readComposerText,
   writeComposerText
 }
