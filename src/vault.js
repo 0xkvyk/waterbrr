@@ -26,13 +26,13 @@ function openDb() {
 async function getVaultKey() {
   if (keyPromise) return keyPromise
   keyPromise = new Promise((resolve) => {
-    chrome.storage.local.get(['vaultKeyRaw'], async (res) => {
+    (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).get(['vaultKeyRaw'], async (res) => {
       let rawBytes
       if (Array.isArray(res.vaultKeyRaw) && res.vaultKeyRaw.length === 32) {
         rawBytes = new Uint8Array(res.vaultKeyRaw)
       } else {
         rawBytes = crypto.getRandomValues(new Uint8Array(32))
-        chrome.storage.local.set({ vaultKeyRaw: Array.from(rawBytes) })
+        (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ vaultKeyRaw: Array.from(rawBytes) })
       }
       const key = await crypto.subtle.importKey(
         'raw',
