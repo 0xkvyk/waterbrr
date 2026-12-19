@@ -517,10 +517,10 @@ globalThis.Waterbrr.pruner = {
 void function upgradePrunerWithOccamTriad(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.pruner ? wb.pruner : (root && root.waterbrrPruner ? root.waterbrrPruner : null)
-  if (!api || api._hasOccamTriadV060) {
+  if (!api || api._hasOccamTriadV061) {
     return
   }
-  api._hasOccamTriadV060 = true
+  api._hasOccamTriadV061 = true
 
   const FENCE = String.fromCharCode(96, 96, 96)
   const SHIELD_TAG = 'wb_shield'
@@ -528,6 +528,7 @@ void function upgradePrunerWithOccamTriad(root) {
   const FENCE_SPLIT_RE = new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g')
   const SHIELD_STRIP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
   const SHIELD_TAG_RE = new RegExp(SHIELD_OPEN, 'g')
+  const TOON_HEADER_RE = /^[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:$/
   const DOT_SENTINEL = '\uE000'
   const DOT_PROTECT_RE = /(\S)\.(\S)/g
   const ABBR_PROTECT_RE = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|approx|dept|est|fig|inc|ltd|corp)\./gi
@@ -535,12 +536,14 @@ void function upgradePrunerWithOccamTriad(root) {
 
   const TASK_INTENT_GUARD_RE = /\b(?:translate|translation|proofread|proofreading|rewrite|rephrase|paraphrase|fix\s+(?:the\s+)?(?:grammar|spelling|typos|punctuation)|check\s+(?:the\s+)?grammar|polish\s+(?:the\s+)?(?:tone|writing)|copyedit|reformat\s+all|sort\s+(?:all|these)|transcribe|verbatim)\b/i
   const LOG_LINE_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}:\d{2}:\d{2}|\[?\d{4}-)|\b(?:INFO|WARN|WARNING|ERROR|DEBUG|TRACE)\s+\[/
-  const MD_LIST_RE = /^\s*(?:[*+-]|\d+\.)\s|^\s*#+\s|^\s*\[(?!SUPERSEDES\b)/
+  const MD_LIST_RE = /^\s*(?:[*+-]|\d+\.)\s|^\s*#+\s|^\s*\[(?!SUPERSEDES\b|Exact dataset stats\b)/
   const CODE_HEAD_RE = /^(?:def\s+\w+|class\s+\w+|function\s+\w+|const\s+\w+\s*=|let\s+\w+\s*=|var\s+\w+\s*=|import\s+[A-Za-z_{(*]|from\s+[A-Za-z_][\w.]*\s+import\s+|return(?:\s+[^\n]+|$)|if\s+.+:|if\s*\(.+\)\s*\{?|elif\s+.+:|else\s*[:{]|for\s+.+:|for\s*\(.+\)\s*\{?|while\s+.+:|while\s*\(.+\)\s*\{?|try\s*[:{]|except(?:\s|:)|catch\s*\(|finally\s*[:{]|async\s+(?:def|function)\s+|export\s+(?:default\s+|function\s+|const\s+|class\s+)|fn\s+\w+\s*\(|package\s+\w+|#include\s*[<"]|@@\s+-\d|[+-]{3}\s+\S|\[SUPERSEDES\b|\}$|\}\s*else\b|[+-]\s*(?:max_|min_|def\s|return\s|const\s|let\s|if\s))/
   const CODE_STMT_RE = /^(?:[A-Za-z_]\w*\s*(?:\+|-|\*|\/)?=\s+\S|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\s*\()/
   const NEGATION_RE = /\b(?:never|not|no\s+longer|must\s+not|cannot|can't|won't|shouldn't|unless|forbidden|prohibited|strictly|except|without|zero)\b/i
   const ANAPHORA_START_RE = /^(?:He|She|They|It|This|These|That|Those|Such|His|Her|Their|Its)\b/
   const QUERY_LEAD_RE = /^(?:what|when|where|which|who|whom|whose|why|how|under\s+what|in\s+what|summarize|explain|describe|list|extract|identify|compare|calculate|determine|tell\s+me|give\s+me|can\s+a|does\s+|is\s+|are\s+)\b/i
+  const APPOSITIVE_RE = new RegExp(',\\s*(?:who|which)\\s+([^,.\\x3b!?]{12,120}),', 'g')
+  const PUNCT_SPACE_RE = new RegExp('\\s+([,.\\x3b!?])', 'g')
 
   const STOPWORDS = new Set([
     'a', 'about', 'above', 'across', 'after', 'again', 'against', 'all', 'almost', 'alone', 'along', 'already', 'also', 'although', 'always', 'am', 'among', 'an', 'and', 'another', 'any', 'anyone', 'anything', 'are', 'around', 'as', 'at', 'back', 'be', 'became', 'because', 'become', 'becomes', 'been', 'before', 'behind', 'being', 'below', 'beside', 'besides', 'between', 'beyond', 'both', 'but', 'by', 'can', 'could', 'did', 'do', 'does', 'doing', 'done', 'down', 'during', 'each', 'either', 'else', 'enough', 'even', 'ever', 'every', 'exact', 'exactly', 'few', 'for', 'from', 'further', 'get', 'gets', 'give', 'given', 'got', 'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'herself', 'him', 'himself', 'his', 'how', 'however', 'i', 'if', 'in', 'into', 'involved', 'is', 'it', 'its', 'itself', 'just', 'keep', 'kept', 'know', 'last', 'least', 'less', 'let', 'like', 'likely', 'made', 'make', 'makes', 'many', 'may', 'me', 'might', 'more', 'most', 'mostly', 'much', 'my', 'myself', 'near', 'nearly', 'need', 'next', 'now', 'of', 'off', 'often', 'on', 'once', 'one', 'only', 'onto', 'or', 'other', 'others', 'ought', 'our', 'ours', 'out', 'over', 'own', 'per', 'perhaps', 'please', 'put', 'quite', 'rather', 'really', 'regarding', 'same', 'say', 'says', 'see', 'seem', 'seemed', 'seems', 'seen', 'several', 'shall', 'she', 'should', 'show', 'since', 'so', 'some', 'someone', 'something', 'still', 'such', 'take', 'taken', 'tell', 'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there', 'therefore', 'these', 'they', 'thing', 'things', 'this', 'those', 'though', 'through', 'throughout', 'thus', 'to', 'together', 'too', 'toward', 'towards', 'under', 'underneath', 'until', 'up', 'upon', 'us', 'use', 'used', 'using', 'various', 'very', 'via', 'was', 'way', 'we', 'well', 'were', 'what', 'whatever', 'when', 'whenever', 'where', 'wherever', 'whether', 'which', 'while', 'whilst', 'who', 'whoever', 'whole', 'whom', 'whose', 'why', 'will', 'with', 'within', 'without', 'would', 'yet', 'you', 'your', 'yours', 'conditions', 'condition'
@@ -567,8 +570,12 @@ void function upgradePrunerWithOccamTriad(root) {
   }
 
   function porterStem(word) {
-    const w = String(word || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (w.length <= 3 || /\d/.test(w)) {
+    const rawW = String(word || '')
+    if (rawW.length > 48) {
+      return rawW.slice(0, 24).toLowerCase()
+    }
+    const w = rawW.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (w.length <= 3 || w.length > 40 || /\d/.test(w)) {
       return w
     }
     let s = w.replace(/duc(?:tion|tions|tive|tor|tors|t)$/, 'duce')
@@ -592,7 +599,7 @@ void function upgradePrunerWithOccamTriad(root) {
   }
 
   function bigramDice(a, b) {
-    if (!a || !b || a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 3) {
+    if (!a || !b || a.length < 4 || b.length < 4 || a.length > 32 || b.length > 32 || Math.abs(a.length - b.length) > 3) {
       return 0
     }
     const bgA = []
@@ -624,10 +631,10 @@ void function upgradePrunerWithOccamTriad(root) {
   }
 
   function tokenizeStems(text) {
-    const raw = String(text || '').toLowerCase().match(/[a-z0-9]+/g) || []
+    const raw = String(text || '').toLowerCase().match(/[a-z0-9]{2,48}/g) || []
     const out = []
     for (const r of raw) {
-      if (r.length >= 2 && !STOPWORDS.has(r)) {
+      if (!STOPWORDS.has(r)) {
         out.push({ raw: r, stem: porterStem(r) })
       }
     }
@@ -636,7 +643,7 @@ void function upgradePrunerWithOccamTriad(root) {
 
   function isCodeLine(ln) {
     const s = ln.trim()
-    if (!s || LOG_LINE_RE.test(s) || MD_LIST_RE.test(ln)) {
+    if (!s || s.length > 1000 || LOG_LINE_RE.test(s) || MD_LIST_RE.test(ln)) {
       return false
     }
     if (s.endsWith('?') && !s.startsWith('#') && !s.startsWith('//')) {
@@ -666,6 +673,41 @@ void function upgradePrunerWithOccamTriad(root) {
         const out = []
         let i = 0
         while (i < n) {
+          const trimI = lines[i].trim()
+          if (TOON_HEADER_RE.test(trimI)) {
+            let j = i + 1
+            let lastToonJ = i
+            while (j < n) {
+              const tj = lines[j].trim()
+              if (!tj) {
+                if (j + 1 < n && lines[j + 1].trim().startsWith('[Exact dataset stats')) {
+                  j += 1
+                  continue
+                }
+                break
+              }
+              if (tj.startsWith('[Exact dataset stats')) {
+                lastToonJ = j
+                j += 1
+                break
+              }
+              if (!tj.endsWith('?') && (tj.includes(',') || /^\S+$/.test(tj))) {
+                lastToonJ = j
+                j += 1
+              } else {
+                break
+              }
+            }
+            out.push(SHIELD_OPEN)
+            let k = i
+            while (k <= lastToonJ) {
+              out.push(lines[k])
+              k += 1
+            }
+            out.push(FENCE)
+            i = lastToonJ + 1
+            continue
+          }
           if (isCodeLine(lines[i])) {
             let j = i
             let codeCnt = 0
@@ -676,7 +718,7 @@ void function upgradePrunerWithOccamTriad(root) {
                 j += 1
                 continue
               }
-              if (isCodeLine(lines[j]) || lines[j].startsWith('@@ ') || lines[j].startsWith('+') || lines[j].startsWith('-')) {
+              if (isCodeLine(lines[j]) || trimmed.startsWith('@@ ') || trimmed.startsWith('+') || trimmed.startsWith('-')) {
                 codeCnt += 1
                 lastCodeJ = j
                 j += 1
@@ -684,7 +726,7 @@ void function upgradePrunerWithOccamTriad(root) {
                 break
               }
             }
-            if (codeCnt >= 4 || lines[i].trim().startsWith('[SUPERSEDES')) {
+            if (codeCnt >= 4 || trimI.startsWith('[SUPERSEDES')) {
               out.push(SHIELD_OPEN)
               let k = i
               while (k <= lastCodeJ) {
@@ -748,7 +790,7 @@ void function upgradePrunerWithOccamTriad(root) {
   }
 
   function pruneSentenceClauses(sentText, queryItems) {
-    if (!sentText || sentText.length < 45 || /_[a-z]\d+\b/.test(sentText) || /^[A-Za-z0-9 _-]{2,32}:\s+\S/.test(sentText)) {
+    if (!sentText || sentText.length < 45 || sentText.length > 2000 || /_[a-z]\d+\b/.test(sentText) || /^[A-Za-z0-9 _-]{2,32}:\s+\S/.test(sentText)) {
       return sentText
     }
     let s = sentText
@@ -758,10 +800,10 @@ void function upgradePrunerWithOccamTriad(root) {
     s = s.replace(/\s*\(([^()]{10,140})\)/g, (full, inner) => {
       return hasProtectedSpanContent(inner, queryItems) ? full : ''
     })
-    s = s.replace(new RegExp(',\\s*(?:who|which)\\s+([^,.\\x3b!?]{12,120}),', 'g'), (full, inner) => {
+    s = s.replace(APPOSITIVE_RE, (full, inner) => {
       return hasProtectedSpanContent(inner, queryItems) ? full : ','
     })
-    return s.replace(/\s{2,}/g, ' ').replace(/\s+([,.;!?])/g, '$1').trim()
+    return s.replace(/\s{2,}/g, ' ').replace(PUNCT_SPACE_RE, '$1').trim()
   }
 
   function runOccamProsePrune(shieldedText) {
@@ -792,6 +834,10 @@ void function upgradePrunerWithOccamTriad(root) {
         if (!line) {
           continue
         }
+        if (line.length > 4096 && !line.includes(' ')) {
+          records.push({ type: 'sent', text: line, heading: currentHeading })
+          continue
+        }
         const hMatch = line.match(/^#{1,6}\s+(.+)$/)
         if (hMatch) {
           currentHeading = hMatch.at(1).trim()
@@ -819,7 +865,7 @@ void function upgradePrunerWithOccamTriad(root) {
     }
 
     const sents = records.filter((r) => r.type === 'sent')
-    const totalWords = sents.reduce((acc, s) => acc + s.text.split(/\s+/).length, 0)
+    const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 && !s.text.includes(' ') ? 1 : s.text.split(/\s+/).length), 0)
     if (sents.length < 7 || totalWords < 95) {
       return null
     }
@@ -828,19 +874,19 @@ void function upgradePrunerWithOccamTriad(root) {
     const lastIdx = sents.length - 1
     if (lastIdx >= 0) {
       const sLast = sents[lastIdx]
-      if (sLast.text.endsWith('?') || (sLast.text.split(/\s+/).length <= 42 && QUERY_LEAD_RE.test(sLast.text))) {
+      if (sLast.text.length <= 500 && (sLast.text.endsWith('?') || (sLast.text.split(/\s+/).length <= 42 && QUERY_LEAD_RE.test(sLast.text)))) {
         sLast.isQuery = true
         queryRecords.push(sLast)
       }
       if (lastIdx >= 1) {
         const sPrev = sents[lastIdx - 1]
-        if (sPrev.text.endsWith('?') && sPrev.text.split(/\s+/).length <= 40) {
+        if (sPrev.text.length <= 500 && sPrev.text.endsWith('?') && sPrev.text.split(/\s+/).length <= 40) {
           sPrev.isQuery = true
           queryRecords.push(sPrev)
         }
       }
-      const sFirst = sents[0]
-      if (!sFirst.isQuery && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && /^(?:summarize|explain|extract|find|identify|answer|based on)/i.test(sFirst.text)))) {
+      const sFirst = sents.at(0)
+      if (!sFirst.isQuery && sFirst.text.length <= 500 && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && /^(?:summarize|explain|describe|extract|find|identify|answer|based on)/i.test(sFirst.text)))) {
         sFirst.isQuery = true
         queryRecords.push(sFirst)
       }
@@ -1035,7 +1081,7 @@ void function upgradePrunerWithOccamTriad(root) {
     const orig = api[key].bind(api)
     api[key] = function triadPrunerFn() {
       const args = Array.prototype.slice.call(arguments)
-      const raw0 = args[0]
+      const raw0 = args.at(0)
       if (typeof raw0 !== 'string' || !raw0.trim()) {
         return orig.apply(null, args)
       }
@@ -1089,6 +1135,23 @@ void function upgradePrunerWithOccamTriad(root) {
             const copy = Object.assign({}, sampleOrig)
             copy.text = raw0
             copy.savedTokens = 0
+            return copy
+          }
+        }
+      }
+
+      if (working !== normRaw) {
+        const unshieldedOnly = unwrapShields(working)
+        const cmOnlySaved = beforeTok - estimateTok(unshieldedOnly)
+        if (cmOnlySaved >= 8) {
+          const sampleCm = orig.apply(null, args)
+          if (typeof sampleCm === 'string') {
+            return unshieldedOnly
+          }
+          if (sampleCm && typeof sampleCm === 'object') {
+            const copy = Object.assign({}, sampleCm)
+            copy.text = unshieldedOnly
+            copy.savedTokens = cmOnlySaved
             return copy
           }
         }
