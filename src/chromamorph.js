@@ -151,9 +151,9 @@ void function initWaterbrrChromaMorph(root) {
       }
     }
     if (parts.length <= 1 && addedCols === 0) {
-      return '[Exact dataset stats across all ' + rows.length + ' rows: count=' + rows.length + ']'
+      return '[Exact dataset stats (n=' + rows.length + ')]'
     }
-    return '[Exact dataset stats across all ' + rows.length + ' rows: ' + parts.join(' | ') + ']'
+    return '[Exact dataset stats (n=' + rows.length + '): ' + parts.slice(1).join(' | ') + ']'
   }
 
   function matchesStems(textVal, queryStems) {
