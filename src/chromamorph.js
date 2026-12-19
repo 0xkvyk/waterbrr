@@ -32,7 +32,7 @@ void function initWaterbrrChromaMorph(root) {
     s = s.replace(/([ts])ion$/, '$1')
     const sufMatch = s.match(/^(.*?(?:[a-z]{2,}))(ments|ment|nesses|ness|ities|ity|ingly|edly|fully|ful|less|able|ible|ing|ed|ers|er|ors|or)$/)
     if (sufMatch && sufMatch.length >= 3) {
-      s = sufMatch
+      s = sufMatch.at(1)
     }
     if (s.endsWith('e') && s.length > 3) {
       s = s.slice(0, -1)
@@ -303,7 +303,7 @@ void function initWaterbrrChromaMorph(root) {
           tblLines.push(lines[j].trim())
           j += 1
         }
-        if (tblLines.length >= 4 && /^\|[\s:|-]+\|$/.test(tblLines)) {
+        if (tblLines.length >= 4 && /^\|[\s:|-]+\|$/.test(tblLines.at(1))) {
           const headers = tblLines[0].slice(1, -1).split('|').map((h, idx) => h.trim() || ('col' + (idx + 1)))
           const objs = []
           let r = 2
