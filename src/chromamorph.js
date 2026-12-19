@@ -247,6 +247,21 @@ void function initWaterbrrChromaMorph(root) {
 
     const queryStems = extractQueryStems(queryText)
     const hasAgg = AGG_INTENT_RE.test(queryText || '')
+    if (queryStems.length === 0 && !hasAgg && rows.length >= 6) {
+      const sigFreq = new Map()
+      let maxSig = 0
+      for (const r of rows) {
+        const sig = allKeys.filter((k) => !/^(?:id|uuid|seq|idx|index|shard|ts|time|timestamp)$/i.test(k)).map((k) => k + '=' + JSON.stringify(r[k])).join('|')
+        const nxt = (sigFreq.get(sig) || 0) + 1
+        sigFreq.set(sig, nxt)
+        if (nxt > maxSig) {
+          maxSig = nxt
+        }
+      }
+      if (maxSig >= Math.ceil(rows.length * 0.6)) {
+        return null
+      }
+    }
     const keepAllRows = LIST_ALL_RE.test(queryText || '')
 
     let selectedCols = allKeys
