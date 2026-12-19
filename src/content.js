@@ -1,4 +1,4 @@
-// Coordinate pruner, splicer, differ, and preserve green image badge after Ctrl+V keyup
+// Coordinate engines with strict single-pass idempotency lock after preview click
 const state = {
   enabled: true,
   savedTotal: 0,
@@ -8,11 +8,15 @@ const state = {
   isInternalWrite: false,
   isInternalUpload: false,
   imageNoteUntil: 0,
-  pendingSentRaw: null
+  pendingSentRaw: null,
+  lastOptimizedSnapshot: ''
 }
 
 function computeCombinedTrimmable(raw) {
   if (!raw) return 0
+  if (state.lastOptimizedSnapshot && raw.trim() === state.lastOptimizedSnapshot) {
+    return 0
+  }
   const before = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
   const pruned = globalThis.Waterbrr.pruner.pruneText(raw).text
   const diffRes = globalThis.Waterbrr.differ.previewDiff(pruned)
@@ -71,6 +75,14 @@ async function optimizeComposerNow(commitToHistory) {
 
   const raw = adapters.readComposerText(el).trimEnd()
   if (!raw) return false
+  if (state.lastOptimizedSnapshot && raw.trim() === state.lastOptimizedSnapshot) {
+    if (commitToHistory) {
+      globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+      state.pendingSentRaw = null
+      state.lastOptimizedSnapshot = ''
+    }
+    return false
+  }
 
   const beforeTokens = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
   const pruneRes = globalThis.Waterbrr.pruner.pruneText(raw)
@@ -89,8 +101,10 @@ async function optimizeComposerNow(commitToHistory) {
   if (commitToHistory) {
     globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
     state.pendingSentRaw = null
+    state.lastOptimizedSnapshot = ''
   } else {
     state.pendingSentRaw = raw
+    state.lastOptimizedSnapshot = working.trim()
   }
 
   const afterTokens = globalThis.Waterbrr.tokenizer.estimateTokens(working)
@@ -112,7 +126,7 @@ async function optimizeComposerNow(commitToHistory) {
   } finally {
     setTimeout(() => {
       state.isInternalWrite = false
-    }, 60)
+    }, 80)
   }
   return true
 }
@@ -190,6 +204,7 @@ function installInterceptors() {
       if (e && e.target) {
         globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
       }
+      state.lastOptimizedSnapshot = ''
       if (Date.now() > state.imageNoteUntil) {
         state.lastActionNote = ''
       }
@@ -239,6 +254,7 @@ function installInterceptors() {
         }
       }
 
+      state.lastOptimizedSnapshot = ''
       state.lastActionNote = ''
       setTimeout(refreshStats, 25)
       setTimeout(refreshStats, 120)
@@ -294,6 +310,7 @@ function installInterceptors() {
       if (trimmable <= 0) {
         globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
         state.pendingSentRaw = null
+        state.lastOptimizedSnapshot = ''
         return
       }
 
@@ -331,6 +348,7 @@ function installInterceptors() {
       if (computeCombinedTrimmable(raw) <= 0) {
         globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
         state.pendingSentRaw = null
+        state.lastOptimizedSnapshot = ''
         return
       }
 
@@ -370,7 +388,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'waterbrr v0.4.1 · Click to optimize · Shift+Click to toggle'
+  pill.title = 'waterbrr v0.5.2 · Click to preview trim · Shift+Click to toggle on/off'
 
   Object.assign(pill.style, {
     position: 'fixed',
@@ -400,6 +418,9 @@ function mountPill() {
       state.enabled = !state.enabled
       chrome.storage.local.set({ enabled: state.enabled })
       refreshStats()
+      return
+    }
+    if (state.lastOptimizedSnapshot) {
       return
     }
     const didOptimize = await optimizeComposerNow(false)
