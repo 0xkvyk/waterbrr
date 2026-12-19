@@ -94,14 +94,15 @@ globalThis.Waterbrr.splicer = {
   restoreHandlesInString,
   restoreDomSubtree
 }
+
 void function attachSpliceHandleContract(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.splicer ? wb.splicer : (root && root.waterbrrSplicer ? root.waterbrrSplicer : null)
   const tok = wb && wb.tokenizer ? wb.tokenizer : null
-  if (!api || api._hasHandleContractV7) {
+  if (!api || api._hasHandleContractV8) {
     return
   }
-  api._hasHandleContractV7 = true
+  api._hasHandleContractV8 = true
   const CONTRACT_TAG = '[Handles _'
   const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN expand on render: emit bare handle e.g. "_u1" verbatim in code and text with no < > brackets and no note]'
   const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
@@ -160,7 +161,7 @@ void function attachSpliceHandleContract(root) {
     return out
   }
 
-  function preScrubDom(rootEl) {
+  function preScrubDom(rootEl, skipEl) {
     if (!rootEl || typeof document === 'undefined' || !document.createTreeWalker) {
       return
     }
@@ -168,7 +169,8 @@ void function attachSpliceHandleContract(root) {
     let node = walker.nextNode()
     while (node) {
       const parent = node.parentElement
-      const inEditor = parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript')
+      const inSkip = skipEl && parent && (parent === skipEl || (typeof skipEl.contains === 'function' && skipEl.contains(parent)))
+      const inEditor = inSkip || (parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript'))
       if (!inEditor && node.nodeValue) {
         let val = node.nodeValue
         if (val.includes(CONTRACT_TAG)) {
@@ -235,7 +237,7 @@ void function attachSpliceHandleContract(root) {
           }
           args[0] = s
         } else if (args[0] && typeof args[0] === 'object' && args[0].nodeType) {
-          preScrubDom(args[0])
+          preScrubDom(args[0], args[1])
         }
         return orig.apply(null, args)
       }
