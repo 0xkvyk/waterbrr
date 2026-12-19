@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "0.4.4",
-  "description": "Zero-network local token optimizer for ChatGPT, Claude, and Gemini.",
+  "version": "0.5.0",
+  "description": "Zero-network biomimetic token optimizer for ChatGPT, Claude, and Gemini.",
   "permissions": [
     "storage"
   ],
