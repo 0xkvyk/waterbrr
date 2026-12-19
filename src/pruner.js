@@ -1,7 +1,10 @@
-// LevyPrune: Query-scented BM25 foraging plus sensory habituation for JSON and logs
+// LevyPrune: Query-scented BM25 foraging plus sensory habituation and citation stripping
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const PHRASE_RULES = [
+  [/^from\s+wikipedia,\s+the\s+free\s+encyclopedia\s*/gi, ''],
+  [/(?:\[\d{1,3}\]|\[(?:citation\s+needed|edit|note\s+\d+|nb\s+\d+)\])+/gi, ''],
+  [/(?<=[a-z\d\])])\[[a-d]\]/g, ''],
   [/\b(?:hi|hello|hey)(?:\s+there)?[,!]?\s+(?:could|can|would)\s+you\s+(?:please\s+)?(?:help\s+me\s+(?:to\s+)?)?/gi, ''],
   [/\b(?:could|can|would)\s+you\s+please\s+(?:help\s+me\s+(?:to\s+)?)?/gi, ''],
   [/\bi\s+was\s+wondering\s+if\s+you\s+could\s+(?:please\s+)?/gi, ''],
@@ -37,7 +40,8 @@ const STOPWORDS = new Set([
   'what', 'who', 'whom', 'whose', 'your', 'ours', 'very', 'just', 'also', 'some', 'such'
 ])
 
-const ANTI_REBOUND_REGEX = /\b(?:not|never|no|none|neither|nor|must|shall|only|except|unless|without|cannot|disallow|forbid|require|required|mandatory|exact|strictly)\b|[<>!=]=|\d+(?:\.\d+)?%?|_[tuapihe]\d+|`[^`]+`/i
+const ANTI_REBOUND_REGEX = /\b(?:not|never|no|none|neither|nor|must|shall|only|except|unless|without|cannot|disallow|forbid|require|required|mandatory|exact|strictly)\b|[<>!=]=|_[tuapihe]\d+|`[^`]+`/i
+const NUMERIC_UNIT_REGEX = /(?:\$\d+|\d+(?:\.\d+)?\s*(?:%|ms|s|sec|minutes|million|billion|mb|gb|tb|kb|px|tok|x)\b)/i
 const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refactor|write|list|find|identify|calculate|why|how|what|where|when|which)\b/i
 
 const SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|unauthorized|timeout|invalid)\b|"status"\s*:\s*[45]\d\d\b|"ok"\s*:\s*false\b|"success"\s*:\s*false\b/i
@@ -226,7 +230,7 @@ function levyForageProse(text) {
     for (const t of docTerms[n - 1]) queryTerms.add(t)
   }
 
-  if (queryTerms.size < 2) {
+  if (queryTerms.size < 3) {
     const tfGlobal = new Map()
     for (const terms of docTerms) {
       for (const t of terms) tfGlobal.set(t, (tfGlobal.get(t) || 0) + 1)
@@ -254,9 +258,10 @@ function levyForageProse(text) {
       const idf = Math.log(1 + (n - docFreq + 0.5) / (docFreq + 0.5))
       bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (terms.length / avgDl))))
     }
-    if (bm25 === 0) return 0
+    const unitBonus = NUMERIC_UNIT_REGEX.test(s.text) ? 1.1 : 0
+    if (bm25 === 0) return hasExplicitQuery ? 0 : unitBonus
     const posBonus = idx === 0 || idx === n - 1 ? 1.2 : 0
-    return bm25 + posBonus
+    return bm25 + posBonus + unitBonus
   })
 
   const keep = new Uint8Array(n)
