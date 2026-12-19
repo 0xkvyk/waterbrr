@@ -1,0 +1,438 @@
+void function initWaterbrrChromaMorph(root) {
+  if (!root) {
+    return
+  }
+  root.Waterbrr = root.Waterbrr || {}
+  if (root.Waterbrr.chromamorph && root.Waterbrr.chromamorph._v060) {
+    return
+  }
+
+  const FENCE = String.fromCharCode(96, 96, 96)
+  const FENCED_JSON_RE = new RegExp(FENCE + '(?:json)?\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi')
+  const FORMAT_GUARD_RE = /\b(?:prettify|pretty-print|format\s+json|validate\s+json|keep\s+valid\s+json|convert\s+to\s+(?:yaml|xml|sql|typescript|schema)|translate|proofread|rewrite|verbatim)\b/i
+  const AGG_INTENT_RE = /\b(?:sum|total|average|avg|mean|median|count|how\s+many|min|minimum|lowest|smallest|max|maximum|highest|largest|overall|aggregate|across\s+all)\b/i
+  const LIST_ALL_RE = /\b(?:list\s+(?:all|every)|show\s+(?:all|every)|every\s+row|all\s+rows|full\s+table)\b/i
+  const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
+  const STATUS_COL_RE = /^(?:status|state|error|err|ok|halt|failed|reason|severity|level|code)$/i
+  const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields)$/
+
+  function simpleStem(word) {
+    const w = String(word || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (w.length <= 3 || /\d/.test(w)) {
+      return w
+    }
+    let s = w.replace(/duc(?:tion|tions|tive|tor|tors|t)$/, 'duce')
+    if (s.endsWith('ies') && s.length > 4) {
+      s = s.slice(0, -3) + 'y'
+    } else if (s.endsWith('es') && s.length > 4 && /(?:s|x|z|ch|sh)es$/.test(s)) {
+      s = s.slice(0, -2)
+    } else if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && s.length > 3) {
+      s = s.slice(0, -1)
+    }
+    s = s.replace(/([ts])ion$/, '$1')
+    const sufMatch = s.match(/^(.*?(?:[a-z]{2,}))(ments|ment|nesses|ness|ities|ity|ingly|edly|fully|ful|less|able|ible|ing|ed|ers|er|ors|or)$/)
+    if (sufMatch && sufMatch.length >= 3) {
+      s = sufMatch
+    }
+    if (s.endsWith('e') && s.length > 3) {
+      s = s.slice(0, -1)
+    }
+    s = s.replace(/([bcdfghjklmnpqrstvwxz])\1$/, '$1')
+    return s
+  }
+
+  function extractQueryStems(queryText) {
+    if (!queryText || typeof queryText !== 'string') {
+      return []
+    }
+    const tokens = queryText.toLowerCase().match(/[a-z0-9_]{2,}/g) || []
+    const stems = new Set()
+    for (const t of tokens) {
+      if (!QUERY_STOP_RE.test(t)) {
+        stems.add(simpleStem(t))
+        if (t.includes('_')) {
+          for (const sub of t.split('_')) {
+            if (sub.length >= 2 && !QUERY_STOP_RE.test(sub)) {
+              stems.add(simpleStem(sub))
+            }
+          }
+        }
+      }
+    }
+    return Array.from(stems)
+  }
+
+  function estimateTok(text) {
+    const wb = root.Waterbrr || {}
+    if (wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function') {
+      return wb.tokenizer.estimateTokens(text)
+    }
+    return text ? Math.ceil(text.length / 4) : 0
+  }
+
+  function roundClean(num) {
+    return Number(Number(num).toFixed(4))
+  }
+
+  function computeExactStats(rows, allKeys) {
+    if (!rows || rows.length < 2) {
+      return ''
+    }
+    const parts = ['count=' + rows.length]
+    let addedCols = 0
+    for (const k of allKeys) {
+      if (addedCols >= 6) {
+        break
+      }
+      if (/^(?:id|uuid|shard|index|idx|row)$/i.test(k)) {
+        continue
+      }
+      let sum = 0
+      let min = Infinity
+      let max = -Infinity
+      let numCnt = 0
+      let nonNullCnt = 0
+      for (const r of rows) {
+        const v = r[k]
+        if (v !== null && typeof v !== 'undefined' && v !== '') {
+          nonNullCnt += 1
+          const n = typeof v === 'number' ? v : (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v) : NaN)
+          if (Number.isFinite(n)) {
+            sum += n
+            if (n < min) {
+              min = n
+            }
+            if (n > max) {
+              max = n
+            }
+            numCnt += 1
+          }
+        }
+      }
+      if (nonNullCnt >= 2 && numCnt >= Math.ceil(nonNullCnt * 0.7)) {
+        const avg = sum / numCnt
+        parts.push(k + ': sum=' + roundClean(sum) + ' avg=' + roundClean(avg) + ' min=' + roundClean(min) + ' max=' + roundClean(max))
+        addedCols += 1
+      }
+    }
+    if (parts.length <= 1 && addedCols === 0) {
+      return '[Exact dataset stats across all ' + rows.length + ' rows: count=' + rows.length + ']'
+    }
+    return '[Exact dataset stats across all ' + rows.length + ' rows: ' + parts.join(' | ') + ']'
+  }
+
+  function matchesStems(textVal, queryStems) {
+    if (textVal === null || typeof textVal === 'undefined' || queryStems.length === 0) {
+      return false
+    }
+    const str = String(textVal).toLowerCase()
+    const words = str.match(/[a-z0-9]+/g) || []
+    for (const w of words) {
+      const ws = simpleStem(w)
+      for (const qs of queryStems) {
+        if (ws === qs || (qs.length >= 4 && (w.includes(qs) || qs.includes(ws)))) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  function isAnomalyRow(row, allKeys) {
+    for (const k of allKeys) {
+      const lk = k.toLowerCase()
+      const v = row[k]
+      if ((lk === 'error' || lk === 'err' || lk === 'exception' || lk === 'failure') && v) {
+        return true
+      }
+      if (lk === 'ok' && (v === false || v === 'false')) {
+        return true
+      }
+      if (lk === 'halt' && (v === true || v === 'true')) {
+        return true
+      }
+      if ((lk === 'status' || lk === 'code' || lk === 'status_code') && Number(v) >= 400) {
+        return true
+      }
+      if (typeof v === 'string' && /\b(?:error|failed|fatal|timeout|exception|denied|breach|unhealthy|degraded)\b/i.test(v)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function formatToonCell(val) {
+    if (val === null || typeof val === 'undefined') {
+      return ''
+    }
+    if (typeof val === 'number' || typeof val === 'boolean') {
+      return String(val)
+    }
+    const raw = typeof val === 'object' ? JSON.stringify(val) : String(val)
+    if (raw.includes(',') || raw.includes('"') || raw.includes('\n') || raw.trim() !== raw) {
+      return '"' + raw.replace(/"/g, '""') + '"'
+    }
+    return raw
+  }
+
+  function transcodeObjectArray(rows, label, queryText) {
+    if (!Array.isArray(rows) || rows.length < 3) {
+      return null
+    }
+    const keyCounts = new Map()
+    let validObjCount = 0
+    for (const item of rows) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return null
+      }
+      if ('_habituated_routine_items' in item) {
+        return null
+      }
+      validObjCount += 1
+      for (const k of Object.keys(item)) {
+        keyCounts.set(k, (keyCounts.get(k) || 0) + 1)
+      }
+    }
+    const allKeys = Array.from(keyCounts.keys())
+    if (allKeys.length === 0) {
+      return null
+    }
+    let coverageSum = 0
+    for (const cnt of keyCounts.values()) {
+      coverageSum += cnt / validObjCount
+    }
+    const uniformity = coverageSum / allKeys.length
+    if (uniformity < 0.65) {
+      return null
+    }
+
+    const queryStems = extractQueryStems(queryText)
+    const hasAgg = AGG_INTENT_RE.test(queryText || '')
+    const keepAllRows = LIST_ALL_RE.test(queryText || '')
+
+    let selectedCols = allKeys
+    if (allKeys.length >= 7 && queryStems.length >= 1) {
+      const picked = []
+      let idx = 0
+      while (idx < allKeys.length) {
+        const k = allKeys[idx]
+        const isPk = idx === 0 || PK_COL_RE.test(k)
+        const isStatus = STATUS_COL_RE.test(k)
+        const keyHit = matchesStems(k, queryStems)
+        const cellHit = rows.some((r) => matchesStems(r[k], queryStems))
+        if (isPk || isStatus || keyHit || cellHit) {
+          picked.push(k)
+        }
+        idx += 1
+      }
+      if (picked.length >= 2 && picked.length < allKeys.length) {
+        selectedCols = picked
+      }
+    }
+
+    let selectedRows = rows
+    let projectedRows = false
+    if (rows.length > 12 && queryStems.length >= 1 && !keepAllRows) {
+      const keptIndices = new Set([0, rows.length - 1])
+      let rIdx = 0
+      while (rIdx < rows.length) {
+        const r = rows[rIdx]
+        if (isAnomalyRow(r, allKeys) || allKeys.some((k) => matchesStems(r[k], queryStems))) {
+          keptIndices.add(rIdx)
+        }
+        rIdx += 1
+      }
+      if (keptIndices.size < rows.length - 3) {
+        selectedRows = Array.from(keptIndices).sort((a, b) => a - b).map((i) => rows[i])
+        projectedRows = true
+      }
+    }
+
+    const countTag = projectedRows ? selectedRows.length + '/' + rows.length : String(rows.length)
+    const header = (label || 'rows') + '[' + countTag + ']{' + selectedCols.join(',') + '}:'
+    const outLines = [header]
+    for (const r of selectedRows) {
+      outLines.push(selectedCols.map((c) => formatToonCell(r[c])).join(','))
+    }
+    if (hasAgg || projectedRows) {
+      const stats = computeExactStats(rows, allKeys)
+      if (stats) {
+        outLines.push(stats)
+      }
+    }
+    return outLines.join('\n')
+  }
+
+  function tryTranscodeJsonString(jsonStr, queryText) {
+    if (!jsonStr || typeof jsonStr !== 'string') {
+      return null
+    }
+    const trimmed = jsonStr.trim()
+    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
+      return null
+    }
+    let parsed = null
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch (e) {
+      return null
+    }
+    if (Array.isArray(parsed)) {
+      return transcodeObjectArray(parsed, 'rows', queryText)
+    }
+    if (parsed && typeof parsed === 'object') {
+      const keys = Object.keys(parsed)
+      if (keys.length === 1 && Array.isArray(parsed[keys[0]])) {
+        return transcodeObjectArray(parsed[keys[0]], keys[0], queryText)
+      }
+    }
+    return null
+  }
+
+  function transcodePipeAndTsvTables(text, queryText) {
+    const lines = text.split('\n')
+    const n = lines.length
+    const out = []
+    let i = 0
+    while (i < n) {
+      const ln = lines[i].trim()
+      if (ln.startsWith('|') && ln.endsWith('|') && i + 3 < n) {
+        let j = i
+        const tblLines = []
+        while (j < n && lines[j].trim().startsWith('|') && lines[j].trim().endsWith('|')) {
+          tblLines.push(lines[j].trim())
+          j += 1
+        }
+        if (tblLines.length >= 4 && /^\|[\s:|-]+\|$/.test(tblLines)) {
+          const headers = tblLines[0].slice(1, -1).split('|').map((h, idx) => h.trim() || ('col' + (idx + 1)))
+          const objs = []
+          let r = 2
+          while (r < tblLines.length) {
+            if (!/^\|[\s:|-]+\|$/.test(tblLines[r])) {
+              const cells = tblLines[r].slice(1, -1).split('|').map((c) => c.trim())
+              const obj = {}
+              let c = 0
+              while (c < headers.length) {
+                const rawCell = c < cells.length ? cells[c] : ''
+                obj[headers[c]] = /^-?\d+(?:\.\d+)?$/.test(rawCell) ? Number(rawCell) : rawCell
+                c += 1
+              }
+              objs.push(obj)
+            }
+            r += 1
+          }
+          const rawTbl = lines.slice(i, j).join('\n')
+          const morphed = transcodeObjectArray(objs, 'table', queryText)
+          if (morphed && estimateTok(rawTbl) - estimateTok(morphed) >= 8) {
+            out.push(morphed)
+            i = j
+            continue
+          }
+        }
+      } else if (lines[i].includes('\t') && (lines[i].match(/\t/g) || []).length >= 2 && i + 3 < n) {
+        const tabCnt = (lines[i].match(/\t/g) || []).length
+        let j = i
+        const tsvLines = []
+        while (j < n && (lines[j].match(/\t/g) || []).length === tabCnt) {
+          tsvLines.push(lines[j])
+          j += 1
+        }
+        if (tsvLines.length >= 4) {
+          const headers = tsvLines[0].split('\t').map((h, idx) => h.trim() || ('col' + (idx + 1)))
+          const objs = []
+          let r = 1
+          while (r < tsvLines.length) {
+            const cells = tsvLines[r].split('\t').map((c) => c.trim())
+            const obj = {}
+            let c = 0
+            while (c < headers.length) {
+              const rawCell = c < cells.length ? cells[c] : ''
+              obj[headers[c]] = /^-?\d+(?:\.\d+)?$/.test(rawCell) ? Number(rawCell) : rawCell
+              c += 1
+            }
+            objs.push(obj)
+            r += 1
+          }
+          const rawTsv = lines.slice(i, j).join('\n')
+          const morphed = transcodeObjectArray(objs, 'table', queryText)
+          if (morphed && estimateTok(rawTsv) - estimateTok(morphed) >= 8) {
+            out.push(morphed)
+            i = j
+            continue
+          }
+        }
+      }
+      out.push(lines[i])
+      i += 1
+    }
+    return out.join('\n')
+  }
+
+  function transcodeInPrompt(promptText, opts) {
+    if (!promptText || typeof promptText !== 'string') {
+      return { text: promptText, savedTokens: 0, changed: false }
+    }
+    const beforeAll = estimateTok(promptText)
+    const strippedForQuery = promptText.replace(FENCED_JSON_RE, ' ')
+    if (FORMAT_GUARD_RE.test(strippedForQuery)) {
+      return { text: promptText, savedTokens: 0, changed: false }
+    }
+
+    const wrapShield = Boolean(opts && opts.shieldTag)
+    const openTag = wrapShield ? FENCE + opts.shieldTag + '\n' : ''
+    const closeTag = wrapShield ? '\n' + FENCE : ''
+
+    let working = promptText.replace(FENCED_JSON_RE, (fullMatch, innerJson) => {
+      const morphed = tryTranscodeJsonString(innerJson, strippedForQuery)
+      if (morphed && estimateTok(fullMatch) - estimateTok(morphed) >= 8) {
+        return openTag + morphed + closeTag
+      }
+      return fullMatch
+    })
+
+    if (!working.includes(FENCE)) {
+      const arrStart = working.indexOf('[')
+      const arrEnd = working.lastIndexOf(']')
+      if (arrStart !== -1 && arrEnd > arrStart + 40) {
+        const candidate = working.slice(arrStart, arrEnd + 1)
+        const outsideQuery = (working.slice(0, arrStart) + ' ' + working.slice(arrEnd + 1)).trim()
+        if (!FORMAT_GUARD_RE.test(outsideQuery)) {
+          const morphed = tryTranscodeJsonString(candidate, outsideQuery)
+          if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
+            working = (working.slice(0, arrStart) + openTag + morphed + closeTag + working.slice(arrEnd + 1)).trim()
+          }
+        }
+      }
+    }
+
+    const parts = working.split(new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g'))
+    let pIdx = 0
+    while (pIdx < parts.length) {
+      if (!parts[pIdx].startsWith(FENCE)) {
+        const tblRes = transcodePipeAndTsvTables(parts[pIdx], strippedForQuery)
+        if (tblRes !== parts[pIdx] && wrapShield) {
+          parts[pIdx] = tblRes.replace(/(^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^\n]+\}:(?:\n(?![\n])[^\n]+)+)/gm, openTag + '$1' + closeTag)
+        } else {
+          parts[pIdx] = tblRes
+        }
+      }
+      pIdx += 1
+    }
+    working = parts.join('')
+
+    const afterAll = estimateTok(working)
+    const saved = beforeAll - afterAll
+    if (saved < 8) {
+      return { text: promptText, savedTokens: 0, changed: false }
+    }
+    return { text: working, savedTokens: saved, changed: true }
+  }
+
+  root.Waterbrr.chromamorph = {
+    _v060: true,
+    simpleStem,
+    computeExactStats,
+    transcodeObjectArray,
+    transcodeInPrompt
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
