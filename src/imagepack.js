@@ -1,4 +1,4 @@
-// Detect 2D foveal contrast regions to crop multi-pane empty space and snap to VLM tiles
+// FoveaPack: 2D foveal contrast cropper with interior dead-band seam compaction
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 function getHostTileSpecs() {
@@ -52,6 +52,50 @@ function isTileFoveal(data, width, height, bx, by, blockSize) {
   return false
 }
 
+function buildActiveSpans(flags, blockSize, totalLimit, pad, minDeadBand) {
+  let first = -1
+  let last = -1
+  let i = 0
+  while (i < flags.length) {
+    if (flags[i]) {
+      if (first === -1) first = i
+      last = i
+    }
+    i += 1
+  }
+  if (first === -1) return []
+
+  const rawSpans = []
+  const curEnd = Math.min(totalLimit, (last + 1) * blockSize + pad)
+  let segStart = Math.max(0, first * blockSize - pad)
+  let idx = first
+
+  while (idx <= last) {
+    if (flags[idx]) {
+      idx += 1
+      continue
+    }
+    let gapEnd = idx
+    while (gapEnd <= last && !flags[gapEnd]) {
+      gapEnd += 1
+    }
+    const emptyPx = (gapEnd - idx) * blockSize
+    if (emptyPx >= minDeadBand) {
+      const segEnd = Math.min(totalLimit, idx * blockSize + 4)
+      if (segEnd > segStart) {
+        rawSpans.push({ start: segStart, len: segEnd - segStart })
+      }
+      segStart = Math.max(segEnd, gapEnd * blockSize - 4)
+    }
+    idx = gapEnd
+  }
+
+  if (curEnd > segStart) {
+    rawSpans.push({ start: segStart, len: curEnd - segStart })
+  }
+  return rawSpans
+}
+
 function snapToTile(val, tile, limit) {
   const snapped = Math.max(tile, Math.ceil(val / tile) * tile)
   return Math.min(snapped, limit)
@@ -79,42 +123,46 @@ async function optimizeImageFile(file) {
 
   const pixels = ctx.getImageData(0, 0, workW, workH).data
   const blockSize = 8
-  let minX = workW
-  let minY = workH
-  let maxX = 0
-  let maxY = 0
+  const gridCols = Math.ceil(workW / blockSize)
+  const gridRows = Math.ceil(workH / blockSize)
+  const colActive = new Uint8Array(gridCols)
+  const rowActive = new Uint8Array(gridRows)
 
-  let by = 0
-  while (by < workH - 2) {
-    let bx = 0
-    while (bx < workW - 2) {
-      if (isTileFoveal(pixels, workW, workH, bx, by, blockSize)) {
-        if (bx < minX) minX = bx
-        if (by < minY) minY = by
-        const rx = Math.min(workW - 1, bx + blockSize)
-        const ry = Math.min(workH - 1, by + blockSize)
-        if (rx > maxX) maxX = rx
-        if (ry > maxY) maxY = ry
+  let gy = 0
+  while (gy < gridRows) {
+    const by = gy * blockSize
+    if (by < workH - 2) {
+      let gx = 0
+      while (gx < gridCols) {
+        const bx = gx * blockSize
+        if (bx < workW - 2 && isTileFoveal(pixels, workW, workH, bx, by, blockSize)) {
+          colActive[gx] = 1
+          rowActive[gy] = 1
+        }
+        gx += 1
       }
-      bx += blockSize
     }
-    by += blockSize
+    gy += 1
   }
 
-  if (minX >= maxX || minY >= maxY) {
+  const xSpans = buildActiveSpans(colActive, blockSize, workW, 10, 48)
+  const ySpans = buildActiveSpans(rowActive, blockSize, workH, 10, 48)
+  if (xSpans.length === 0 || ySpans.length === 0) {
     return { file, savedTokens: 0, changed: false }
   }
 
-  const pad = 12
-  const left = Math.max(0, minX - pad)
-  const top = Math.max(0, minY - pad)
-  const right = Math.min(workW - 1, maxX + pad)
-  const bottom = Math.min(workH - 1, maxY + pad)
+  const seamGap = 6
+  let compactedW = 0
+  xSpans.forEach((sp, idx) => {
+    compactedW += sp.len + (idx > 0 ? seamGap : 0)
+  })
+  let compactedH = 0
+  ySpans.forEach((sp, idx) => {
+    compactedH += sp.len + (idx > 0 ? seamGap : 0)
+  })
 
-  const rawCropW = right - left + 1
-  const rawCropH = bottom - top + 1
-  const finalW = snapToTile(rawCropW, tile, workW)
-  const finalH = snapToTile(rawCropH, tile, workH)
+  const finalW = snapToTile(compactedW, tile, workW)
+  const finalH = snapToTile(compactedH, tile, workH)
 
   const beforeTok = estimatePatchTokens(origW, origH, tile)
   const afterTok = estimatePatchTokens(finalW, finalH, tile)
@@ -129,13 +177,21 @@ async function optimizeImageFile(file) {
   outCanvas.height = finalH
   const outCtx = outCanvas.getContext('2d')
 
-  const sampleIdx = (bottom * workW + right) * 4
+  const lastY = Math.min(workH - 1, ySpans[ySpans.length - 1].start + ySpans[ySpans.length - 1].len - 1)
+  const lastX = Math.min(workW - 1, xSpans[xSpans.length - 1].start + xSpans[xSpans.length - 1].len - 1)
+  const sampleIdx = (lastY * workW + lastX) * 4
   outCtx.fillStyle = `rgb(${pixels[sampleIdx]}, ${pixels[sampleIdx + 1]}, ${pixels[sampleIdx + 2]})`
   outCtx.fillRect(0, 0, finalW, finalH)
 
-  const copyW = Math.min(finalW, workW - left)
-  const copyH = Math.min(finalH, workH - top)
-  outCtx.drawImage(srcCanvas, left, top, copyW, copyH, 0, 0, copyW, copyH)
+  let destY = 0
+  for (const ys of ySpans) {
+    let destX = 0
+    for (const xs of xSpans) {
+      outCtx.drawImage(srcCanvas, xs.start, ys.start, xs.len, ys.len, destX, destY, xs.len, ys.len)
+      destX += xs.len + seamGap
+    }
+    destY += ys.len + seamGap
+  }
 
   const blob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'))
   if (!blob) {
