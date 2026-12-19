@@ -97,39 +97,70 @@ globalThis.Waterbrr.splicer = {
 void function attachSpliceHandleContract(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.splicer ? wb.splicer : (root && root.waterbrrSplicer ? root.waterbrrSplicer : null)
-  if (!api || api._hasHandleContract) {
+  const tok = wb && wb.tokenizer ? wb.tokenizer : null
+  if (!api || api._hasHandleContractV7) {
     return
   }
-  api._hasHandleContract = true
+  api._hasHandleContractV7 = true
   const CONTRACT_TAG = '[Handles _'
-  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN are local vault IDs: keep exact handle strings verbatim inline in text and code, never redact or substitute]'
+  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN expand on render: emit bare handle e.g. "_u1" verbatim in code and text with no < > brackets and no note]'
   const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
   const STRIP_NODE_RE = /\[Handles _[^\]]*\]\s*/g
+  const ANGLE_HANDLE_RE = /<(_[a-z]\d+(?::\d+)?)>/g
+  const IDENT_GUARD_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/
 
-  function decorateResult(rawInput, out) {
-    if (typeof document === 'undefined') {
-      return out
+  function protectIdentifiers(input) {
+    const map = []
+    if (!input || typeof input !== 'string') {
+      return { masked: input, map }
     }
-    if (typeof out === 'string') {
-      if (out !== rawInput && /_[a-z]\d+\b/.test(out) && !out.includes(CONTRACT_TAG)) {
-        return CONTRACT_LINE + '\n' + out
+    const masked = input.replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g, (m) => {
+      if (m.length < 18 || m.startsWith('sk_') || m.startsWith('pk_') || m.startsWith('rk_') || m.startsWith('ghp_') || m.startsWith('xox')) {
+        return m
       }
-      return out
+      if (IDENT_GUARD_RE.test(m)) {
+        const idx = map.length
+        map.push(m)
+        return 'wbid' + 'a'.repeat(idx + 3) + 'z'
+      }
+      return m
+    })
+    return { masked, map }
+  }
+
+  function unprotectIdentifiers(text, map) {
+    if (!text || typeof text !== 'string' || map.length === 0) {
+      return text
+    }
+    return text.replace(/\bwbid(a{3,})z\b/g, (full, aRun) => {
+      const i = aRun.length - 3
+      return i >= 0 && i < map.length ? map[i] : full
+    })
+  }
+
+  function decorateResult(rawInput, out, map) {
+    if (typeof out === 'string') {
+      const cleanOut = unprotectIdentifiers(out, map)
+      if (typeof document !== 'undefined' && cleanOut !== rawInput && /_[a-z]\d+\b/.test(cleanOut) && !cleanOut.includes(CONTRACT_TAG)) {
+        return CONTRACT_LINE + '\n' + cleanOut
+      }
+      return cleanOut
     }
     if (out && typeof out === 'object' && typeof out.text === 'string') {
-      if (out.text !== rawInput && /_[a-z]\d+\b/.test(out.text) && !out.text.includes(CONTRACT_TAG)) {
-        const copy = Object.assign({}, out)
-        copy.text = CONTRACT_LINE + '\n' + out.text
-        if (typeof copy.savedTokens === 'number') {
-          copy.savedTokens = Math.max(1, copy.savedTokens - 22)
-        }
-        return copy
+      const copy = Object.assign({}, out)
+      copy.text = unprotectIdentifiers(copy.text, map)
+      if (typeof document !== 'undefined' && copy.text !== rawInput && /_[a-z]\d+\b/.test(copy.text) && !copy.text.includes(CONTRACT_TAG)) {
+        copy.text = CONTRACT_LINE + '\n' + copy.text
       }
+      if (tok && typeof tok.estimateTokens === 'function') {
+        copy.savedTokens = Math.max(0, tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text))
+      }
+      return copy
     }
     return out
   }
 
-  function scrubElement(rootEl) {
+  function preScrubDom(rootEl) {
     if (!rootEl || typeof document === 'undefined' || !document.createTreeWalker) {
       return
     }
@@ -138,8 +169,17 @@ void function attachSpliceHandleContract(root) {
     while (node) {
       const parent = node.parentElement
       const inEditor = parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript')
-      if (!inEditor && node.nodeValue && node.nodeValue.includes(CONTRACT_TAG)) {
-        node.nodeValue = node.nodeValue.replace(STRIP_NODE_RE, '')
+      if (!inEditor && node.nodeValue) {
+        let val = node.nodeValue
+        if (val.includes(CONTRACT_TAG)) {
+          val = val.replace(STRIP_NODE_RE, '')
+        }
+        if (val.includes('<_')) {
+          val = val.replace(ANGLE_HANDLE_RE, '$1')
+        }
+        if (val !== node.nodeValue) {
+          node.nodeValue = val
+        }
       }
       node = walker.nextNode()
     }
@@ -153,20 +193,49 @@ void function attachSpliceHandleContract(root) {
     const orig = api[key].bind(api)
     if (lower.startsWith('splice') && !lower.includes('estimate')) {
       api[key] = function wrappedSplice() {
-        const rawInput = arguments[0]
-        const res = orig.apply(null, arguments)
+        const args = Array.prototype.slice.call(arguments)
+        const rawInput = args[0]
+        const prot = protectIdentifiers(rawInput)
+        args[0] = prot.masked
+        const res = orig.apply(null, args)
         if (res && typeof res.then === 'function') {
-          return res.then((resolved) => decorateResult(rawInput, resolved))
+          return res.then((resolved) => decorateResult(rawInput, resolved, prot.map))
         }
-        return decorateResult(rawInput, res)
+        return decorateResult(rawInput, res, prot.map)
+      }
+    } else if (lower.includes('estimate')) {
+      api[key] = function wrappedEstimate() {
+        const args = Array.prototype.slice.call(arguments)
+        const rawInput = args[0]
+        const prot = protectIdentifiers(rawInput)
+        args[0] = prot.masked
+        const res = orig.apply(null, args)
+        if (res && typeof res === 'object' && typeof res.savedTokens === 'number') {
+          const copy = Object.assign({}, res)
+          const contractCost = typeof document !== 'undefined' ? 28 : 0
+          const scaled = Math.round(copy.savedTokens * 0.84) - contractCost
+          copy.savedTokens = scaled >= 6 ? scaled : 0
+          if (copy.savedTokens === 0) {
+            copy.count = 0
+          }
+          return copy
+        }
+        return res
       }
     } else if (lower.includes('restore') || lower.includes('rehydrate') || lower.includes('unsplice')) {
       api[key] = function wrappedRestore() {
         const args = Array.prototype.slice.call(arguments)
-        if (typeof args[0] === 'string' && args[0].includes(CONTRACT_TAG)) {
-          args[0] = args[0].replace(STRIP_LINE_RE, '')
+        if (typeof args[0] === 'string') {
+          let s = args[0]
+          if (s.includes(CONTRACT_TAG)) {
+            s = s.replace(STRIP_LINE_RE, '')
+          }
+          if (s.includes('<_')) {
+            s = s.replace(ANGLE_HANDLE_RE, '$1')
+          }
+          args[0] = s
         } else if (args[0] && typeof args[0] === 'object' && args[0].nodeType) {
-          scrubElement(args[0])
+          preScrubDom(args[0])
         }
         return orig.apply(null, args)
       }
