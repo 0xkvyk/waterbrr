@@ -1,3 +1,4 @@
+import { runStressV060Suite } from './stress-v060.mjs'
 import { runTriadV060Tests } from './triad-v060.mjs'
 // Automated unit tests for all biomimetic engines and anti-rebound fidelity
 import fs from 'node:fs'
@@ -78,3 +79,4 @@ assert.ok(largeDiff.text.includes('(calculateRisk)'))
 console.log('ALL BIOMIMETIC ENGINE UNIT TESTS PASSED')
 
 runTriadV060Tests()
+runStressV060Suite()
