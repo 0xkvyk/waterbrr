@@ -11,7 +11,7 @@ void function initWaterbrrChromaMorph(root) {
   const LIST_ALL_RE = /\b(?:list\s+(?:all|every)|show\s+(?:all|every)|every\s+row|all\s+rows|full\s+table)\b/i
   const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
   const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn)$/i
-  const STATUS_COL_RE = /^(?:status|state|error|err|ok|halt|failed|reason|severity|level|code)$/i
+  const STATUS_COL_RE = /^(?:status|status_code|state|error|error_msg|err|ok|halt|failed|reason|severity|level|code)$/i
   const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields)$/
 
   function simpleStem(word) {
@@ -168,7 +168,7 @@ void function initWaterbrrChromaMorph(root) {
     for (const w of words) {
       const ws = simpleStem(w)
       for (const qs of queryStems) {
-        if (ws === qs || (qs.length >= 4 && (w.includes(qs) || qs.includes(ws)))) {
+        if (ws === qs || (qs.length >= 4 && ws.length >= 4 && (w.includes(qs) || qs.includes(ws)))) {
           return true
         }
       }
@@ -424,7 +424,8 @@ void function initWaterbrrChromaMorph(root) {
             r += 1
           }
           const rawTbl = lines.slice(i, j).join('\n')
-          const morphed = transcodeObjectArray(objs, 'table', queryText)
+          const outsideQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
+          const morphed = transcodeObjectArray(objs, 'table', outsideQ || queryText)
           if (morphed && estimateTok(rawTbl) - estimateTok(morphed) >= 8) {
             out.push(morphed)
             i = j
@@ -456,7 +457,8 @@ void function initWaterbrrChromaMorph(root) {
             r += 1
           }
           const rawTsv = lines.slice(i, j).join('\n')
-          const morphed = transcodeObjectArray(objs, 'table', queryText)
+          const outsideTsvQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
+          const morphed = transcodeObjectArray(objs, 'table', outsideTsvQ || queryText)
           if (morphed && estimateTok(rawTsv) - estimateTok(morphed) >= 8) {
             out.push(morphed)
             i = j
