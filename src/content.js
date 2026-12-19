@@ -1,3 +1,97 @@
+void function initWbSafeStorage(root) {
+  if (!root || root.wbSafeStorageLocalV8) {
+    return
+  }
+  root.wbSafeStorageLocalV8 = true
+  root.wbSafeStorageLocal = {
+    get(keys, cb) {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          if (typeof cb === 'function') {
+            chrome.storage.local.get(keys, (res) => cb(res || {}))
+            return Promise.resolve({})
+          }
+          return chrome.storage.local.get(keys)
+        }
+      } catch (e) {}
+      const out = {}
+      try {
+        if (keys === null || typeof keys === 'undefined') {
+          if (typeof localStorage !== 'undefined') {
+            let idx = 0
+            while (idx < localStorage.length) {
+              const lk = localStorage.key(idx)
+              if (lk && lk.startsWith('wb_')) {
+                out[lk.slice(3)] = JSON.parse(localStorage.getItem(lk))
+              }
+              idx += 1
+            }
+          }
+        } else {
+          const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}))
+          for (const k of list) {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('wb_' + k) : null
+            if (raw !== null) {
+              out[k] = JSON.parse(raw)
+            } else if (keys && typeof keys === 'object' && !Array.isArray(keys) && k in keys) {
+              out[k] = keys[k]
+            }
+          }
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') {
+        cb(out)
+      }
+      return Promise.resolve(out)
+    },
+    set(obj, cb) {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          if (typeof cb === 'function') {
+            chrome.storage.local.set(obj, cb)
+            return Promise.resolve()
+          }
+          return chrome.storage.local.set(obj)
+        }
+      } catch (e) {}
+      try {
+        if (obj && typeof obj === 'object' && typeof localStorage !== 'undefined') {
+          for (const k of Object.keys(obj)) {
+            localStorage.setItem('wb_' + k, JSON.stringify(obj[k]))
+          }
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') {
+        cb()
+      }
+      return Promise.resolve()
+    },
+    remove(keys, cb) {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          if (typeof cb === 'function') {
+            chrome.storage.local.remove(keys, cb)
+            return Promise.resolve()
+          }
+          return chrome.storage.local.remove(keys)
+        }
+      } catch (e) {}
+      try {
+        const list = Array.isArray(keys) ? keys : [keys]
+        if (typeof localStorage !== 'undefined') {
+          for (const k of list) {
+            localStorage.removeItem('wb_' + k)
+          }
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') {
+        cb()
+      }
+      return Promise.resolve()
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+
 // Coordinate engines with strict single-pass idempotency lock after preview click
 const state = {
   enabled: true,
@@ -121,7 +215,7 @@ async function optimizeComposerNow(commitToHistory) {
     if (diffRes.savedTokens > 0) label = 'diffed'
     else if (spliceRes.savedTokens > 0) label = 'spliced'
     state.lastActionNote = `-${totalSaved} ${label}`
-    (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
+    globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
     renderPill(working, 0)
   } finally {
     setTimeout(() => {
@@ -243,7 +337,7 @@ function installInterceptors() {
             if (res.changed && res.savedTokens > 0) {
               state.savedTotal += res.savedTokens
               state.lastActionNote = `-${res.savedTokens} img tok`
-              (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
+              globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
             } else {
               state.lastActionNote = 'img optimal (0 margin)'
             }
@@ -284,7 +378,7 @@ function installInterceptors() {
         inp.files = dt.files
         state.savedTotal += res.savedTokens
         state.lastActionNote = `-${res.savedTokens} img tok`
-        (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ savedTokens: state.savedTotal })
+        globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
         inp.dispatchEvent(new Event('change', { bubbles: true }))
         setTimeout(() => {
           state.isInternalUpload = false
@@ -416,7 +510,7 @@ function mountPill() {
   pill.addEventListener('click', async (e) => {
     if (e.shiftKey) {
       state.enabled = !state.enabled
-      (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ enabled: state.enabled })
+      globalThis.wbSafeStorageLocal.set({ enabled: state.enabled })
       refreshStats()
       return
     }
@@ -426,7 +520,7 @@ function mountPill() {
     const didOptimize = await optimizeComposerNow(false)
     if (!didOptimize) {
       state.enabled = !state.enabled
-      (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).set({ enabled: state.enabled })
+      globalThis.wbSafeStorageLocal.set({ enabled: state.enabled })
       refreshStats()
     }
   })
@@ -440,7 +534,7 @@ function mountPill() {
     globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
   })
 
-  (globalThis.wbSafeStorageLocal || (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local ? chrome.storage.local : null)).get(['enabled', 'savedTokens'], (res) => {
+  globalThis.wbSafeStorageLocal.get(['enabled', 'savedTokens'], (res) => {
     if (typeof res.enabled === 'boolean') state.enabled = res.enabled
     if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
     refreshStats()
