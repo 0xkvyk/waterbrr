@@ -1,4 +1,4 @@
-// LevyPrune: Query-scented BM25 foraging plus sensory habituation and citation stripping
+// LevyPrune: Query-scented BM25 foraging plus sensory habituation and reference footer stripping
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const PHRASE_RULES = [
@@ -33,6 +33,9 @@ const PHRASE_RULES = [
   [/\bthanks\s+in\s+advance[.!]*/gi, '']
 ]
 
+const WEB_FOOTER_LINE_REGEX = /^(?:\^\s+|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+const CITATION_RETRIEVED_REGEX = /\bretrieved\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'from', 'have', 'has', 'had', 'are', 'was',
   'were', 'been', 'being', 'will', 'would', 'could', 'should', 'into', 'about', 'than',
@@ -47,6 +50,20 @@ const IMPERATIVE_ANCHOR_REGEX = /^(?:explain|summarize|compare|fix|debug|refacto
 const SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|unauthorized|timeout|invalid)\b|"status"\s*:\s*[45]\d\d\b|"ok"\s*:\s*false\b|"success"\s*:\s*false\b/i
 const LOG_LINE_REGEX = /^(?:\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\d{2}:\d{2}:\d{2}(?:\.\d+)?\b|\[?(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|PASS|FAIL|OK)\]?(?:[\s:\]]|$)|(?:GET|POST|PUT|DELETE|PATCH)\s+\/\S+\s+\d{3}\b)/i
 const LOG_SALIENCE_REGEX = /\b(?:error|err|fail|failed|failure|fatal|warn|warning|exception|traceback|panic|critical|denied|timeout|unhandled)\b|\s[45]\d\d(?:\s|$)/i
+
+function stripWebBibliography(text) {
+  return text
+    .split('\n')
+    .filter((line) => {
+      const t = line.trim()
+      if (!t) return true
+      if (t.includes('?')) return true
+      if (WEB_FOOTER_LINE_REGEX.test(t)) return false
+      if (CITATION_RETRIEVED_REGEX.test(t)) return false
+      return true
+    })
+    .join('\n')
+}
 
 function habituateJsonNode(node, depth) {
   if (depth > 6 || node === null || typeof node !== 'object') return node
@@ -285,7 +302,8 @@ function levyForageProse(text) {
     i += 1
   }
 
-  const targetKeep = Math.max(keptCount, Math.ceil(n * 0.45))
+  const ratio = n > 80 ? 0.28 : 0.45
+  const targetKeep = Math.max(keptCount, Math.ceil(n * ratio))
   rankedIndices.sort((a, b) => scores[b] - scores[a])
   for (const idx of rankedIndices) {
     if (keptCount >= targetKeep) break
@@ -370,7 +388,7 @@ function compactMarkdownTables(text) {
 }
 
 function pruneProseSegment(seg) {
-  let out = seg
+  let out = stripWebBibliography(seg)
   for (const [regex, replacement] of PHRASE_RULES) {
     out = out.replace(regex, replacement)
   }
