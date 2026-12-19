@@ -123,3 +123,51 @@ globalThis.Waterbrr.tokenizer = {
   isHighEntropyMachineToken,
   estimateTrimmableTokens
 }
+void function calibrateWaterbrrTokenizer(root) {
+  const api = root && root.waterbrrTokenizer ? root.waterbrrTokenizer : null
+  if (!api) {
+    return
+  }
+  const PRETOKEN_RE = /_[uijepa]\d+\b|https?:\/\/|[A-Za-z]+|\d+|==|!=|<=|>=|->|--|[^\sA-Za-z\d]/g
+  api.estimateTokens = function calibratedEstimateTokens(text) {
+    if (!text || typeof text !== 'string') {
+      return 0
+    }
+    const parts = text.match(PRETOKEN_RE)
+    if (!parts) {
+      return 0
+    }
+    let total = 0
+    for (const part of parts) {
+      const c0 = part.charCodeAt(0)
+      if (c0 === 95 && part.length <= 5) {
+        total += 2
+      } else if (part.startsWith('http://') || part.startsWith('https://')) {
+        total += 2
+      } else if ((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)) {
+        let flips = 0
+        let prevUpper = c0 >= 65 && c0 <= 90
+        let idx = 1
+        while (idx < part.length) {
+          const code = part.charCodeAt(idx)
+          const isUpper = code >= 65 && code <= 90
+          if (idx > 1 && isUpper !== prevUpper) {
+            flips += 1
+          }
+          prevUpper = isUpper
+          idx += 1
+        }
+        if (flips >= 2) {
+          total += Math.max(1, Math.ceil(part.length / 2.2))
+        } else {
+          total += part.length <= 9 ? 1 : Math.ceil(part.length / 5.5)
+        }
+      } else if (c0 >= 48 && c0 <= 57) {
+        total += Math.ceil(part.length / 3)
+      } else {
+        total += 1
+      }
+    }
+    return total
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
