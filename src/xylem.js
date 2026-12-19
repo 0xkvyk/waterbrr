@@ -3,9 +3,6 @@ void function initWaterbrrXylem(root) {
     return
   }
   root.Waterbrr = root.Waterbrr || {}
-  if (root.Waterbrr.xylem && root.Waterbrr.xylem._v060) {
-    return
-  }
 
   const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g
   const CITE_BRACKET_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|better\s+source\s+needed[^\]]*|edit)\]/gi
@@ -23,6 +20,9 @@ void function initWaterbrrXylem(root) {
   const ENT_APOS = new RegExp('&#(?:39|x27)\\x3b', 'gi')
 
   function stripTrackingFromUrl(rawUrl) {
+    if (!rawUrl || rawUrl.length > 4096) {
+      return rawUrl
+    }
     const qIdx = rawUrl.indexOf('?')
     if (qIdx === -1) {
       return rawUrl
@@ -42,7 +42,7 @@ void function initWaterbrrXylem(root) {
     return str
       .replace(ZERO_WIDTH_RE, '')
       .replace(CITE_BRACKET_RE, '')
-      .replace(/https?:\/\/[^\s)\]"<>]+/g, stripTrackingFromUrl)
+      .replace(/https?:\/\/[^\s)\]"<>]{1,2048}/g, stripTrackingFromUrl)
       .replace(/[ \t\u00A0]+/g, ' ')
       .trim()
   }
@@ -132,8 +132,8 @@ void function initWaterbrrXylem(root) {
         const r = matrix[i]
         if (r.length === 2 && r.at(0).text && r.at(1).text) {
           kvLines.push(r.at(0).text.replace(/:\s*$/, '') + ': ' + r.at(1).text)
-        } else if (r.length === 1 && r[0].text && r[0].text.toLowerCase() !== 'poster') {
-          kvLines.push(r[0].text)
+        } else if (r.length === 1 && r.at(0).text && r.at(0).text.toLowerCase() !== 'poster') {
+          kvLines.push(r.at(0).text)
         }
         i += 1
       }
@@ -168,7 +168,7 @@ void function initWaterbrrXylem(root) {
   function extractViaRegexFallback(html) {
     let work = html
       .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<(script|style|noscript|svg|nav|aside|footer|header|form|button)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<(script|style|noscript|svg|nav|aside|footer|header|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<([a-z0-9]+)\b[^>]*(?:aria-hidden\s*=\s*["']true["']|hidden\b)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<([a-z0-9]+)\b[^>]*style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![0-9.])|font-size\s*:\s*0)[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<sup\b[^>]*class\s*=\s*["'][^"']*reference[^"']*["'][^>]*>[\s\S]*?<\/sup>/gi, '')
@@ -181,12 +181,13 @@ void function initWaterbrrXylem(root) {
         const cellMatches = rm.match(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi) || []
         const cells = []
         for (const cm of cellMatches) {
-          const liMatches = cm.match(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)
+          const withBrSpace = cm.replace(/<br\s*\/?>/gi, ' ')
+          const liMatches = withBrSpace.match(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)
           if (liMatches && liMatches.length > 0) {
             const liVals = liMatches.map((lm) => cleanInlineText(decodeBasicEntities(lm.replace(/<[^>]+>/g, ' ')))).filter(Boolean)
             cells.push(liVals.join(', '))
           } else {
-            cells.push(cleanInlineText(decodeBasicEntities(cm.replace(/<[^>]+>/g, ' '))))
+            cells.push(cleanInlineText(decodeBasicEntities(withBrSpace.replace(/<[^>]+>/g, ' '))))
           }
         }
         if (cells.some(Boolean)) {
@@ -218,6 +219,7 @@ void function initWaterbrrXylem(root) {
       return '\n' + outT.join('\n') + '\n'
     })
 
+    work = work.replace(/<br\s*\/?>/gi, ' ')
     work = work.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (full, lvl, inner) => {
       const hClean = cleanInlineText(decodeBasicEntities(inner.replace(/<[^>]+>/g, ' ')))
       return hClean ? '\n## ' + hClean + '\n' : '\n'
@@ -226,7 +228,7 @@ void function initWaterbrrXylem(root) {
       const liClean = cleanInlineText(decodeBasicEntities(inner.replace(/<[^>]+>/g, ' ')))
       return liClean ? '\n- ' + liClean : ''
     })
-    work = work.replace(/<\/(?:p|div|section|article|blockquote|tr|ul|ol)>|<br\s*\/?>/gi, '\n')
+    work = work.replace(/<\/(?:p|div|section|article|blockquote|tr|ul|ol)>/gi, '\n')
     work = decodeBasicEntities(work.replace(/<[^>]+>/g, ' '))
 
     const rawLines = work.split('\n')
@@ -265,6 +267,13 @@ void function initWaterbrrXylem(root) {
     while (nIdx < noiseNodes.length) {
       noiseNodes[nIdx].remove()
       nIdx += 1
+    }
+
+    const brNodes = doc.body.querySelectorAll('br')
+    let brIdx = 0
+    while (brIdx < brNodes.length) {
+      brNodes[brIdx].replaceWith(doc.createTextNode(' '))
+      brIdx += 1
     }
 
     const allEls = doc.body.querySelectorAll('*')
