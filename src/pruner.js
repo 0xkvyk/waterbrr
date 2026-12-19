@@ -514,27 +514,125 @@ globalThis.Waterbrr.pruner = {
   pruneText
 }
 
-void function shieldUnfencedCodeInPruner(root) {
+void function upgradePrunerWithOccamTriad(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   const api = wb && wb.pruner ? wb.pruner : (root && root.waterbrrPruner ? root.waterbrrPruner : null)
-  if (!api || api._hasCodeShieldV9) {
+  if (!api || api._hasOccamTriadV060) {
     return
   }
-  api._hasCodeShieldV9 = true
+  api._hasOccamTriadV060 = true
 
   const FENCE = String.fromCharCode(96, 96, 96)
-  const SHIELD_OPEN = FENCE + 'wb_shield'
+  const SHIELD_TAG = 'wb_shield'
+  const SHIELD_OPEN = FENCE + SHIELD_TAG
   const FENCE_SPLIT_RE = new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g')
   const SHIELD_STRIP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
   const SHIELD_TAG_RE = new RegExp(SHIELD_OPEN, 'g')
   const DOT_SENTINEL = '\uE000'
   const DOT_PROTECT_RE = /(\S)\.(\S)/g
+  const ABBR_PROTECT_RE = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|approx|dept|est|fig|inc|ltd|corp)\./gi
   const DOT_RESTORE_RE = /\uE000/g
 
+  const TASK_INTENT_GUARD_RE = /\b(?:translate|translation|proofread|proofreading|rewrite|rephrase|paraphrase|fix\s+(?:the\s+)?(?:grammar|spelling|typos|punctuation)|check\s+(?:the\s+)?grammar|polish\s+(?:the\s+)?(?:tone|writing)|copyedit|reformat\s+all|sort\s+(?:all|these)|transcribe|verbatim)\b/i
   const LOG_LINE_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}:\d{2}:\d{2}|\[?\d{4}-)|\b(?:INFO|WARN|WARNING|ERROR|DEBUG|TRACE)\s+\[/
   const MD_LIST_RE = /^\s*(?:[*+-]|\d+\.)\s|^\s*#+\s|^\s*\[(?!SUPERSEDES\b)/
   const CODE_HEAD_RE = /^(?:def\s+\w+|class\s+\w+|function\s+\w+|const\s+\w+\s*=|let\s+\w+\s*=|var\s+\w+\s*=|import\s+[A-Za-z_{(*]|from\s+[A-Za-z_][\w.]*\s+import\s+|return(?:\s+[^\n]+|$)|if\s+.+:|if\s*\(.+\)\s*\{?|elif\s+.+:|else\s*[:{]|for\s+.+:|for\s*\(.+\)\s*\{?|while\s+.+:|while\s*\(.+\)\s*\{?|try\s*[:{]|except(?:\s|:)|catch\s*\(|finally\s*[:{]|async\s+(?:def|function)\s+|export\s+(?:default\s+|function\s+|const\s+|class\s+)|fn\s+\w+\s*\(|package\s+\w+|#include\s*[<"]|@@\s+-\d|[+-]{3}\s+\S|\[SUPERSEDES\b|\}$|\}\s*else\b|[+-]\s*(?:max_|min_|def\s|return\s|const\s|let\s|if\s))/
   const CODE_STMT_RE = /^(?:[A-Za-z_]\w*\s*(?:\+|-|\*|\/)?=\s+\S|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\s*\()/
+  const NEGATION_RE = /\b(?:never|not|no\s+longer|must\s+not|cannot|can't|won't|shouldn't|unless|forbidden|prohibited|strictly|except|without|zero)\b/i
+  const ANAPHORA_START_RE = /^(?:He|She|They|It|This|These|That|Those|Such|His|Her|Their|Its)\b/
+  const QUERY_LEAD_RE = /^(?:what|when|where|which|who|whom|whose|why|how|under\s+what|in\s+what|summarize|explain|describe|list|extract|identify|compare|calculate|determine|tell\s+me|give\s+me|can\s+a|does\s+|is\s+|are\s+)\b/i
+
+  const STOPWORDS = new Set([
+    'a', 'about', 'above', 'across', 'after', 'again', 'against', 'all', 'almost', 'alone', 'along', 'already', 'also', 'although', 'always', 'am', 'among', 'an', 'and', 'another', 'any', 'anyone', 'anything', 'are', 'around', 'as', 'at', 'back', 'be', 'became', 'because', 'become', 'becomes', 'been', 'before', 'behind', 'being', 'below', 'beside', 'besides', 'between', 'beyond', 'both', 'but', 'by', 'can', 'could', 'did', 'do', 'does', 'doing', 'done', 'down', 'during', 'each', 'either', 'else', 'enough', 'even', 'ever', 'every', 'exact', 'exactly', 'few', 'for', 'from', 'further', 'get', 'gets', 'give', 'given', 'got', 'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'herself', 'him', 'himself', 'his', 'how', 'however', 'i', 'if', 'in', 'into', 'involved', 'is', 'it', 'its', 'itself', 'just', 'keep', 'kept', 'know', 'last', 'least', 'less', 'let', 'like', 'likely', 'made', 'make', 'makes', 'many', 'may', 'me', 'might', 'more', 'most', 'mostly', 'much', 'my', 'myself', 'near', 'nearly', 'need', 'next', 'now', 'of', 'off', 'often', 'on', 'once', 'one', 'only', 'onto', 'or', 'other', 'others', 'ought', 'our', 'ours', 'out', 'over', 'own', 'per', 'perhaps', 'please', 'put', 'quite', 'rather', 'really', 'regarding', 'same', 'say', 'says', 'see', 'seem', 'seemed', 'seems', 'seen', 'several', 'shall', 'she', 'should', 'show', 'since', 'so', 'some', 'someone', 'something', 'still', 'such', 'take', 'taken', 'tell', 'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there', 'therefore', 'these', 'they', 'thing', 'things', 'this', 'those', 'though', 'through', 'throughout', 'thus', 'to', 'together', 'too', 'toward', 'towards', 'under', 'underneath', 'until', 'up', 'upon', 'us', 'use', 'used', 'using', 'various', 'very', 'via', 'was', 'way', 'we', 'well', 'were', 'what', 'whatever', 'when', 'whenever', 'where', 'wherever', 'whether', 'which', 'while', 'whilst', 'who', 'whoever', 'whole', 'whom', 'whose', 'why', 'will', 'with', 'within', 'without', 'would', 'yet', 'you', 'your', 'yours', 'conditions', 'condition'
+  ])
+
+  const VERBOSE_PHRASES = [
+    [/\bdue to the fact that\b/gi, 'because'],
+    [/\bin spite of the fact that\b/gi, 'although'],
+    [/\bin the event that\b/gi, 'if'],
+    [/\bin order to\b/gi, 'to'],
+    [/\bfor the purpose of\b/gi, 'for'],
+    [/\bat this point in time\b/gi, 'now'],
+    [/\bwith regard to\b/gi, 'regarding'],
+    [/\bin accordance with\b/gi, 'per'],
+    [/\bhas the ability to\b/gi, 'can'],
+    [/\bis able to\b/gi, 'can']
+  ]
+
+  function estimateTok(text) {
+    if (wb && wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function') {
+      return wb.tokenizer.estimateTokens(text)
+    }
+    return text ? Math.ceil(text.length / 4) : 0
+  }
+
+  function porterStem(word) {
+    const w = String(word || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (w.length <= 3 || /\d/.test(w)) {
+      return w
+    }
+    let s = w.replace(/duc(?:tion|tions|tive|tor|tors|t)$/, 'duce')
+    if (s.endsWith('ies') && s.length > 4) {
+      s = s.slice(0, -3) + 'y'
+    } else if (s.endsWith('es') && s.length > 4 && /(?:s|x|z|ch|sh)es$/.test(s)) {
+      s = s.slice(0, -2)
+    } else if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && s.length > 3) {
+      s = s.slice(0, -1)
+    }
+    s = s.replace(/([ts])ion$/, '$1')
+    const suf = s.match(/^(.*?(?:[a-z]{2,}))(ments|ment|nesses|ness|ities|ity|ingly|edly|fully|ful|less|able|ible|ing|ed|ers|er|ors|or)$/)
+    if (suf && suf.length >= 3) {
+      s = suf
+    }
+    if (s.endsWith('e') && s.length > 3) {
+      s = s.slice(0, -1)
+    }
+    s = s.replace(/([bcdfghjklmnpqrstvwxz])\1$/, '$1')
+    return s
+  }
+
+  function bigramDice(a, b) {
+    if (!a || !b || a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 3) {
+      return 0
+    }
+    const bgA = []
+    let i = 0
+    while (i < a.length - 1) {
+      bgA.push(a.slice(i, i + 2))
+      i += 1
+    }
+    const bgB = []
+    let j = 0
+    while (j < b.length - 1) {
+      bgB.push(b.slice(j, j + 2))
+      j += 1
+    }
+    const used = new Array(bgB.length).fill(false)
+    let inter = 0
+    for (const x of bgA) {
+      let k = 0
+      while (k < bgB.length) {
+        if (!used[k] && bgB[k] === x) {
+          used[k] = true
+          inter += 1
+          break
+        }
+        k += 1
+      }
+    }
+    return (2 * inter) / (bgA.length + bgB.length)
+  }
+
+  function tokenizeStems(text) {
+    const raw = String(text || '').toLowerCase().match(/[a-z0-9]+/g) || []
+    const out = []
+    for (const r of raw) {
+      if (r.length >= 2 && !STOPWORDS.has(r)) {
+        out.push({ raw: r, stem: porterStem(r) })
+      }
+    }
+    return out
+  }
 
   function isCodeLine(ln) {
     const s = ln.trim()
@@ -547,11 +645,17 @@ void function shieldUnfencedCodeInPruner(root) {
     return CODE_HEAD_RE.test(s) || CODE_STMT_RE.test(s)
   }
 
-  function wrapUnfencedForPruner(rawText) {
-    if (!rawText || typeof rawText !== 'string' || rawText.includes(SHIELD_OPEN)) {
-      return rawText
+  function hasTransformativeIntent(text) {
+    const nonEmpty = text.split('\n').map((l) => l.trim()).filter(Boolean)
+    if (nonEmpty.length === 0) {
+      return false
     }
-    const normText = rawText.replace(/\r\n/g, '\n')
+    const head = nonEmpty.slice(0, 2).join(' ')
+    const tail = nonEmpty.slice(-2).join(' ')
+    return TASK_INTENT_GUARD_RE.test(head) || TASK_INTENT_GUARD_RE.test(tail)
+  }
+
+  function shieldUnfencedCodeBlocks(normText) {
     const parts = normText.split(FENCE_SPLIT_RE)
     let pIdx = 0
     while (pIdx < parts.length) {
@@ -592,7 +696,7 @@ void function shieldUnfencedCodeInPruner(root) {
               continue
             }
           }
-          out.push(lines[i].replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2').replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2'))
+          out.push(lines[i])
           i += 1
         }
         parts[pIdx] = out.join('\n')
@@ -602,53 +706,411 @@ void function shieldUnfencedCodeInPruner(root) {
     return parts.join('')
   }
 
-  function unwrapShield(text) {
+  function unwrapShields(text) {
     if (!text || typeof text !== 'string') {
       return text
     }
-    let clean = text.replace(DOT_RESTORE_RE, '.')
-    if (clean.includes(SHIELD_OPEN)) {
-      clean = clean.replace(SHIELD_STRIP_RE, '$1')
+    let res = text.replace(DOT_RESTORE_RE, '.')
+    while (res.includes(SHIELD_OPEN)) {
+      const next = res.replace(SHIELD_STRIP_RE, '$1')
+      if (next === res) {
+        break
+      }
+      res = next
     }
-    return clean
+    return res
   }
 
   root._wbAutoFenceCode = function autoFenceForDiffer(text) {
     if (!text || typeof text !== 'string' || text.includes(FENCE) || text.includes('[SUPERSEDES')) {
       return text
     }
-    const wrapped = wrapUnfencedForPruner(text).replace(DOT_RESTORE_RE, '.')
-    if (!wrapped.includes(SHIELD_OPEN)) {
+    const shielded = shieldUnfencedCodeBlocks(text.replace(/\r\n/g, '\n'))
+    if (!shielded.includes(SHIELD_OPEN)) {
       return text
     }
-    return wrapped.replace(SHIELD_TAG_RE, FENCE)
+    return shielded.replace(SHIELD_TAG_RE, FENCE)
   }
 
+  function hasProtectedSpanContent(span, queryItems) {
+    if (!span || /\d/.test(span) || /_[a-z]\d+\b/.test(span) || NEGATION_RE.test(span)) {
+      return true
+    }
+    const toks = tokenizeStems(span)
+    for (const t of toks) {
+      for (const q of queryItems) {
+        if (t.stem === q.stem || bigramDice(t.raw, q.raw) >= 0.75) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  function pruneSentenceClauses(sentText, queryItems) {
+    if (!sentText || sentText.length < 45 || /_[a-z]\d+\b/.test(sentText) || /^[A-Za-z0-9 _-]{2,32}:\s+\S/.test(sentText)) {
+      return sentText
+    }
+    let s = sentText
+    for (const pair of VERBOSE_PHRASES) {
+      s = s.replace(pair[0], pair)
+    }
+    s = s.replace(/\s*\(([^()]{10,140})\)/g, (full, inner) => {
+      return hasProtectedSpanContent(inner, queryItems) ? full : ''
+    })
+    s = s.replace(/,\s*(?:who|which)\s+([^,.;!?]{12,120}),/g, (full, inner) => {
+      return hasProtectedSpanContent(inner, queryItems) ? full : ','
+    })
+    return s.replace(/\s{2,}/g, ' ').replace(/\s+([,.;!?])/g, '$1').trim()
+  }
+
+  function runOccamProsePrune(shieldedText) {
+    const chunks = shieldedText.split(FENCE_SPLIT_RE)
+    const records = []
+    let currentHeading = ''
+
+    let cIdx = 0
+    while (cIdx < chunks.length) {
+      const chunk = chunks[cIdx]
+      if (chunk.startsWith(FENCE)) {
+        records.push({ type: 'fenced', text: chunk, heading: currentHeading })
+        cIdx += 1
+        continue
+      }
+      const lines = chunk.split('\n')
+      let logCount = 0
+      for (const l of lines) {
+        if (LOG_LINE_RE.test(l.trim())) {
+          logCount += 1
+        }
+      }
+      if (logCount >= 5) {
+        return null
+      }
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line) {
+          continue
+        }
+        const hMatch = line.match(/^#{1,6}\s+(.+)$/)
+        if (hMatch) {
+          currentHeading = hMatch.trim()
+          records.push({ type: 'heading', text: '## ' + currentHeading, heading: currentHeading })
+          continue
+        }
+        if (/^[A-Z][A-Za-z0-9 &/-]{2,34}$/.test(line) && !/[.!?]$/.test(line) && line.split(/\s+/).length <= 4) {
+          currentHeading = line
+          records.push({ type: 'heading', text: '## ' + currentHeading, heading: currentHeading })
+          continue
+        }
+        const dotSafe = line
+          .replace(ABBR_PROTECT_RE, '$1' + DOT_SENTINEL)
+          .replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2')
+          .replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2')
+        const parts = dotSafe.split(/(?<=[.!?])\s+/)
+        for (const p of parts) {
+          const restored = p.replace(DOT_RESTORE_RE, '.').trim()
+          if (restored) {
+            records.push({ type: 'sent', text: restored, heading: currentHeading })
+          }
+        }
+      }
+      cIdx += 1
+    }
+
+    const sents = records.filter((r) => r.type === 'sent')
+    const totalWords = sents.reduce((acc, s) => acc + s.text.split(/\s+/).length, 0)
+    if (sents.length < 7 || totalWords < 95) {
+      return null
+    }
+
+    const queryRecords = []
+    const lastIdx = sents.length - 1
+    if (lastIdx >= 0) {
+      const sLast = sents[lastIdx]
+      if (sLast.text.endsWith('?') || (sLast.text.split(/\s+/).length <= 42 && QUERY_LEAD_RE.test(sLast.text))) {
+        sLast.isQuery = true
+        queryRecords.push(sLast)
+      }
+      if (lastIdx >= 1) {
+        const sPrev = sents[lastIdx - 1]
+        if (sPrev.text.endsWith('?') && sPrev.text.split(/\s+/).length <= 40) {
+          sPrev.isQuery = true
+          queryRecords.push(sPrev)
+        }
+      }
+      const sFirst = sents[0]
+      if (!sFirst.isQuery && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && /^(?:summarize|explain|extract|find|identify|answer|based on)/i.test(sFirst.text)))) {
+        sFirst.isQuery = true
+        queryRecords.push(sFirst)
+      }
+    }
+
+    const queryMap = new Map()
+    for (const qr of queryRecords) {
+      for (const tok of tokenizeStems(qr.text)) {
+        if (!queryMap.has(tok.stem)) {
+          queryMap.set(tok.stem, tok)
+        }
+      }
+    }
+    const queryItems = Array.from(queryMap.values())
+    const bodySents = sents.filter((s) => !s.isQuery)
+    const nBody = bodySents.length
+    if (nBody < 5) {
+      return null
+    }
+
+    const df = new Map()
+    let totalBodyLen = 0
+    for (const bs of bodySents) {
+      bs.tokens = tokenizeStems(bs.text)
+      bs.headingTokens = bs.heading ? tokenizeStems(bs.heading) : []
+      totalBodyLen += Math.max(1, bs.tokens.length)
+      const uniq = new Set(bs.tokens.map((t) => t.stem))
+      for (const st of uniq) {
+        df.set(st, (df.get(st) || 0) + 1)
+      }
+    }
+    const avgDl = totalBodyLen / nBody
+
+    if (queryItems.length > 0) {
+      for (const bs of bodySents) {
+        let score = 0
+        const dl = Math.max(1, bs.tokens.length)
+        for (const qt of queryItems) {
+          let tf = 0
+          for (const bt of bs.tokens) {
+            if (bt.stem === qt.stem) {
+              tf += 1
+            } else if (bigramDice(bt.raw, qt.raw) >= 0.75) {
+              tf += 0.85
+            }
+          }
+          let hTf = 0
+          for (const ht of bs.headingTokens) {
+            if (ht.stem === qt.stem || bigramDice(ht.raw, qt.raw) >= 0.75) {
+              hTf += 1
+            }
+          }
+          if (tf > 0 || hTf > 0) {
+            const docFreq = df.get(qt.stem) || 1
+            const idf = Math.max(0.04, Math.log((nBody - docFreq + 0.5) / (docFreq + 0.5)))
+            if (tf > 0) {
+              const bm = (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * (dl / avgDl)))
+              score += idf * bm
+            }
+            if (hTf > 0) {
+              score += idf * 0.72
+            }
+          }
+        }
+        if (score > 0.25) {
+          if (/^[A-Za-z0-9 _-]{2,30}:\s+\S/.test(bs.text)) {
+            score *= 1.35
+          }
+          if (NEGATION_RE.test(bs.text)) {
+            score *= 1.25
+          }
+          if (/\b\d+(?:\.\d+)?\s*(?:%|ms|s|req|rps|mb|gb|million|billion|usd|\$)/i.test(bs.text) || /\$\d/.test(bs.text)) {
+            score *= 1.15
+          }
+        }
+        bs.score = score
+      }
+
+      const sortedScores = bodySents.map((b) => b.score).sort((a, b) => a - b)
+      const bgCut = Math.max(2, Math.floor(nBody * 0.65))
+      const bgSlice = sortedScores.slice(0, bgCut)
+      const mu = bgSlice.reduce((a, b) => a + b, 0) / bgSlice.length
+      const variance = bgSlice.reduce((acc, v) => acc + (v - mu) * (v - mu), 0) / bgSlice.length
+      const sigma = Math.sqrt(variance)
+      const maxScore = sortedScores[sortedScores.length - 1] || 0
+
+      if (maxScore <= 0.15) {
+        return null
+      }
+      const tau = Math.max(mu + 1.15 * sigma, maxScore * 0.24, 0.45)
+      let winners = bodySents.filter((b) => b.score >= tau)
+      const maxCap = nBody > 80 ? 16 : Math.max(6, Math.ceil(nBody * 0.45))
+      if (winners.length > maxCap) {
+        winners = winners.slice().sort((a, b) => b.score - a.score).slice(0, maxCap)
+      }
+      for (const w of winners) {
+        w.keep = true
+      }
+    } else {
+      for (let idx = 0; idx < nBody; idx += 1) {
+        const bs = bodySents[idx]
+        let cScore = idx === 0 ? 1.5 : (idx === nBody - 1 ? 1.1 : 0)
+        for (const bt of bs.tokens) {
+          const f = df.get(bt.stem) || 1
+          if (f >= 2 && f <= nBody * 0.45) {
+            cScore += 0.28
+          }
+        }
+        if (NEGATION_RE.test(bs.text)) {
+          cScore += 1.1
+        }
+        bs.score = cScore / Math.sqrt(Math.max(4, bs.tokens.length))
+      }
+      const keepCnt = Math.max(3, Math.min(18, Math.ceil(nBody * 0.25)))
+      const topGeneral = bodySents.slice().sort((a, b) => b.score - a.score).slice(0, keepCnt)
+      for (const tg of topGeneral) {
+        tg.keep = true
+      }
+    }
+
+    let bIdx = 1
+    while (bIdx < nBody) {
+      if (bodySents[bIdx].keep && !bodySents[bIdx - 1].keep && ANAPHORA_START_RE.test(bodySents[bIdx].text)) {
+        if (bodySents[bIdx - 1].heading === bodySents[bIdx].heading && bodySents[bIdx - 1].tokens.length <= 38) {
+          bodySents[bIdx - 1].keep = true
+        }
+      }
+      bIdx += 1
+    }
+
+    const keptHeadings = new Set()
+    for (const s of bodySents) {
+      if (s.keep && s.heading) {
+        keptHeadings.add(s.heading)
+      }
+    }
+
+    const outBlocks = []
+    let curPara = []
+    let lastHeadingEmitted = ''
+    for (const rec of records) {
+      if (rec.type === 'fenced') {
+        if (curPara.length > 0) {
+          outBlocks.push(curPara.join(' '))
+          curPara = []
+        }
+        outBlocks.push(rec.text)
+      } else if (rec.type === 'heading') {
+        if (keptHeadings.has(rec.heading) && rec.heading !== lastHeadingEmitted) {
+          if (curPara.length > 0) {
+            outBlocks.push(curPara.join(' '))
+            curPara = []
+          }
+          outBlocks.push(rec.text)
+          lastHeadingEmitted = rec.heading
+        }
+      } else if (rec.type === 'sent') {
+        if (rec.isQuery) {
+          if (curPara.length > 0) {
+            outBlocks.push(curPara.join(' '))
+            curPara = []
+          }
+          outBlocks.push(rec.text)
+        } else if (rec.keep) {
+          const tightened = pruneSentenceClauses(rec.text, queryItems)
+          if (/^[A-Za-z0-9 _-]{2,30}:\s+\S/.test(tightened) || tightened.startsWith('- ')) {
+            if (curPara.length > 0) {
+              outBlocks.push(curPara.join(' '))
+              curPara = []
+            }
+            outBlocks.push(tightened)
+          } else {
+            curPara.push(tightened)
+          }
+        }
+      }
+    }
+    if (curPara.length > 0) {
+      outBlocks.push(curPara.join(' '))
+    }
+    return outBlocks.join('\n\n')
+  }
+
+  api.porterStem = porterStem
+
   for (const key of Object.keys(api)) {
-    if (typeof api[key] !== 'function') {
+    if (typeof api[key] !== 'function' || key === 'porterStem') {
       continue
     }
     const orig = api[key].bind(api)
-    api[key] = function shieldedPrunerFn() {
+    api[key] = function triadPrunerFn() {
       const args = Array.prototype.slice.call(arguments)
       const raw0 = args[0]
-      if (typeof raw0 === 'string') {
-        args[0] = wrapUnfencedForPruner(raw0)
+      if (typeof raw0 !== 'string' || !raw0.trim()) {
+        return orig.apply(null, args)
       }
-      const res = orig.apply(null, args)
-      if (typeof res === 'string') {
-        return unwrapShield(res)
+      const normRaw = raw0.replace(/\r\n/g, '\n')
+      const beforeTok = estimateTok(normRaw)
+
+      if (hasTransformativeIntent(normRaw)) {
+        const lightClean = normRaw.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\n{3,}/g, '\n\n')
+        const lightSaved = Math.max(0, beforeTok - estimateTok(lightClean))
+        const probe = orig.apply(null, args)
+        if (typeof probe === 'string') {
+          return lightSaved >= 8 ? lightClean : raw0
+        }
+        if (probe && typeof probe === 'object') {
+          const copy = Object.assign({}, probe)
+          copy.text = lightSaved >= 8 ? lightClean : raw0
+          copy.savedTokens = lightSaved >= 8 ? lightSaved : 0
+          return copy
+        }
+        return probe
       }
-      if (res && typeof res === 'object' && typeof res.text === 'string') {
-        const copy = Object.assign({}, res)
-        copy.text = unwrapShield(copy.text)
-        const normRaw = typeof raw0 === 'string' ? raw0.replace(/\r\n/g, '\n') : raw0
-        if (copy.text === normRaw && typeof copy.savedTokens === 'number') {
+
+      let working = shieldUnfencedCodeBlocks(normRaw)
+      if (wb && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
+        const cmRes = wb.chromamorph.transcodeInPrompt(working, { shieldTag: SHIELD_TAG })
+        if (cmRes && cmRes.changed) {
+          working = cmRes.text
+        }
+      }
+
+      const occamOut = runOccamProsePrune(working)
+      if (occamOut !== null) {
+        const finalCandidate = unwrapShields(occamOut)
+        const netSaved = beforeTok - estimateTok(finalCandidate)
+        const sampleOrig = orig.apply(null, [working].concat(args.slice(1)))
+        if (netSaved >= 8) {
+          if (typeof sampleOrig === 'string') {
+            return finalCandidate
+          }
+          if (sampleOrig && typeof sampleOrig === 'object') {
+            const copy = Object.assign({}, sampleOrig)
+            copy.text = finalCandidate
+            copy.savedTokens = netSaved
+            return copy
+          }
+        } else {
+          if (typeof sampleOrig === 'string') {
+            return raw0
+          }
+          if (sampleOrig && typeof sampleOrig === 'object') {
+            const copy = Object.assign({}, sampleOrig)
+            copy.text = raw0
+            copy.savedTokens = 0
+            return copy
+          }
+        }
+      }
+
+      args[0] = working
+      const fallbackRes = orig.apply(null, args)
+      if (typeof fallbackRes === 'string') {
+        const unshielded = unwrapShields(fallbackRes)
+        return beforeTok - estimateTok(unshielded) >= 5 ? unshielded : raw0
+      }
+      if (fallbackRes && typeof fallbackRes === 'object' && typeof fallbackRes.text === 'string') {
+        const copy = Object.assign({}, fallbackRes)
+        copy.text = unwrapShields(copy.text)
+        const fbSaved = beforeTok - estimateTok(copy.text)
+        if (fbSaved < 5) {
+          copy.text = raw0
           copy.savedTokens = 0
+        } else if (typeof copy.savedTokens === 'number') {
+          copy.savedTokens = fbSaved
         }
         return copy
       }
-      return res
+      return fallbackRes
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
