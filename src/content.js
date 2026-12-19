@@ -1,4 +1,4 @@
-// Coordinate token splicing, cross-turn paste diffing, and screenshot paste trimming
+// Coordinate pruner, splicer, differ, and logged-in file input image optimization
 const state = {
   enabled: true,
   savedTotal: 0,
@@ -6,15 +6,19 @@ const state = {
   pill: null,
   bypassNextSend: false,
   isInternalWrite: false,
-  isInternalPaste: false
+  isInternalUpload: false,
+  pendingSentRaw: null
 }
 
 function computeCombinedTrimmable(raw) {
   if (!raw) return 0
-  const diffPreview = globalThis.Waterbrr.differ.previewDiff(raw)
-  const baseText = diffPreview.savedTokens > 0 ? diffPreview.text : raw
-  const spliceSavings = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(baseText)
-  return diffPreview.savedTokens + spliceSavings
+  const before = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
+  const pruned = globalThis.Waterbrr.pruner.pruneText(raw).text
+  const diffRes = globalThis.Waterbrr.differ.previewDiff(pruned)
+  const afterDiff = diffRes.savedTokens > 0 ? diffRes.text : pruned
+  const spliceSavings = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(afterDiff)
+  const afterAll = globalThis.Waterbrr.tokenizer.estimateTokens(afterDiff) - spliceSavings
+  return Math.max(0, before - Math.max(1, afterAll))
 }
 
 function renderPill(text, trimmable) {
@@ -58,7 +62,7 @@ function refreshStats() {
   renderPill(raw, trimmable)
 }
 
-async function optimizeComposerNow() {
+async function optimizeComposerNow(commitToHistory) {
   if (!state.enabled || state.isInternalWrite) return false
   const adapters = globalThis.Waterbrr.adapters
   const el = adapters.findComposer()
@@ -67,28 +71,40 @@ async function optimizeComposerNow() {
   const raw = adapters.readComposerText(el).trimEnd()
   if (!raw) return false
 
-  const diffRes = globalThis.Waterbrr.differ.previewDiff(raw)
-  let working = diffRes.savedTokens > 0 ? diffRes.text : raw
-  let totalSaved = diffRes.savedTokens
+  const beforeTokens = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
+  const pruneRes = globalThis.Waterbrr.pruner.pruneText(raw)
+  let working = pruneRes.text
+
+  const diffRes = globalThis.Waterbrr.differ.previewDiff(working)
+  if (diffRes.savedTokens > 0) {
+    working = diffRes.text
+  }
 
   const spliceRes = globalThis.Waterbrr.splicer.splicePrompt(working)
   if (spliceRes.savedTokens > 0) {
     working = spliceRes.text
-    totalSaved += spliceRes.savedTokens
   }
 
+  if (commitToHistory) {
+    globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+    state.pendingSentRaw = null
+  } else {
+    state.pendingSentRaw = raw
+  }
+
+  const afterTokens = globalThis.Waterbrr.tokenizer.estimateTokens(working)
+  const totalSaved = Math.max(0, beforeTokens - afterTokens)
   if (totalSaved <= 0 || working === raw) {
-    globalThis.Waterbrr.differ.recordSentPrompt(raw)
     return false
   }
-
-  globalThis.Waterbrr.differ.recordSentPrompt(raw)
 
   state.isInternalWrite = true
   try {
     await adapters.writeComposerText(el, working)
     state.savedTotal += totalSaved
-    const label = diffRes.savedTokens > 0 ? 'diffed' : 'spliced'
+    let label = 'trimmed'
+    if (diffRes.savedTokens > 0) label = 'diffed'
+    else if (spliceRes.savedTokens > 0) label = 'spliced'
     state.lastActionNote = `-${totalSaved} ${label}`
     chrome.storage.local.set({ savedTokens: state.savedTotal })
     renderPill(working, 0)
@@ -113,6 +129,43 @@ function findSendButton() {
     if (btn && !btn.disabled) return btn
   }
   return null
+}
+
+function findImageFileInput() {
+  const inputs = document.querySelectorAll('input[type="file"]:not([disabled])')
+  for (const inp of inputs) {
+    const accept = (inp.getAttribute('accept') || '').toLowerCase()
+    if (!accept || accept.includes('image') || accept.includes('png') || accept.includes('*')) {
+      return inp
+    }
+  }
+  return null
+}
+
+function attachFileToHost(file, targetEl) {
+  const fileInput = findImageFileInput()
+  if (fileInput) {
+    const dt = new DataTransfer()
+    dt.items.add(file)
+    state.isInternalUpload = true
+    fileInput.files = dt.files
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    setTimeout(() => {
+      state.isInternalUpload = false
+    }, 80)
+    return true
+  }
+  if (targetEl) {
+    const dt = new DataTransfer()
+    dt.items.add(file)
+    state.isInternalUpload = true
+    targetEl.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+    setTimeout(() => {
+      state.isInternalUpload = false
+    }, 80)
+    return true
+  }
+  return false
 }
 
 function extractClipboardImage(clipboardData) {
@@ -145,12 +198,18 @@ function installInterceptors() {
   document.addEventListener(
     'paste',
     (e) => {
-      if (state.isInternalWrite || state.isInternalPaste) return
+      if (state.isInternalWrite || state.isInternalUpload) return
       const targetEl = (e && e.target && globalThis.Waterbrr.adapters.trackEditableTarget(e.target)) || globalThis.Waterbrr.adapters.findComposer()
 
       if (state.enabled && e.clipboardData) {
         const imgFile = extractClipboardImage(e.clipboardData)
-        if (imgFile && targetEl) {
+        if (imgFile) {
+          const fileInput = findImageFileInput()
+          if (!fileInput && location.hostname === 'chatgpt.com') {
+            state.lastActionNote = 'log in to attach img'
+            renderPill('', 0)
+            return
+          }
           e.preventDefault()
           e.stopImmediatePropagation()
           globalThis.Waterbrr.imagepack.optimizeImageFile(imgFile).then((res) => {
@@ -158,19 +217,11 @@ function installInterceptors() {
               state.savedTotal += res.savedTokens
               state.lastActionNote = `-${res.savedTokens} img tok`
               chrome.storage.local.set({ savedTokens: state.savedTotal })
+            } else {
+              state.lastActionNote = 'img optimal'
             }
-            const dt = new DataTransfer()
-            dt.items.add(res.file)
-            state.isInternalPaste = true
-            targetEl.dispatchEvent(new ClipboardEvent('paste', {
-              bubbles: true,
-              cancelable: true,
-              clipboardData: dt
-            }))
-            setTimeout(() => {
-              state.isInternalPaste = false
-              refreshStats()
-            }, 60)
+            attachFileToHost(res.file, targetEl)
+            refreshStats()
           })
           return
         }
@@ -179,6 +230,34 @@ function installInterceptors() {
       state.lastActionNote = ''
       setTimeout(refreshStats, 25)
       setTimeout(refreshStats, 120)
+    },
+    true
+  )
+
+  document.addEventListener(
+    'change',
+    (e) => {
+      if (!state.enabled || state.isInternalUpload) return
+      const inp = e.target
+      if (!(inp instanceof HTMLInputElement) || inp.type !== 'file' || !inp.files || inp.files.length !== 1) return
+      const f = inp.files[0]
+      if (!f.type.startsWith('image/')) return
+
+      globalThis.Waterbrr.imagepack.optimizeImageFile(f).then((res) => {
+        if (!res.changed || res.savedTokens <= 0) return
+        const dt = new DataTransfer()
+        dt.items.add(res.file)
+        state.isInternalUpload = true
+        inp.files = dt.files
+        state.savedTotal += res.savedTokens
+        state.lastActionNote = `-${res.savedTokens} img tok`
+        chrome.storage.local.set({ savedTokens: state.savedTotal })
+        inp.dispatchEvent(new Event('change', { bubbles: true }))
+        setTimeout(() => {
+          state.isInternalUpload = false
+          refreshStats()
+        }, 80)
+      })
     },
     true
   )
@@ -196,13 +275,14 @@ function installInterceptors() {
       const raw = adapters.readComposerText(el).trimEnd()
       const trimmable = computeCombinedTrimmable(raw)
       if (trimmable <= 0) {
-        globalThis.Waterbrr.differ.recordSentPrompt(raw)
+        globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+        state.pendingSentRaw = null
         return
       }
 
       e.preventDefault()
       e.stopImmediatePropagation()
-      optimizeComposerNow().then(() => {
+      optimizeComposerNow(true).then(() => {
         state.bypassNextSend = true
         const btn = findSendButton()
         if (btn) {
@@ -232,13 +312,14 @@ function installInterceptors() {
       const el = adapters.findComposer()
       const raw = adapters.readComposerText(el).trimEnd()
       if (computeCombinedTrimmable(raw) <= 0) {
-        globalThis.Waterbrr.differ.recordSentPrompt(raw)
+        globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+        state.pendingSentRaw = null
         return
       }
 
       e.preventDefault()
       e.stopImmediatePropagation()
-      optimizeComposerNow().then(() => {
+      optimizeComposerNow(true).then(() => {
         state.bypassNextSend = true
         const liveBtn = findSendButton() || btn
         liveBtn.click()
@@ -272,7 +353,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'waterbrr v0.3.0 · Click to optimize · Shift+Click to toggle'
+  pill.title = 'waterbrr v0.4.0 · Click to optimize · Shift+Click to toggle'
 
   Object.assign(pill.style, {
     position: 'fixed',
@@ -304,7 +385,7 @@ function mountPill() {
       refreshStats()
       return
     }
-    const didOptimize = await optimizeComposerNow()
+    const didOptimize = await optimizeComposerNow(false)
     if (!didOptimize) {
       state.enabled = !state.enabled
       chrome.storage.local.set({ enabled: state.enabled })
