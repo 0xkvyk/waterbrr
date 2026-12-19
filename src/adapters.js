@@ -1,4 +1,4 @@
-// Host DOM selectors and clean replace logic for ProseMirror and Quill editors
+// Host DOM selectors and atomic paragraph replacement for Quill and ProseMirror
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
@@ -90,22 +90,30 @@ function writeComposerText(el, nextText) {
     return true
   }
 
+  const lines = nextText.replace(/\r\n/g, '\n').split('\n')
+  const paragraphs = lines.map((line) => {
+    const p = document.createElement('p')
+    if (line.length > 0) {
+      p.textContent = line
+    } else {
+      p.appendChild(document.createElement('br'))
+    }
+    return p
+  })
+
+  el.replaceChildren(...paragraphs)
+
+  const lastP = paragraphs[paragraphs.length - 1]
   const sel = window.getSelection()
-  const range = document.createRange()
-  range.selectNodeContents(el)
-  sel.removeAllRanges()
-  sel.addRange(range)
-  document.execCommand('delete', false, null)
-
-  if (readComposerText(el).trim().length > 0) {
-    el.innerHTML = ''
+  if (sel && lastP) {
+    const range = document.createRange()
+    range.selectNodeContents(lastP)
+    range.collapse(false)
+    sel.removeAllRanges()
+    sel.addRange(range)
   }
 
-  const ok = document.execCommand('insertText', false, nextText)
-  if (!ok || readComposerText(el).trim() !== nextText.trim()) {
-    el.textContent = nextText
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }))
-  }
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: nextText }))
   return true
 }
 
