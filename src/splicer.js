@@ -54,6 +54,14 @@ function restoreHandlesInString(str) {
   })
 }
 
+function isInsideEditor(node, skipEl) {
+  const el = node instanceof Element ? node : node.parentElement
+  if (!el) return false
+  if (skipEl && (el === skipEl || skipEl.contains(el))) return true
+  if (el.closest('[contenteditable="true"], textarea, input')) return true
+  return false
+}
+
 function restoreDomSubtree(rootEl, skipEl) {
   if (!rootEl) return
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
@@ -63,7 +71,7 @@ function restoreDomSubtree(rootEl, skipEl) {
     const parent = node.parentElement
     if (
       parent &&
-      (!skipEl || !skipEl.contains(parent)) &&
+      !isInsideEditor(parent, skipEl) &&
       !parent.closest('#waterbrr-host') &&
       node.nodeValue &&
       node.nodeValue.indexOf('_') !== -1
