@@ -1,4 +1,4 @@
-// BPE pre-tokenization fertility estimator and Shannon entropy gate
+// BPE pre-tokenization fertility estimator and Shannon entropy gate with identifier guard
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const BPE_PIECE_REGEX = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+|[^A-Za-z0-9\s]/g
@@ -11,8 +11,8 @@ const STRUCTURED_SPLICE_RULES = [
   { prefix: 'p', regex: /\b[A-Za-z]:\\(?:[^\s\\/:*?"<>|"'`)\]\x3b]+\\){2,}[^\s\\/:*?"<>|"'`)\]:\x3b]+/g },
   { prefix: 'p', regex: /(?<![:\w])(?:\/|~\/|\.\.?\/)(?:[A-Za-z0-9_@.-]+\/){2,}[A-Za-z0-9_@.-]{2,}/g },
   { prefix: 'p', regex: /\b(?:[A-Za-z0-9_@.-]+\/){2,}[A-Za-z0-9_@.-]+\.[A-Za-z0-9]{1,6}\b/g },
-  { prefix: 'i', regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
-  { prefix: 'h', regex: /\b[0-9a-f]{28,128}\b/gi }
+  { prefix: 'i', regex: /(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![A-Za-z0-9_-])/gi },
+  { prefix: 'h', regex: /(?<![A-Za-z0-9_-])[0-9a-f]{28,128}(?![A-Za-z0-9_-])/gi }
 ]
 
 const ENTROPY_CANDIDATE_REGEX = /(?<![A-Za-z0-9_])[A-Za-z0-9+/_-]{22,}={0,2}(?![A-Za-z0-9_])/g
@@ -73,8 +73,11 @@ function estimateTokens(text) {
 function isHighEntropyMachineToken(token) {
   if (!token || token.length < 22) return false
   if (/^_[tuapihe]\d+$/.test(token) || /_[tuapihe]\d+/.test(token)) return false
-  if (!/[0-9+/=_-]/.test(token)) return false
-  if (token.includes('/') && !/[0-9+=]/.test(token) && !/[A-Z].*[a-z]/.test(token)) return false
+  if (/^[a-z_]+$/.test(token) || /^[A-Z_]+$/.test(token)) return false
+  const hasDigitOrPad = /[0-9+/=]/.test(token)
+  const hasMixedCase = /[a-z]/.test(token) && /[A-Z]/.test(token)
+  if (!hasDigitOrPad && !hasMixedCase) return false
+  if (token.includes('/') && !hasDigitOrPad) return false
   const h = shannonEntropy(token)
   if (h < 3.7) return false
   return estimateWordTokens(token) >= 7
