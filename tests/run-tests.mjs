@@ -3,6 +3,7 @@ import { runTriadV060Tests } from './unit/triad-v060.mjs'
 import { runChrysalisV070UnitTests } from './unit/chrysalis-v070.mjs'
 import { runStressV060Suite } from './stress/stress-v060.mjs'
 import { runStressV070Suite } from './stress/stress-v070.mjs'
+import { runFullPipelineE2E } from './e2e/full-pipeline-e2e.mjs'
 
 async function main() {
   await import('./unit/core-engines.mjs')
@@ -10,7 +11,8 @@ async function main() {
   await runChrysalisV070UnitTests()
   await runStressV060Suite()
   await runStressV070Suite()
-  console.log('[ALL SUITES GREEN] waterbrr v0.7.0 unit + triad + chrysalis + stress suites passed')
+  await runFullPipelineE2E()
+  console.log('[ALL SUITES GREEN] waterbrr unit + triad + chrysalis + stress + full E2E suites passed')
 }
 
 main().catch((err) => {
