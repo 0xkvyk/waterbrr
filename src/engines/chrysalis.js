@@ -3,26 +3,13 @@ void function initWaterbrrChrysalis(root) {
     return
   }
   root.Waterbrr = root.Waterbrr || {}
-  root._wbShadowRoots = root._wbShadowRoots || []
-
-  if (typeof Element !== 'undefined' && Element.prototype && Element.prototype.attachShadow && !Element.prototype._wbHookedShadow) {
-    const origAttach = Element.prototype.attachShadow
-    Element.prototype.attachShadow = function wbAttachShadowWrap(init) {
-      const sr = origAttach.call(this, init)
-      if (root._wbShadowRoots.indexOf(sr) === -1) {
-        root._wbShadowRoots.push(sr)
-      }
-      return sr
-    }
-    Element.prototype._wbHookedShadow = true
-  }
 
   const FENCE = String.fromCharCode(96, 96, 96)
   const CODE_BLOCK_RE = new RegExp(FENCE + '([a-zA-Z0-9_+-]*)\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
-  const PLEASANTRY_RE = /^(?:certainly|sure|of course|absolutely|great question|good catch|great catch|you're welcome|happy to help|i'd be (?:happy|glad|delighted)|i would be (?:happy|glad|delighted)|apologies for|i apologize for|sorry about|here(?:'s| is) the (?:updated|revised|fixed|complete|full)|let me know if you(?:'d| would| need| have)|feel free to ask|hope this helps|if you have any other questions)[^.!?\n]*[.!?:]?$/i
+  const PLEASANTRY_RE = /^(?:certainly|sure|of course|absolutely|great question|good catch|great catch|you're welcome|happy to help|i'd be (?:happy|glad|delighted)|i would be (?:happy|glad|delighted)|apologies for|i apologize for|sorry about|here(?:'s| is) the (?:updated|revised|fixed|complete|full)|let me know if you(?:'d| would| need| have)|feel free to ask|hope this helps|if you have any other questions|if you tell me the exact)[^.!?\n]*[.!?:]?$/i
   const CONSTRAINT_RE = /\b(?:never|not|no\s+longer|must|must\s+not|cannot|can't|won't|shouldn't|unless|forbidden|prohibited|strictly|except|without|zero|always|require|required|ensure)\b/i
-  const METRIC_RE = /\b\d+(?:\.\d+)?\s*(?:ms|s|sec|req|rps|%|mb|gb|kb|usd|sgd|\$)|_[a-z]\d+\b/i
-  const CAPSULE_HEAD_RE = /^\[Chrysalis Compacted Thread:/i
+  const METRIC_RE = /\b\d+(?:\.\d+)?\s*(?:%|ms|s|sec|req|rps|mb|gb|kb|usd|sgd|c|f|km|mm|\$)|\b\d{1,2}:\d{2}\b|_[a-z]\d+\b/i
+  const CAPSULE_HEAD_RE = /^\[(?:Chrysalis Compacted Thread|Thread State):/i
 
   const ENT_AMP = new RegExp('&amp\\x3b', 'gi')
   const ENT_LT = new RegExp('&lt\\x3b', 'gi')
@@ -67,7 +54,7 @@ void function initWaterbrrChrysalis(root) {
       return String(node.textContent || '').trim()
     }
     const clone = node.cloneNode(true)
-    const noisy = clone.querySelectorAll('button, svg, style, script, nav, [aria-hidden="true"]')
+    const noisy = clone.querySelectorAll('button, svg, style, script, nav, mat-icon, source-footnote, .source-inline-chip, [aria-hidden="true"]')
     let nIdx = 0
     while (nIdx < noisy.length) {
       noisy[nIdx].remove()
@@ -86,11 +73,29 @@ void function initWaterbrrChrysalis(root) {
         }
       }
       const rawCode = (codeEl ? codeEl.textContent : pre.textContent) || ''
-      const fenced = '\n' + FENCE + lang + '\n' + rawCode.trim() + '\n' + FENCE + '\n'
-      pre.textContent = fenced
+      pre.textContent = '\n' + FENCE + lang + '\n' + rawCode.trim() + '\n' + FENCE + '\n'
       pIdx += 1
     }
-    return String(clone.textContent || '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    return String(clone.textContent || '')
+      .replace(/^(?:You said|Gemini said)\s*\n+/i, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  }
+
+  function filterTopLevelNodes(nodeList) {
+    const arr = Array.from(nodeList || [])
+    return arr.filter((el, idx) => {
+      let j = 0
+      while (j < arr.length) {
+        if (j !== idx && arr[j].contains && arr[j].contains(el)) {
+          return false
+        }
+        j += 1
+      }
+      return true
+    })
   }
 
   function extractThreadTurns(doc, hostHint) {
@@ -100,53 +105,56 @@ void function initWaterbrrChrysalis(root) {
     const host = String(hostHint || '').toLowerCase()
     const turns = []
 
-    const gptNodes = doc.querySelectorAll('[data-message-author-role="user"], [data-message-author-role="assistant"]')
-    if (gptNodes && gptNodes.length > 0) {
-      let i = 0
-      while (i < gptNodes.length) {
-        const el = gptNodes[i]
+    // 1. ChatGPT
+    const gptNodes = filterTopLevelNodes(doc.querySelectorAll('[data-message-author-role="user"], [data-message-author-role="assistant"]'))
+    if (gptNodes.length > 0) {
+      for (const el of gptNodes) {
         const role = el.getAttribute('data-message-author-role') === 'user' ? 'user' : 'assistant'
         const text = extractNodeMarkdownText(el)
         if (text) {
           turns.push({ role, text })
         }
-        i += 1
       }
       return turns
     }
 
+    // 2. Claude
     if (host.includes('claude') || doc.querySelector('[data-testid="user-message"]')) {
-      const claudeNodes = doc.querySelectorAll('[data-testid="user-message"], .font-claude-message, [data-testid="assistant-message"]')
-      let i = 0
-      while (i < claudeNodes.length) {
-        const el = claudeNodes[i]
+      const claudeNodes = filterTopLevelNodes(doc.querySelectorAll('[data-testid="user-message"], .font-claude-message, [data-testid="assistant-message"]'))
+      for (const el of claudeNodes) {
         const isUser = el.getAttribute('data-testid') === 'user-message'
         const text = extractNodeMarkdownText(el)
         if (text) {
           turns.push({ role: isUser ? 'user' : 'assistant', text })
         }
-        i += 1
       }
       if (turns.length > 0) {
         return turns
       }
     }
 
-    const gemNodes = doc.querySelectorAll('user-query, model-response, [data-wb-turn-role]')
-    if (gemNodes && gemNodes.length > 0) {
-      let i = 0
-      while (i < gemNodes.length) {
-        const el = gemNodes[i]
+    // 3. Gemini (supports custom elements AND Angular class/attribute containers)
+    const gemCombined = doc.querySelectorAll(
+      'user-query, model-response, [data-wb-turn-role], .user-query-container, .response-container, .query-content, message-content, .model-response-text'
+    )
+    const gemNodes = filterTopLevelNodes(gemCombined)
+    if (gemNodes.length > 0) {
+      for (const el of gemNodes) {
         const tag = String(el.tagName || '').toLowerCase()
+        const cls = String(el.className || '').toLowerCase()
         const attrRole = el.getAttribute('data-wb-turn-role')
-        const role = (attrRole === 'user' || tag === 'user-query') ? 'user' : 'assistant'
+        const isUser = attrRole === 'user' || tag === 'user-query' || cls.includes('user-query') || cls.includes('query-content')
         const text = extractNodeMarkdownText(el)
         if (text) {
-          turns.push({ role, text })
+          if (turns.length > 0 && turns[turns.length - 1].role === (isUser ? 'user' : 'assistant') && turns[turns.length - 1].text === text) {
+            continue
+          }
+          turns.push({ role: isUser ? 'user' : 'assistant', text })
         }
-        i += 1
       }
-      return turns
+      if (turns.length > 0) {
+        return turns
+      }
     }
 
     return turns
@@ -261,6 +269,32 @@ void function initWaterbrrChrysalis(root) {
     return outLines.join('\n')
   }
 
+  function distillAssistantReply(text, maxLines) {
+    if (!text) {
+      return ''
+    }
+    const lines = text.split('\n').map((l) => l.replace(/^[-*•o]\s+/, '').trim()).filter(Boolean)
+    if (lines.length <= 2 && text.length <= 180) {
+      return lines.join(' ')
+    }
+    const scored = lines.map((ln, idx) => {
+      let sc = idx === 0 ? 1.4 : (idx === lines.length - 1 ? 1.1 : 0.4)
+      if (CONSTRAINT_RE.test(ln)) {
+        sc += 2.0
+      }
+      if (METRIC_RE.test(ln)) {
+        sc += 1.2
+      }
+      if (ln.length > 160) {
+        sc -= 0.3
+      }
+      return { idx, ln, sc }
+    })
+    const cap = maxLines || 3
+    const picked = scored.slice().sort((a, b) => b.sc - a.sc).slice(0, cap).sort((a, b) => a.idx - b.idx)
+    return picked.map((p) => p.ln).join(' | ')
+  }
+
   function parsePriorCapsuleGoal(firstTurnText) {
     if (!CAPSULE_HEAD_RE.test(firstTurnText.trim())) {
       return null
@@ -277,7 +311,7 @@ void function initWaterbrrChrysalis(root) {
 
   function tightenBlock(text, ratioHint) {
     const wb = root.Waterbrr || {}
-    if (!text || text.split(/\s+/).length < 65 || !wb.pruner || typeof wb.pruner.pruneText !== 'function') {
+    if (!text || text.split(/\s+/).length < 40 || !wb.pruner || typeof wb.pruner.pruneText !== 'function') {
       return text
     }
     const res = wb.pruner.pruneText(text, { ratio: ratioHint || 0.35 })
@@ -347,7 +381,6 @@ void function initWaterbrrChrysalis(root) {
       tIdx += 1
     }
 
-    // Supersede older code blocks when a later turn updates the same function/class or >=0.68 token overlap
     const survivingCode = []
     let cIdx = 0
     while (cIdx < codeEntries.length) {
@@ -395,15 +428,14 @@ void function initWaterbrrChrysalis(root) {
       dIdx += 1
     }
 
-    // Extract Goal (handle prior Chrysalis capsule cleanly with zero nested headers)
     const priorParsed = parsePriorCapsuleGoal(validTurns.at(0).text)
     let goalText = ''
     const constraintList = []
     const constraintSets = []
 
     function addConstraintIfUnique(lineStr) {
-      const cleanC = lineStr.replace(/^[-*•]\s*/, '').replace(/\s+/g, ' ').trim()
-      if (!cleanC || cleanC.length < 12 || cleanC.length > 320 || PLEASANTRY_RE.test(cleanC)) {
+      const cleanC = lineStr.replace(/^[-*•o]\s*/, '').replace(/\s+/g, ' ').trim()
+      if (!cleanC || cleanC.length < 10 || cleanC.length > 300 || PLEASANTRY_RE.test(cleanC)) {
         return
       }
       const wordSet = extractCodeIdentSet(cleanC)
@@ -428,9 +460,8 @@ void function initWaterbrrChrysalis(root) {
       }
     }
 
-    // Scan intermediate turns for hard constraints, negations, thresholds, vault handles, and error findings
     const tailStart = Math.max(1, proseByTurn.length - 2)
-    let mIdx = priorParsed ? 1 : 1
+    let mIdx = 1
     while (mIdx < tailStart) {
       const entry = proseByTurn[mIdx]
       if (entry.text) {
@@ -454,15 +485,16 @@ void function initWaterbrrChrysalis(root) {
 
     const cappedConstraints = constraintList.slice(-12)
 
-    // Latest Context (last 2 turns)
     const recentLines = []
     let rIdx = tailStart
     while (rIdx < proseByTurn.length) {
       const rt = proseByTurn[rIdx]
       if (rt.text) {
-        const compactRecent = tightenBlock(rt.text, 0.4)
+        const compactRecent = rt.role === 'assistant'
+          ? distillAssistantReply(tightenBlock(rt.text, 0.35), 3)
+          : tightenBlock(rt.text, 0.45)
         if (compactRecent) {
-          recentLines.push((rt.role === 'user' ? 'User: ' : 'Assistant: ') + compactRecent)
+          recentLines.push((rt.role === 'user' ? 'U: ' : 'A: ') + compactRecent)
         }
       }
       rIdx += 1
@@ -492,7 +524,7 @@ void function initWaterbrrChrysalis(root) {
     const capsule = sections.join('\n\n').trim()
     const afterTokens = estimateTok(capsule)
     const savedTokens = beforeTokens - afterTokens
-    const minSave = opts && typeof opts.minSavedTokens === 'number' ? opts.minSavedTokens : 25
+    const minSave = opts && typeof opts.minSavedTokens === 'number' ? opts.minSavedTokens : 12
 
     if (savedTokens < minSave) {
       return { capsule: '', changed: false, savedTokens: 0, beforeTokens, afterTokens: beforeTokens, turnCount: validTurns.length }
@@ -521,13 +553,13 @@ void function initWaterbrrChrysalis(root) {
       beforeTokens: res.beforeTokens,
       afterTokens: res.afterTokens,
       savedTokens: res.savedTokens,
-      reductionPct: Math.round((res.reductionRatio || 0) * 100),
+      reductionPct: Math.max(1, Math.round((res.reductionRatio || 0) * 100)),
       capsule: res.capsule
     }
   }
 
   root.Waterbrr.chrysalis = {
-    _v070: true,
+    _v071: true,
     extractThreadTurns,
     extractTurnsFromHtml,
     consolidateTurns,

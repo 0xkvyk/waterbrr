@@ -114,6 +114,18 @@ export async function runChrysalisV070UnitTests() {
   assert.equal(wb.chrysalis.consolidateTurns(tinyTurns).changed, false)
   passed += 1
 
+  // Test 7: Short 4-message Gemini Weather Q&A must qualify for Chrysalis compaction
+  const weatherTurns = [
+    { role: 'user', text: 'Will it rain in Woodlands Singapore today?' },
+    { role: 'assistant', text: 'Yes, rain is likely today in Woodlands, with a 75% chance of rain overall and scattered afternoon showers expected across northern Singapore.' },
+    { role: 'user', text: 'What time has the highest rain chance this afternoon?' },
+    { role: 'assistant', text: 'Currently, there is a 53% chance of rain. The highest chances are early this afternoon:\n12:00: Thunderstorm (68% chance)\n13:00: Light to moderate rain (68% chance)\n14:00: Light rain (60% chance)\n15:00: Scattered thunderstorms (54% chance)\n16:00: Scattered thunderstorms (46% chance)\n17:00: Light showers rain (32% chance)\nConditions are forecast to clear up to cloudy from 18:00 onward, with a 10% chance of rain at 23:00.' }
+  ]
+  const weatherRes = wb.chrysalis.consolidateTurns(weatherTurns)
+  assert.equal(weatherRes.changed, true, '4-turn Woodlands weather chat must be eligible for compaction')
+  assert.ok(weatherRes.savedTokens >= 12, 'Must save >=12 tokens on 4-turn weather chat')
+  passed += 1
+
   console.log('[PASS] tests/unit/chrysalis-v070.mjs: ' + passed + ' v0.7.0 unit test groups passed')
   return passed
 }

@@ -85,10 +85,10 @@ void function initWaterbrrHudActions(root) {
   root.Waterbrr.undoManager = undoManager
   root.Waterbrr.createUndoManager = createUndoManager
 
-  if (typeof document === 'undefined' || root._wbHudV070Mounted) {
+  if (typeof document === 'undefined' || root._wbHudV071Mounted) {
     return
   }
-  root._wbHudV070Mounted = true
+  root._wbHudV071Mounted = true
 
   const PENDING_KEY = '_wb_pending_chrysalis_v070'
 
@@ -108,7 +108,7 @@ void function initWaterbrrHudActions(root) {
         }
       }
     }
-    return document.querySelector('#prompt-textarea, div.ProseMirror[contenteditable="true"], div.ql-editor[contenteditable="true"], textarea')
+    return document.querySelector('#prompt-textarea, div.ql-editor[contenteditable="true"], rich-textarea div[contenteditable="true"], div.ProseMirror[contenteditable="true"], textarea')
   }
 
   function readEditorText(el) {
@@ -171,27 +171,37 @@ void function initWaterbrrHudActions(root) {
     return true
   }
 
-  function locateWaterbrrPill() {
-    const roots = [document].concat(root._wbShadowRoots || [])
-    for (const r of roots) {
-      if (!r || typeof r.querySelectorAll !== 'function') {
-        continue
-      }
-      const candidates = r.querySelectorAll('button, div, span')
-      let i = 0
-      while (i < candidates.length) {
-        const el = candidates[i]
-        if (el.id !== 'wb-v070-bar' && !el.closest('#wb-v070-bar')) {
-          const txt = String(el.textContent || '').trim()
-          if (txt.startsWith('waterbrr') && txt.length < 64 && el.children.length <= 4) {
-            const rect = el.getBoundingClientRect()
-            if (rect.width > 30 && rect.height > 14 && rect.height < 60) {
-              return el
+  function locatePillRect() {
+    const tracked = root._wbShadowRoots || []
+    for (const entry of tracked) {
+      const sr = entry && entry.root ? entry.root : entry
+      if (sr && typeof sr.querySelectorAll === 'function') {
+        const els = sr.querySelectorAll('button, div, span')
+        for (const el of els) {
+          const t = String(el.textContent || '').trim()
+          if (t.startsWith('waterbrr') && t.length < 64) {
+            const r = el.getBoundingClientRect()
+            if (r.width > 30 && r.height > 14) {
+              return r
             }
           }
         }
-        i += 1
       }
+    }
+    const lightEls = document.querySelectorAll('button, div, span')
+    let i = 0
+    while (i < lightEls.length) {
+      const el = lightEls[i]
+      if (el.id !== 'wb-v070-bar' && !el.closest('#wb-v070-bar')) {
+        const t = String(el.textContent || '').trim()
+        if (t.startsWith('waterbrr') && t.length < 64 && el.children.length <= 4) {
+          const r = el.getBoundingClientRect()
+          if (r.width > 30 && r.height > 14 && r.height < 60) {
+            return r
+          }
+        }
+      }
+      i += 1
     }
     return null
   }
@@ -200,7 +210,9 @@ void function initWaterbrrHudActions(root) {
   bar.id = 'wb-v070-bar'
   Object.assign(bar.style, {
     position: 'fixed',
-    zIndex: '2147483646',
+    right: '16px',
+    bottom: '50px',
+    zIndex: '2147483647',
     display: 'none',
     alignItems: 'center',
     gap: '6px',
@@ -214,7 +226,7 @@ void function initWaterbrrHudActions(root) {
       display: 'none',
       alignItems: 'center',
       gap: '4px',
-      padding: '4px 9px',
+      padding: '5px 11px',
       borderRadius: '999px',
       border: '1px solid ' + border,
       backgroundColor: bg,
@@ -223,7 +235,7 @@ void function initWaterbrrHudActions(root) {
       fontWeight: '600',
       lineHeight: '1.2',
       cursor: 'pointer',
-      boxShadow: '0 2px 8px rgba(0,0,0,0.28)',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.32)',
       userSelect: 'none',
       whiteSpace: 'nowrap'
     })
@@ -233,18 +245,16 @@ void function initWaterbrrHudActions(root) {
   undoBtn.type = 'button'
   undoBtn.textContent = 'Undo'
   undoBtn.title = 'Restore exact prompt before waterbrr trim'
-  styleChip(undoBtn, '#11261e', '#2dd4bf', '#5eead4')
+  styleChip(undoBtn, '#0f2922', '#2dd4bf', '#5eead4')
 
   const compactBtn = document.createElement('button')
   compactBtn.type = 'button'
   compactBtn.textContent = 'Compact Thread'
-  styleChip(compactBtn, '#1e1b4b', '#818cf8', '#c7d2fe')
+  styleChip(compactBtn, '#1e1b4b', '#818cf8', '#e0e7ff')
 
   bar.appendChild(undoBtn)
   bar.appendChild(compactBtn)
   document.documentElement.appendChild(bar)
-
-  let latestThreadAudit = { eligible: false }
 
   function syncBarPosition() {
     const showUndo = undoBtn.style.display !== 'none'
@@ -254,26 +264,22 @@ void function initWaterbrrHudActions(root) {
       return
     }
     bar.style.display = 'flex'
-    const pill = locateWaterbrrPill()
-    if (pill) {
-      const pr = pill.getBoundingClientRect()
-      const barRect = bar.getBoundingClientRect()
-      const leftPos = Math.max(8, pr.left - barRect.width - 8)
-      const topPos = Math.max(8, pr.top + (pr.height - barRect.height) / 2)
-      bar.style.left = Math.round(leftPos) + 'px'
-      bar.style.top = Math.round(topPos) + 'px'
-      bar.style.bottom = 'auto'
-      bar.style.right = 'auto'
-      return
+    const pr = locatePillRect()
+    if (pr && pr.width > 0) {
+      const rightGap = Math.max(12, Math.round(window.innerWidth - pr.left + 8))
+      const bottomGap = Math.max(10, Math.round(window.innerHeight - pr.bottom + 2))
+      if (rightGap + 150 < window.innerWidth) {
+        bar.style.right = rightGap + 'px'
+        bar.style.bottom = bottomGap + 'px'
+        bar.style.left = 'auto'
+        bar.style.top = 'auto'
+        return
+      }
     }
-    const ed = findActiveEditor()
-    if (ed) {
-      const er = ed.getBoundingClientRect()
-      bar.style.right = Math.max(16, Math.round(window.innerWidth - er.right + 140)) + 'px'
-      bar.style.bottom = Math.max(16, Math.round(window.innerHeight - er.bottom + 8)) + 'px'
-      bar.style.left = 'auto'
-      bar.style.top = 'auto'
-    }
+    bar.style.right = '16px'
+    bar.style.bottom = '52px'
+    bar.style.left = 'auto'
+    bar.style.top = 'auto'
   }
 
   function refreshUndoVisibility() {
@@ -339,10 +345,13 @@ void function initWaterbrrHudActions(root) {
   function triggerNewChatNavigation() {
     const selectors = [
       '[data-testid="create-new-chat-button"]',
-      'a[href="/"]',
-      'a[href="/new"]',
+      '[data-test-id="new-chat-button"]',
+      '[data-test-id="expanded-button"]',
+      'button[aria-label*="New chat" i]',
+      'a[aria-label*="New chat" i]',
       'a[href="/app"]',
-      'button[aria-label*="New chat" i]'
+      'a[href="/new"]',
+      'a[href="/"]'
     ]
     for (const sel of selectors) {
       const el = document.querySelector(sel)
@@ -375,7 +384,7 @@ void function initWaterbrrHudActions(root) {
     }
     savePendingCapsule(payload)
     const navigated = triggerNewChatNavigation()
-    const injectDelay = navigated ? 650 : 50
+    const injectDelay = navigated ? 750 : 60
     setTimeout(() => {
       consumePendingCapsule((p) => {
         const prev = readEditorText()
@@ -387,7 +396,7 @@ void function initWaterbrrHudActions(root) {
     }, injectDelay)
   })
 
-  // Capture-phase listener on waterbrr pill clicks to snapshot exact pre-trim text
+  // Capture-phase snapshot when clicking the waterbrr pill (even inside closed Shadow DOM!)
   window.addEventListener('pointerdown', (e) => {
     const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target]
     for (const node of path) {
@@ -395,23 +404,31 @@ void function initWaterbrrHudActions(root) {
         return
       }
     }
-    for (const node of path) {
-      if (node && node.textContent && String(node.textContent).trim().startsWith('waterbrr') && String(node.textContent).length < 64) {
-        const snap = readEditorText()
-        if (snap && snap.trim()) {
-          undoManager.armPreTrim(snap)
-          setTimeout(() => {
-            if (undoManager.commitPostTrim(readEditorText())) {
-              refreshUndoVisibility()
-            }
-          }, 80)
-          setTimeout(() => {
-            if (undoManager.commitPostTrim(readEditorText())) {
-              refreshUndoVisibility()
-            }
-          }, 260)
+    const pr = locatePillRect()
+    const clickedNearPill = pr && e.clientX >= pr.left - 6 && e.clientX <= pr.right + 6 && e.clientY >= pr.top - 6 && e.clientY <= pr.bottom + 6
+    let clickedPillNode = clickedNearPill
+    if (!clickedPillNode) {
+      for (const node of path) {
+        if (node && node.textContent && String(node.textContent).trim().startsWith('waterbrr') && String(node.textContent).length < 64) {
+          clickedPillNode = true
+          break
         }
-        return
+      }
+    }
+    if (clickedPillNode) {
+      const snap = readEditorText()
+      if (snap && snap.trim()) {
+        undoManager.armPreTrim(snap)
+        setTimeout(() => {
+          if (undoManager.commitPostTrim(readEditorText())) {
+            refreshUndoVisibility()
+          }
+        }, 90)
+        setTimeout(() => {
+          if (undoManager.commitPostTrim(readEditorText())) {
+            refreshUndoVisibility()
+          }
+        }, 280)
       }
     }
   }, true)
@@ -430,10 +447,10 @@ void function initWaterbrrHudActions(root) {
   function pollChrysalisAndPending() {
     const wb = root.Waterbrr || {}
     if (wb.chrysalis && typeof wb.chrysalis.inspectCurrentThread === 'function') {
-      latestThreadAudit = wb.chrysalis.inspectCurrentThread(document, location.hostname)
-      if (latestThreadAudit && latestThreadAudit.eligible) {
-        compactBtn.textContent = 'Compact -' + latestThreadAudit.reductionPct + '%'
-        compactBtn.title = 'Chrysalis: Distill ' + latestThreadAudit.turnCount + ' turns (-' + latestThreadAudit.savedTokens + ' tok) into a fresh Turn-1 chat'
+      const audit = wb.chrysalis.inspectCurrentThread(document, location.hostname)
+      if (audit && audit.eligible) {
+        compactBtn.textContent = 'Compact -' + audit.reductionPct + '%'
+        compactBtn.title = 'Chrysalis: Distill ' + audit.turnCount + ' turns (-' + audit.savedTokens + ' tok) into a fresh Turn-1 chat'
         compactBtn.style.display = 'inline-flex'
       } else {
         compactBtn.style.display = 'none'
@@ -450,8 +467,8 @@ void function initWaterbrrHudActions(root) {
       }
     })
     pollChrysalisAndPending()
-  }, 500)
+  }, 450)
 
-  setInterval(pollChrysalisAndPending, 1800)
+  setInterval(pollChrysalisAndPending, 1400)
   window.addEventListener('resize', syncBarPosition)
 }(typeof globalThis !== 'undefined' ? globalThis : window)

@@ -1,3 +1,16 @@
+void function hookEarlyShadowDom(root) {
+  if (!root || typeof Element === 'undefined' || !Element.prototype || !Element.prototype.attachShadow || Element.prototype._wbHookedShadowEarly) {
+    return
+  }
+  root._wbShadowRoots = root._wbShadowRoots || []
+  const orig = Element.prototype.attachShadow
+  Element.prototype.attachShadow = function wbEarlyShadow(init) {
+    const sr = orig.call(this, init)
+    root._wbShadowRoots.push({ host: this, root: sr })
+    return sr
+  }
+  Element.prototype._wbHookedShadowEarly = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
 void function initWbSafeStorage(root) {
   if (!root || root.wbSafeStorageLocalV8) {
     return
