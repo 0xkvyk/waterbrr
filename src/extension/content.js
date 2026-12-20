@@ -298,34 +298,51 @@ function findNewChatControl() {
   return null
 }
 
-function tryInjectPendingChrysalis() {
+let injectingChrysalis = false
+
+function tryInjectPendingChrysalis(oldEditorRef) {
+  if (injectingChrysalis) return
   globalThis.wbSafeStorageLocal.get(['pendingChrysalis'], async (res) => {
     const item = res && res.pendingChrysalis
-    if (!item || !item.capsule || Date.now() - item.ts > 20000) {
+    if (!item || !item.capsule || Date.now() - item.ts > 25000) {
+      return
+    }
+    if (item.sourceHref && location.href === item.sourceHref && Date.now() - item.ts < 1800) {
       return
     }
     const adapters = globalThis.Waterbrr.adapters
+    if (typeof adapters.resetComposerCache === 'function') {
+      adapters.resetComposerCache()
+    }
     const el = adapters.findComposer()
-    if (!el) {
+    if (!el || (oldEditorRef && el === oldEditorRef && location.href === item.sourceHref)) {
       return
     }
-    globalThis.wbSafeStorageLocal.remove(['pendingChrysalis'])
-    const prevText = adapters.readComposerText(el)
+    injectingChrysalis = true
     state.isInternalWrite = true
     try {
+      const prevText = adapters.readComposerText(el)
       await adapters.writeComposerText(el, item.capsule)
+      const verifyNow = adapters.readComposerText(el).trim()
+      if (!verifyNow) {
+        return
+      }
+      await globalThis.wbSafeStorageLocal.remove(['pendingChrysalis'])
+      const followUpReady = item.capsule + '\n\nFollow-up question: '
+      await adapters.writeComposerText(el, followUpReady)
       state.undoRaw = prevText || ''
       state.undoSaved = item.savedTokens || 0
       state.savedTotal += (item.savedTokens || 0)
-      state.lastOptimizedSnapshot = item.capsule.trim()
+      state.lastOptimizedSnapshot = followUpReady.trim()
       state.lastActionNote = '-' + (item.savedTokens || 0) + ' compacted'
       globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
-      renderPill(item.capsule, 0)
+      renderPill(followUpReady, 0)
       syncChrysalisChip()
     } finally {
       setTimeout(() => {
         state.isInternalWrite = false
-      }, 90)
+        injectingChrysalis = false
+      }, 120)
     }
   })
 }
@@ -334,23 +351,31 @@ function handleCompactThreadClick() {
   if (!state.enabled || !globalThis.Waterbrr.chrysalis) return
   const audit = globalThis.Waterbrr.chrysalis.inspectCurrentThread(document, location.hostname)
   if (!audit || !audit.eligible || !audit.capsule) return
+  const readyPrompt = audit.capsule + '\n\nFollow-up question: '
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(audit.capsule).catch(() => {})
+    navigator.clipboard.writeText(readyPrompt).catch(() => {})
   }
+  const adapters = globalThis.Waterbrr.adapters
+  const oldEditorRef = adapters.findComposer()
+  const sourceHref = location.href
   const payload = {
     capsule: audit.capsule,
     savedTokens: audit.savedTokens,
+    sourceHref,
     ts: Date.now()
   }
   globalThis.wbSafeStorageLocal.set({ pendingChrysalis: payload }, () => {
     const newChatEl = findNewChatControl()
     if (newChatEl) {
       newChatEl.click()
-      setTimeout(tryInjectPendingChrysalis, 450)
-      setTimeout(tryInjectPendingChrysalis, 950)
-      setTimeout(tryInjectPendingChrysalis, 1600)
+      let step = 1
+      while (step <= 14) {
+        const delay = step * 280
+        setTimeout(() => tryInjectPendingChrysalis(oldEditorRef), delay)
+        step += 1
+      }
     } else {
-      tryInjectPendingChrysalis()
+      tryInjectPendingChrysalis(null)
     }
   })
 }

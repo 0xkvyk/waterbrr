@@ -141,7 +141,12 @@ async function writeComposerText(el, nextText) {
   return true
 }
 
+function resetComposerCache() {
+  activeComposer = null
+}
+
 globalThis.Waterbrr.adapters = {
+  resetComposerCache,
   findComposer,
   trackEditableTarget,
   readComposerText,
