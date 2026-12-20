@@ -101,6 +101,7 @@ const state = {
   compactBtn: null,
   undoRaw: null,
   undoSaved: 0,
+  undoReturnHref: null,
   bypassNextSend: false,
   isInternalWrite: false,
   isInternalUpload: false,
@@ -234,6 +235,7 @@ async function optimizeComposerNow(commitToHistory) {
     state.lastOptimizedSnapshot = working.trim()
     state.undoRaw = raw
     state.undoSaved = totalSaved
+    state.undoReturnHref = null
   }
   state.isInternalWrite = true
   try {
@@ -259,9 +261,11 @@ async function handleUndoClick() {
   const el = adapters.findComposer()
   if (!el) return
   const restoreTarget = state.undoRaw
+  const returnHref = state.undoReturnHref
   const rollbackSaved = state.undoSaved || 0
   state.undoRaw = null
   state.undoSaved = 0
+  state.undoReturnHref = null
   state.pendingSentRaw = null
   state.lastOptimizedSnapshot = ''
   state.lastActionNote = ''
@@ -271,6 +275,9 @@ async function handleUndoClick() {
   try {
     await adapters.writeComposerText(el, restoreTarget)
     refreshStats()
+    if (returnHref && returnHref !== location.href) {
+      location.href = returnHref
+    }
   } finally {
     setTimeout(() => {
       state.isInternalWrite = false
@@ -322,16 +329,16 @@ function tryInjectPendingChrysalis(oldEditorRef) {
     state.isInternalWrite = true
     try {
       const prevText = adapters.readComposerText(el)
-      await adapters.writeComposerText(el, item.capsule)
+      const followUpReady = item.capsule + '\n\nFollow-up question: '
+      await adapters.writeComposerText(el, followUpReady)
       const verifyNow = adapters.readComposerText(el).trim()
       if (!verifyNow) {
         return
       }
       await globalThis.wbSafeStorageLocal.remove(['pendingChrysalis'])
-      const followUpReady = item.capsule + '\n\nFollow-up question: '
-      await adapters.writeComposerText(el, followUpReady)
       state.undoRaw = prevText || ''
       state.undoSaved = item.savedTokens || 0
+      state.undoReturnHref = item.sourceHref || null
       state.savedTotal += (item.savedTokens || 0)
       state.lastOptimizedSnapshot = followUpReady.trim()
       state.lastActionNote = '-' + (item.savedTokens || 0) + ' compacted'

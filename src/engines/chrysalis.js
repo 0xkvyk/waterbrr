@@ -120,7 +120,13 @@ void function initWaterbrrChrysalis(root) {
       lis[lIdx].textContent = '\n- ' + String(lis[lIdx].textContent || '').trim() + '\n'
       lIdx += 1
     }
-    const blocks = clone.querySelectorAll('p, h1, h2, h3, h4, tr, div.query-text-line')
+    const srLabels = clone.querySelectorAll('.visually-hidden, .cdk-visually-hidden')
+    let sIdx = 0
+    while (sIdx < srLabels.length) {
+      srLabels[sIdx].remove()
+      sIdx += 1
+    }
+    const blocks = clone.querySelectorAll('p, div, section, h1, h2, h3, h4, tr')
     let bIdx = 0
     while (bIdx < blocks.length) {
       blocks[bIdx].appendChild(clone.ownerDocument.createTextNode('\n'))
@@ -143,7 +149,8 @@ void function initWaterbrrChrysalis(root) {
       pIdx += 1
     }
     return String(clone.textContent || '')
-      .replace(/^(?:You said|Gemini said|ChatGPT said)\s*\n+/i, '')
+      .replace(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:You said|Gemini said|ChatGPT said)\s*(?=\n|$)/gi, '\n')
+      .replace(/^\s*(?:You said|Gemini said|ChatGPT said)\s+/gi, '')
       .replace(/\r\n/g, '\n')
       .replace(/[ \t]+/g, ' ')
       .replace(/\n\s*\n+/g, '\n')

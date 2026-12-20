@@ -133,11 +133,29 @@ async function writeComposerText(el, nextText) {
   await waitTick(10)
 
   if (readComposerText(el).trim() !== nextText.trim()) {
-    const p = document.createElement('p')
-    p.textContent = nextText
-    el.replaceChildren(p)
+    const lines = String(nextText).split('\n')
+    const nodes = lines.map((ln) => {
+      const p = document.createElement('p')
+      if (ln) {
+        p.textContent = ln
+      } else {
+        p.appendChild(document.createElement('br'))
+      }
+      return p
+    })
+    el.replaceChildren(...nodes)
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }))
   }
+  try {
+    const sel = window.getSelection()
+    if (sel) {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      range.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  } catch (e) {}
   return true
 }
 
