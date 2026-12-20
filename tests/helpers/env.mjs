@@ -12,5 +12,7 @@ export async function loadWaterbrrCore() {
   await import('../../src/engines/chromamorph.js')
   await import('../../src/engines/pruner.js')
   await import('../../src/engines/differ.js')
+  await import('../../src/engines/chrysalis.js')
+  await import('../../src/extension/hud-actions.js')
   return globalThis.Waterbrr
 }

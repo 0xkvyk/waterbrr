@@ -27,7 +27,7 @@ globalThis.Waterbrr.vault = {
   }
 }
 
-for (const file of ['src/core/tokenizer.js', 'src/engines/xylem.js', 'src/engines/chromamorph.js', 'src/engines/pruner.js', 'src/engines/splicer.js', 'src/engines/differ.js']) {
+for (const file of ['src/core/tokenizer.js', 'src/engines/xylem.js', 'src/engines/chromamorph.js', 'src/engines/pruner.js', 'src/engines/splicer.js', 'src/engines/differ.js', 'src/engines/chrysalis.js']) {
   const code = fs.readFileSync(file, 'utf8')
   vm.runInThisContext(code, { filename: file })
 }
