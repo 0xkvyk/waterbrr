@@ -411,10 +411,10 @@ void function supportUnfencedCodeInDiffer(root) {
       const args = Array.prototype.slice.call(arguments)
       const raw0 = args[0]
       let didAutoFence = false
-      if (typeof raw0 === 'string' && !raw0.includes(FENCE) && root && typeof root._wbAutoFenceCode === 'function') {
-        const fenced = root._wbAutoFenceCode(raw0)
-        if (fenced !== raw0) {
-          args[0] = fenced
+      if (typeof raw0 === 'string' && raw0.includes(FENCE)) {
+        const strippedFence = raw0.replace(new RegExp('^' + FENCE + '[a-zA-Z0-9_+-]*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE + '$'), '$1')
+        if (strippedFence !== raw0) {
+          args[0] = strippedFence
           didAutoFence = true
         }
       }

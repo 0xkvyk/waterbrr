@@ -102,8 +102,19 @@ function snapToTile(val, tile, limit) {
 }
 
 async function optimizeImageFile(file) {
+  if (!file || typeof createImageBitmap !== 'function') {
+    return { file, savedTokens: 0, changed: false }
+  }
   const { tile, maxSide } = getHostTileSpecs()
-  const bitmap = await createImageBitmap(file)
+  let bitmap = null
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch (e) {
+    return { file, savedTokens: 0, changed: false }
+  }
+  if (!bitmap || !bitmap.width || !bitmap.height) {
+    return { file, savedTokens: 0, changed: false }
+  }
   const origW = bitmap.width
   const origH = bitmap.height
 

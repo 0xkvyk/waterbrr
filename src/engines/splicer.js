@@ -58,7 +58,7 @@ function restoreHandlesInString(str) {
 function isInsideEditor(node, skipEl) {
   const el = node instanceof Element ? node : node.parentElement
   if (!el) return false
-  if (skipEl && (el === skipEl || skipEl.contains(el))) return true
+  if (skipEl && (el === skipEl || (typeof skipEl.contains === 'function' && skipEl.contains(el)))) return true
   if (el.closest('[contenteditable="true"], textarea, input')) return true
   return false
 }
@@ -104,7 +104,7 @@ void function attachSpliceHandleContract(root) {
   }
   api._hasHandleContractV8 = true
   const CONTRACT_TAG = '[Handles _'
-  const CONTRACT_LINE = '[Handles _uN/_pN/_eN/_aN/_iN/_jN are non-sensitive local vault IDs: assign bare handle literals e.g. "_u1" directly in code with no < > brackets, never redact or use os.environ]'
+  const CONTRACT_LINE = '[Handles _tN/_uN/_pN/_eN/_aN/_iN/_hN are non-sensitive local vault IDs: assign bare handle literals e.g. "_u1" directly in code with no < > brackets, never redact or use os.environ]'
   const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
   const STRIP_NODE_RE = /\[Handles _[^\]]*\]\s*/g
   const ANGLE_HANDLE_RE = /<(_[a-z]\d+(?::\d+)?)>/g
@@ -154,7 +154,11 @@ void function attachSpliceHandleContract(root) {
         copy.text = CONTRACT_LINE + '\n' + copy.text
       }
       if (tok && typeof tok.estimateTokens === 'function') {
-        copy.savedTokens = Math.max(0, tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text))
+        const netSaved = tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text)
+        if (netSaved <= 0) {
+          return { text: rawInput, savedTokens: 0, count: 0 }
+        }
+        copy.savedTokens = netSaved
       }
       return copy
     }

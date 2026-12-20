@@ -1200,7 +1200,7 @@ void function upgradePrunerWithOccamTriad(root) {
 
       const sampleOrig = orig.apply(null, [working].concat(args.slice(1)))
       const origRawOut = typeof sampleOrig === 'string' ? sampleOrig : (sampleOrig && (sampleOrig.text || sampleOrig.pruned || ''))
-      if (origRawOut && (origRawOut.includes('_habituated_routine_items') || origRawOut.includes('routine log lines folded'))) {
+      if (origRawOut && (origRawOut.includes('_habituated_routine_items') || origRawOut.includes('routine log lines habituated'))) {
         const cleanHab = unwrapShields(origRawOut)
         const habSaved = Math.max(0, beforeTok - estimateTok(cleanHab))
         return applyResultShape(sampleOrig, habSaved >= 5 ? cleanHab : raw0, habSaved >= 5 ? habSaved : 0)

@@ -214,11 +214,15 @@ function simulateSplice(text) {
 
 function estimateTrimmableTokens(text) {
   if (!text) return 0
-  const before = estimateTokens(text)
+  const api = globalThis.Waterbrr && globalThis.Waterbrr.tokenizer
+  const estFn = api && api.estimateTokens ? api.estimateTokens : estimateTokens
+  const before = estFn(text)
   const sim = simulateSplice(text)
   if (!sim.changed) return 0
-  const after = estimateTokens(sim.text)
-  return Math.max(0, before - after)
+  const contractOverhead = typeof document !== 'undefined' ? 28 : 0
+  const after = estFn(sim.text) + contractOverhead
+  const net = before - after
+  return net >= 4 ? net : 0
 }
 
 globalThis.Waterbrr.tokenizer = {

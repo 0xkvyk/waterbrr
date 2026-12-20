@@ -128,8 +128,11 @@ void function initWaterbrrChrysalis(root) {
     }
     const blocks = clone.querySelectorAll('p, div, section, h1, h2, h3, h4, tr')
     let bIdx = 0
+    const docRef = (clone && clone.ownerDocument) || (typeof document !== 'undefined' ? document : null)
     while (bIdx < blocks.length) {
-      blocks[bIdx].appendChild(clone.ownerDocument.createTextNode('\n'))
+      if (docRef && typeof docRef.createTextNode === 'function') {
+        blocks[bIdx].appendChild(docRef.createTextNode('\n'))
+      }
       bIdx += 1
     }
     const pres = clone.querySelectorAll('pre')
