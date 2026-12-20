@@ -126,6 +126,24 @@ export async function runChrysalisV070UnitTests() {
   assert.ok(weatherRes.savedTokens >= 12, 'Must save >=12 tokens on 4-turn weather chat')
   passed += 1
 
+  // Live 2-message Gemini Woodlands Weather DOM check
+  const twoTurnWeatherDom = {
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel.includes('user-query')) {
+        return [
+          { tagName: 'USER-QUERY', className: '', getAttribute: () => null, textContent: 'Will it rain in Woodlands Singapore today?' },
+          { tagName: 'MODEL-RESPONSE', className: '', getAttribute: () => null, textContent: 'Yes, rain is likely today in Woodlands, with a 75% chance of rain overall.\nCurrently, there is a 53% chance of rain. The highest chances are early this afternoon:\n- 12:00: Thunderstorm (68% chance)\n- 13:00: Light to moderate rain (68% chance)\n- 14:00: Light rain (60% chance)\n- 15:00: Scattered thunderstorms (54% chance)\n- 16:00: Scattered thunderstorms (46% chance)\n- 17:00: Light showers rain (32% chance)\nConditions are forecast to clear up to cloudy from 18:00 onward, with a 10% chance of rain at 23:00.' }
+        ]
+      }
+      return []
+    }
+  }
+  const liveAudit = wb.chrysalis.inspectCurrentThread(twoTurnWeatherDom, 'gemini.google.com')
+  assert.equal(liveAudit.eligible, true, '2-message Woodlands Weather screen must show Compact button')
+  assert.ok(liveAudit.savedTokens >= 20, '2-message weather forecast should save >=20 tokens')
+  passed += 1
+
   console.log('[PASS] tests/unit/chrysalis-v070.mjs: ' + passed + ' v0.7.0 unit test groups passed')
   return passed
 }

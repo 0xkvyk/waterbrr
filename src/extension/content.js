@@ -92,12 +92,15 @@ void function initWbSafeStorage(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
-// Coordinate engines with strict single-pass idempotency lock after preview click
 const state = {
   enabled: true,
   savedTotal: 0,
   lastActionNote: '',
   pill: null,
+  undoBtn: null,
+  compactBtn: null,
+  undoRaw: null,
+  undoSaved: 0,
   bypassNextSend: false,
   isInternalWrite: false,
   isInternalUpload: false,
@@ -105,6 +108,8 @@ const state = {
   pendingSentRaw: null,
   lastOptimizedSnapshot: ''
 }
+
+const DOT = ' \u00B7 '
 
 function computeCombinedTrimmable(raw) {
   if (!raw) return 0
@@ -120,36 +125,59 @@ function computeCombinedTrimmable(raw) {
   return Math.max(0, before - Math.max(1, afterAll))
 }
 
+function syncUndoChip() {
+  if (!state.undoBtn) return
+  state.undoBtn.style.display = (state.enabled && state.undoRaw !== null) ? 'inline-flex' : 'none'
+}
+
+function syncChrysalisChip() {
+  if (!state.compactBtn) return
+  if (!state.enabled || !globalThis.Waterbrr.chrysalis) {
+    state.compactBtn.style.display = 'none'
+    return
+  }
+  const audit = globalThis.Waterbrr.chrysalis.inspectCurrentThread(document, location.hostname)
+  if (audit && audit.eligible) {
+    state.compactBtn.textContent = 'Compact -' + audit.reductionPct + '%'
+    state.compactBtn.title = 'Chrysalis: Distill ' + audit.turnCount + ' messages (-' + audit.savedTokens + ' tok) into a fresh Turn-1 chat'
+    state.compactBtn.style.display = 'inline-flex'
+  } else {
+    state.compactBtn.style.display = 'none'
+  }
+}
+
 function renderPill(text, trimmable) {
   if (!state.pill) return
+  syncUndoChip()
   if (!state.enabled) {
-    state.pill.textContent = 'waterbrr · off'
+    state.pill.textContent = 'waterbrr' + DOT + 'off'
     state.pill.style.color = '#64748b'
+    if (state.compactBtn) state.compactBtn.style.display = 'none'
     return
   }
   const clean = (text || '').trim()
   const tokens = globalThis.Waterbrr.tokenizer.estimateTokens(clean)
   if (tokens === 0) {
     if (state.lastActionNote) {
-      state.pill.textContent = `waterbrr · ${state.lastActionNote}`
+      state.pill.textContent = 'waterbrr' + DOT + state.lastActionNote
       state.pill.style.color = '#4ade80'
     } else if (state.savedTotal > 0) {
-      state.pill.textContent = `waterbrr · saved ${state.savedTotal} tok`
+      state.pill.textContent = 'waterbrr' + DOT + 'saved ' + state.savedTotal + ' tok'
       state.pill.style.color = '#cbd5e1'
     } else {
-      state.pill.textContent = 'waterbrr · ready'
+      state.pill.textContent = 'waterbrr' + DOT + 'ready'
       state.pill.style.color = '#cbd5e1'
     }
     return
   }
   if (trimmable > 0) {
-    state.pill.textContent = `waterbrr · ${tokens} tok (-${trimmable} ready)`
+    state.pill.textContent = 'waterbrr' + DOT + tokens + ' tok (-' + trimmable + ' ready)'
     state.pill.style.color = '#38bdf8'
   } else if (state.lastActionNote) {
-    state.pill.textContent = `waterbrr · ${tokens} tok (${state.lastActionNote})`
+    state.pill.textContent = 'waterbrr' + DOT + tokens + ' tok (' + state.lastActionNote + ')'
     state.pill.style.color = '#4ade80'
   } else {
-    state.pill.textContent = `waterbrr · ${tokens} tok`
+    state.pill.textContent = 'waterbrr' + DOT + tokens + ' tok'
     state.pill.style.color = '#cbd5e1'
   }
 }
@@ -166,7 +194,6 @@ async function optimizeComposerNow(commitToHistory) {
   const adapters = globalThis.Waterbrr.adapters
   const el = adapters.findComposer()
   if (!el) return false
-
   const raw = adapters.readComposerText(el).trimEnd()
   if (!raw) return false
   if (state.lastOptimizedSnapshot && raw.trim() === state.lastOptimizedSnapshot) {
@@ -174,39 +201,40 @@ async function optimizeComposerNow(commitToHistory) {
       globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
       state.pendingSentRaw = null
       state.lastOptimizedSnapshot = ''
+      state.undoRaw = null
+      state.undoSaved = 0
+      syncUndoChip()
     }
     return false
   }
-
   const beforeTokens = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
   const pruneRes = globalThis.Waterbrr.pruner.pruneText(raw)
   let working = pruneRes.text
-
   const diffRes = globalThis.Waterbrr.differ.previewDiff(working)
   if (diffRes.savedTokens > 0) {
     working = diffRes.text
   }
-
   const spliceRes = globalThis.Waterbrr.splicer.splicePrompt(working)
   if (spliceRes.savedTokens > 0) {
     working = spliceRes.text
   }
-
-  if (commitToHistory) {
-    globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
-    state.pendingSentRaw = null
-    state.lastOptimizedSnapshot = ''
-  } else {
-    state.pendingSentRaw = raw
-    state.lastOptimizedSnapshot = working.trim()
-  }
-
   const afterTokens = globalThis.Waterbrr.tokenizer.estimateTokens(working)
   const totalSaved = Math.max(0, beforeTokens - afterTokens)
   if (totalSaved <= 0 || working === raw) {
     return false
   }
-
+  if (commitToHistory) {
+    globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+    state.pendingSentRaw = null
+    state.lastOptimizedSnapshot = ''
+    state.undoRaw = null
+    state.undoSaved = 0
+  } else {
+    state.pendingSentRaw = raw
+    state.lastOptimizedSnapshot = working.trim()
+    state.undoRaw = raw
+    state.undoSaved = totalSaved
+  }
   state.isInternalWrite = true
   try {
     await adapters.writeComposerText(el, working)
@@ -214,7 +242,7 @@ async function optimizeComposerNow(commitToHistory) {
     let label = 'trimmed'
     if (diffRes.savedTokens > 0) label = 'diffed'
     else if (spliceRes.savedTokens > 0) label = 'spliced'
-    state.lastActionNote = `-${totalSaved} ${label}`
+    state.lastActionNote = '-' + totalSaved + ' ' + label
     globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
     renderPill(working, 0)
   } finally {
@@ -223,6 +251,108 @@ async function optimizeComposerNow(commitToHistory) {
     }, 80)
   }
   return true
+}
+
+async function handleUndoClick() {
+  if (state.undoRaw === null || state.isInternalWrite) return
+  const adapters = globalThis.Waterbrr.adapters
+  const el = adapters.findComposer()
+  if (!el) return
+  const restoreTarget = state.undoRaw
+  const rollbackSaved = state.undoSaved || 0
+  state.undoRaw = null
+  state.undoSaved = 0
+  state.pendingSentRaw = null
+  state.lastOptimizedSnapshot = ''
+  state.lastActionNote = ''
+  state.savedTotal = Math.max(0, state.savedTotal - rollbackSaved)
+  globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
+  state.isInternalWrite = true
+  try {
+    await adapters.writeComposerText(el, restoreTarget)
+    refreshStats()
+  } finally {
+    setTimeout(() => {
+      state.isInternalWrite = false
+    }, 80)
+  }
+}
+
+function findNewChatControl() {
+  const selectors = [
+    '[data-testid="create-new-chat-button"]',
+    '[data-test-id="new-chat-button"]',
+    '[data-test-id="expanded-button"]',
+    'button[aria-label*="New chat" i]',
+    'a[aria-label*="New chat" i]',
+    'a[href="/app"]',
+    'a[href="/new"]',
+    'a[href="/"]'
+  ]
+  for (const sel of selectors) {
+    const el = document.querySelector(sel)
+    if (el && typeof el.click === 'function') {
+      return el
+    }
+  }
+  return null
+}
+
+function tryInjectPendingChrysalis() {
+  globalThis.wbSafeStorageLocal.get(['pendingChrysalis'], async (res) => {
+    const item = res && res.pendingChrysalis
+    if (!item || !item.capsule || Date.now() - item.ts > 20000) {
+      return
+    }
+    const adapters = globalThis.Waterbrr.adapters
+    const el = adapters.findComposer()
+    if (!el) {
+      return
+    }
+    globalThis.wbSafeStorageLocal.remove(['pendingChrysalis'])
+    const prevText = adapters.readComposerText(el)
+    state.isInternalWrite = true
+    try {
+      await adapters.writeComposerText(el, item.capsule)
+      state.undoRaw = prevText || ''
+      state.undoSaved = item.savedTokens || 0
+      state.savedTotal += (item.savedTokens || 0)
+      state.lastOptimizedSnapshot = item.capsule.trim()
+      state.lastActionNote = '-' + (item.savedTokens || 0) + ' compacted'
+      globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
+      renderPill(item.capsule, 0)
+      syncChrysalisChip()
+    } finally {
+      setTimeout(() => {
+        state.isInternalWrite = false
+      }, 90)
+    }
+  })
+}
+
+function handleCompactThreadClick() {
+  if (!state.enabled || !globalThis.Waterbrr.chrysalis) return
+  const audit = globalThis.Waterbrr.chrysalis.inspectCurrentThread(document, location.hostname)
+  if (!audit || !audit.eligible || !audit.capsule) return
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(audit.capsule).catch(() => {})
+  }
+  const payload = {
+    capsule: audit.capsule,
+    savedTokens: audit.savedTokens,
+    ts: Date.now()
+  }
+  globalThis.wbSafeStorageLocal.set({ pendingChrysalis: payload }, () => {
+    const newChatEl = findNewChatControl()
+    if (newChatEl) {
+      newChatEl.click()
+      setTimeout(tryInjectPendingChrysalis, 450)
+      setTimeout(tryInjectPendingChrysalis, 950)
+      setTimeout(tryInjectPendingChrysalis, 1600)
+    } else {
+      tryInjectPendingChrysalis()
+    }
+  })
 }
 
 function findSendButton() {
@@ -299,6 +429,8 @@ function installInterceptors() {
         globalThis.Waterbrr.adapters.trackEditableTarget(e.target)
       }
       state.lastOptimizedSnapshot = ''
+      state.undoRaw = null
+      state.undoSaved = 0
       if (Date.now() > state.imageNoteUntil) {
         state.lastActionNote = ''
       }
@@ -326,7 +458,6 @@ function installInterceptors() {
     (e) => {
       if (state.isInternalWrite || state.isInternalUpload) return
       const targetEl = (e && e.target && globalThis.Waterbrr.adapters.trackEditableTarget(e.target)) || globalThis.Waterbrr.adapters.findComposer()
-
       if (state.enabled && e.clipboardData) {
         const imgFile = extractClipboardImage(e.clipboardData)
         if (imgFile) {
@@ -336,7 +467,7 @@ function installInterceptors() {
           globalThis.Waterbrr.imagepack.optimizeImageFile(imgFile).then((res) => {
             if (res.changed && res.savedTokens > 0) {
               state.savedTotal += res.savedTokens
-              state.lastActionNote = `-${res.savedTokens} img tok`
+              state.lastActionNote = '-' + res.savedTokens + ' img tok'
               globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
             } else {
               state.lastActionNote = 'img optimal (0 margin)'
@@ -347,8 +478,9 @@ function installInterceptors() {
           return
         }
       }
-
       state.lastOptimizedSnapshot = ''
+      state.undoRaw = null
+      state.undoSaved = 0
       state.lastActionNote = ''
       setTimeout(refreshStats, 25)
       setTimeout(refreshStats, 120)
@@ -362,9 +494,8 @@ function installInterceptors() {
       if (!state.enabled || state.isInternalUpload) return
       const inp = e.target
       if (!(inp instanceof HTMLInputElement) || inp.type !== 'file' || !inp.files || inp.files.length !== 1) return
-      const f = inp.files[0]
+      const f = inp.files.at(0)
       if (!f.type.startsWith('image/')) return
-
       state.imageNoteUntil = Date.now() + 1200
       globalThis.Waterbrr.imagepack.optimizeImageFile(f).then((res) => {
         if (!res.changed || res.savedTokens <= 0) {
@@ -377,7 +508,7 @@ function installInterceptors() {
         state.isInternalUpload = true
         inp.files = dt.files
         state.savedTotal += res.savedTokens
-        state.lastActionNote = `-${res.savedTokens} img tok`
+        state.lastActionNote = '-' + res.savedTokens + ' img tok'
         globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
         inp.dispatchEvent(new Event('change', { bubbles: true }))
         setTimeout(() => {
@@ -394,20 +525,20 @@ function installInterceptors() {
     (e) => {
       if (!state.enabled || state.bypassNextSend || state.isInternalWrite) return
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
-
       const adapters = globalThis.Waterbrr.adapters
       const el = adapters.trackEditableTarget(e.target) || adapters.findComposer()
       if (!el || !el.contains(e.target)) return
-
       const raw = adapters.readComposerText(el).trimEnd()
       const trimmable = computeCombinedTrimmable(raw)
       if (trimmable <= 0) {
         globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
         state.pendingSentRaw = null
         state.lastOptimizedSnapshot = ''
+        state.undoRaw = null
+        state.undoSaved = 0
+        syncUndoChip()
         return
       }
-
       e.preventDefault()
       e.stopImmediatePropagation()
       optimizeComposerNow(true).then(() => {
@@ -435,7 +566,6 @@ function installInterceptors() {
       if (!target) return
       const btn = target.closest('button[data-testid="send-button"], #composer-submit-button, button[aria-label*="Send"], button[aria-label*="send"], button.send-button')
       if (!btn) return
-
       const adapters = globalThis.Waterbrr.adapters
       const el = adapters.findComposer()
       const raw = adapters.readComposerText(el).trimEnd()
@@ -443,9 +573,11 @@ function installInterceptors() {
         globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
         state.pendingSentRaw = null
         state.lastOptimizedSnapshot = ''
+        state.undoRaw = null
+        state.undoSaved = 0
+        syncUndoChip()
         return
       }
-
       e.preventDefault()
       e.stopImmediatePropagation()
       optimizeComposerNow(true).then(() => {
@@ -473,22 +605,70 @@ function installInterceptors() {
   })
 }
 
+function styleSubButton(btn, bg, border, fg) {
+  Object.assign(btn.style, {
+    display: 'none',
+    alignItems: 'center',
+    padding: '5px 10px',
+    borderRadius: '999px',
+    backgroundColor: bg,
+    color: fg,
+    border: '1px solid ' + border,
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    fontSize: '12px',
+    fontWeight: '600',
+    letterSpacing: '0.2px',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.28)',
+    cursor: 'pointer',
+    userSelect: 'none',
+    whiteSpace: 'nowrap'
+  })
+}
+
 function mountPill() {
   if (document.getElementById('waterbrr-host')) return
-
   const host = document.createElement('div')
   host.id = 'waterbrr-host'
   const shadow = host.attachShadow({ mode: 'closed' })
 
-  const pill = document.createElement('button')
-  pill.type = 'button'
-  pill.title = 'waterbrr v0.5.2 · Click to preview trim · Shift+Click to toggle on/off'
-
-  Object.assign(pill.style, {
+  const bar = document.createElement('div')
+  Object.assign(bar.style, {
     position: 'fixed',
     right: '16px',
     bottom: '16px',
     zIndex: '2147483647',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px'
+  })
+
+  const compactBtn = document.createElement('button')
+  compactBtn.type = 'button'
+  compactBtn.textContent = 'Compact'
+  styleSubButton(compactBtn, '#1e1b4b', '#818cf8', '#e0e7ff')
+  compactBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  compactBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    handleCompactThreadClick()
+  })
+
+  const undoBtn = document.createElement('button')
+  undoBtn.type = 'button'
+  undoBtn.textContent = 'Undo'
+  undoBtn.title = 'Restore exact prompt before waterbrr trim'
+  styleSubButton(undoBtn, '#0f2922', '#2dd4bf', '#5eead4')
+  undoBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  undoBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    handleUndoClick()
+  })
+
+  const pill = document.createElement('button')
+  pill.type = 'button'
+  pill.title = 'waterbrr v0.7.2 · Click to preview trim · Shift+Click to toggle on/off'
+  Object.assign(pill.style, {
     padding: '5px 11px',
     borderRadius: '999px',
     backgroundColor: '#0b0f19',
@@ -500,13 +680,12 @@ function mountPill() {
     letterSpacing: '0.2px',
     boxShadow: '0 4px 12px rgba(0, 0, 0, 0.28)',
     cursor: 'pointer',
-    userSelect: 'none'
+    userSelect: 'none',
+    whiteSpace: 'nowrap'
   })
-
   pill.addEventListener('mousedown', (e) => {
     e.preventDefault()
   })
-
   pill.addEventListener('click', async (e) => {
     if (e.shiftKey) {
       state.enabled = !state.enabled
@@ -526,7 +705,13 @@ function mountPill() {
   })
 
   state.pill = pill
-  shadow.appendChild(pill)
+  state.undoBtn = undoBtn
+  state.compactBtn = compactBtn
+
+  bar.appendChild(compactBtn)
+  bar.appendChild(undoBtn)
+  bar.appendChild(pill)
+  shadow.appendChild(bar)
   document.body.appendChild(host)
 
   globalThis.Waterbrr.vault.hydrateFromVault().then(() => {
@@ -538,11 +723,14 @@ function mountPill() {
     if (typeof res.enabled === 'boolean') state.enabled = res.enabled
     if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
     refreshStats()
+    syncChrysalisChip()
+    setTimeout(tryInjectPendingChrysalis, 350)
   })
 
   installInterceptors()
 
   let restoreScheduled = false
+  let chrysalisTimer = null
   const observer = new MutationObserver(() => {
     if (!restoreScheduled && state.enabled && !state.isInternalWrite) {
       restoreScheduled = true
@@ -552,8 +740,15 @@ function mountPill() {
         globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
       })
     }
+    if (!chrysalisTimer) {
+      chrysalisTimer = setTimeout(() => {
+        chrysalisTimer = null
+        syncChrysalisChip()
+      }, 600)
+    }
   })
   observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  setInterval(syncChrysalisChip, 2000)
 }
 
 if (document.body) {
