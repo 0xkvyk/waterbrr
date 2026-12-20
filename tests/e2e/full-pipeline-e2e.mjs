@@ -84,6 +84,7 @@ function createDomSandbox(initialHref, hostname) {
       if (idx !== -1) {
         this.children.splice(idx, 1)
         child.parentElement = null
+        child.isConnected = false
       }
       return child
     }
@@ -161,9 +162,11 @@ function createDomSandbox(initialHref, hostname) {
 
   const newChatBtn = new MockElement('BUTTON')
   newChatBtn.setAttribute('data-testid', 'create-new-chat-button')
-  const loc = { hostname, href: initialHref }
+  const loc = { hostname, pathname: '/c/old-thread-123', href: initialHref }
   newChatBtn.addEventListener('click', () => {
     loc.href = 'https://' + hostname + '/'
+    loc.pathname = '/'
+    doc.activeElement = null
     body.removeChild(activeTextarea)
     activeTextarea = new MockElement('TEXTAREA')
     body.appendChild(activeTextarea)

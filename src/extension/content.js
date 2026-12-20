@@ -188,6 +188,7 @@ function refreshStats() {
   const raw = globalThis.Waterbrr.adapters.readComposerText(el)
   const trimmable = computeCombinedTrimmable(raw)
   renderPill(raw, trimmable)
+  syncChrysalisChip()
 }
 
 async function optimizeComposerNow(commitToHistory) {

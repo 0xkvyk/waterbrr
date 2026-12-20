@@ -466,8 +466,10 @@ export async function runDeepAuditSuite() {
     Boolean,
     RegExp,
     Promise,
+    NodeFilter: { SHOW_TEXT: 4 },
     Element: EvEl,
     HTMLInputElement: EvEl,
+    ClipboardEvent: class { constructor(t, o) { this.type = t } },
     DataTransfer: class MockDT {
       constructor() {
         const list = []
