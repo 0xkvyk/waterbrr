@@ -105,7 +105,10 @@ void function initWaterbrrChrysalis(root) {
       return ''
     }
     if (!node.querySelectorAll) {
-      return String(node.textContent || '').trim()
+      return String(node.textContent || '')
+        .replace(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:You said|Gemini said|ChatGPT said)\s*(?=\n|$)/gi, '\n')
+        .replace(/^\s*(?:You said|Gemini said|ChatGPT said)\s+/gi, '')
+        .trim()
     }
     const clone = node.cloneNode(true)
     const noisy = clone.querySelectorAll('button, svg, style, script, nav, mat-icon, source-footnote, .source-inline-chip, [aria-hidden="true"]')

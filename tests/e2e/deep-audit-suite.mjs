@@ -305,13 +305,21 @@ export async function runDeepAuditSuite() {
   // 4. DeltaSpike Fenced vs Unfenced Cross-Turn Code Diffing (src/engines/differ.js)
   const fencedPyV1 = [
     FENCE + 'python',
-    'def verify_quorum(votes, total_nodes):',
+    'def verify_quorum(votes, total_nodes, audit_log):',
     '    min_ratio = 0.67',
-    '    valid = [v for v in votes if v.sig_ok]',
+    '    if not votes or total_nodes <= 0:',
+    '        audit_log.record_reject("empty_quorum_input")',
+    '        return False',
+    '    valid = [v for v in votes if v.sig_ok and not v.expired]',
     '    if len(valid) == 0:',
+    '        audit_log.record_reject("zero_valid_signatures")',
     '        return False',
     '    ratio = len(valid) / float(total_nodes)',
-    '    return ratio >= min_ratio',
+    '    if ratio < min_ratio:',
+    '        audit_log.record_reject("below_quorum_threshold")',
+    '        return False',
+    '    audit_log.record_commit(len(valid), total_nodes)',
+    '    return True',
     FENCE
   ].join('\n')
   const unfencedPyV2 = fencedPyV1.replace(FENCE + 'python\n', '').replace('\n' + FENCE, '').replace('min_ratio = 0.67', 'min_ratio = 0.75')

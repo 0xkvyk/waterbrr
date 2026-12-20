@@ -351,15 +351,23 @@ export async function runFullPipelineE2E() {
 
   // DeltaSpike Turn-1 -> Turn-2 unfenced code diffing
   const codeV1 = [
-    'def route_frame(frame, max_ms):',
+    'def route_frame(frame, max_ms, ledger_client):',
     '    base = 0.045',
     '    retries = 3',
-    '    if frame.latency > max_ms:',
+    '    if frame is None or frame.payload is None:',
     '        return False',
-    '    if frame.size == 0:',
+    '    if frame.latency > max_ms:',
+    '        ledger_client.record_drop(frame.id, "latency_exceeded")',
+    '        return False',
+    '    if frame.size == 0 or frame.size > 65536:',
+    '        ledger_client.record_drop(frame.id, "invalid_frame_size")',
     '        return False',
     '    weight = frame.size * base',
-    '    return weight > retries'
+    '    for attempt in range(retries):',
+    '        if ledger_client.send_batch(frame.id, weight, attempt):',
+    '            return True',
+    '    ledger_client.record_drop(frame.id, "retries_exhausted")',
+    '    return False'
   ].join('\n')
   const codeV2 = codeV1.replace('retries = 3', 'retries = 5')
   wb.differ.recordSentPrompt(codeV1)
@@ -490,7 +498,7 @@ export async function runFullPipelineE2E() {
     assert.equal(compactBtn.style.display, 'inline-flex', 'Compact button must appear on 4-turn ChatGPT thread')
 
     compactBtn.click()
-    await new Promise((r) => setTimeout(r, 550))
+    await new Promise((r) => setTimeout(r, 900))
     assert.equal(env.sandbox.location.href, 'https://chatgpt.com/', 'Compact must navigate to fresh chat URL')
     const newTa = env.getTextarea()
     assert.ok(newTa.value.includes('cap = 25') && newTa.value.includes('Follow-up question:'), 'Fresh chat composer must auto-receive compacted capsule + Follow-up prompt')

@@ -1063,11 +1063,17 @@ void function upgradePrunerWithOccamTriad(root) {
       }
     }
 
+    const initiallyKept = bodySents.map((s) => Boolean(s.keep))
     let bIdx = 1
     while (bIdx < nBody) {
-      if (bodySents[bIdx].keep && !bodySents[bIdx - 1].keep && ANAPHORA_START_RE.test(bodySents[bIdx].text)) {
+      if (initiallyKept[bIdx] && !bodySents[bIdx - 1].keep && ANAPHORA_START_RE.test(bodySents[bIdx].text)) {
         if (bodySents[bIdx - 1].heading === bodySents[bIdx].heading && bodySents[bIdx - 1].tokens.length <= 38) {
           bodySents[bIdx - 1].keep = true
+        }
+      }
+      if (initiallyKept[bIdx - 1] && !bodySents[bIdx].keep && ANAPHORA_START_RE.test(bodySents[bIdx].text) && NEGATION_RE.test(bodySents[bIdx].text)) {
+        if (bodySents[bIdx - 1].heading === bodySents[bIdx].heading && bodySents[bIdx].tokens.length <= 38) {
+          bodySents[bIdx].keep = true
         }
       }
       bIdx += 1
