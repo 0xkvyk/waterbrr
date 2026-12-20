@@ -78,8 +78,8 @@ function readComposerText(el) {
 function selectAllLeafText(el) {
   el.focus()
   const sel = window.getSelection()
-  if (sel) {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  if (sel && typeof document.createTreeWalker === 'function') {
+    const walker = document.createTreeWalker(el, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4)
     const first = walker.nextNode()
     let last = first
     let cur = first

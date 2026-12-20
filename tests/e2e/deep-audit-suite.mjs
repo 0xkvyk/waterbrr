@@ -514,7 +514,11 @@ export async function runDeepAuditSuite() {
       return id
     },
     clearInterval,
-    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    requestAnimationFrame: (fn) => {
+      const id = setTimeout(fn, 0)
+      timers.push(id)
+      return id
+    },
     addEventListener: () => {},
     document: {
       body: evBody,

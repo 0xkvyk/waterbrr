@@ -64,8 +64,9 @@ function isInsideEditor(node, skipEl) {
 }
 
 function restoreDomSubtree(rootEl, skipEl) {
-  if (!rootEl) return
-  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
+  if (!rootEl || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return
+  const showText = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4
+  const walker = document.createTreeWalker(rootEl, showText)
   const targets = []
   let node = walker.nextNode()
   while (node) {
@@ -169,7 +170,7 @@ void function attachSpliceHandleContract(root) {
     if (!rootEl || typeof document === 'undefined' || !document.createTreeWalker) {
       return
     }
-    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(rootEl, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4)
     let node = walker.nextNode()
     while (node) {
       const parent = node.parentElement
