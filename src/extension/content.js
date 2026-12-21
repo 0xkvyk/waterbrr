@@ -121,7 +121,7 @@ const IDE_CLIPBOARD_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
 function shouldInterceptHtmlClipboard(htmlClip, plainClip) {
   const pt = String(plainClip || '').trim()
-  if (pt.startsWith(FENCE_SIG) || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
+  if (pt.startsWith("```") || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
   if (/^data:text\/html/i.test(pt) || /<(?:nav|article|footer|table|div\s+style=)/i.test(pt)) return true
   if (!htmlClip || htmlClip.length < 80 || IDE_CLIPBOARD_RE.test(htmlClip)) return false
   return WEB_DOM_SIGNAL_RE.test(htmlClip)
