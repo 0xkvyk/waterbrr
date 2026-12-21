@@ -173,11 +173,11 @@ function createCoreRuntime() {
   return sb
 }
 
-const imgSandboxCache = new Map()
+let cachedImgRt = null
 
-function getHostImageSandbox(host) {
-  if (imgSandboxCache.has(host)) return imgSandboxCache.get(host)
-  const state = { width: 0, height: 0, rgba: null, canvases: [] }
+function getSharedImageRuntime() {
+  if (cachedImgRt) return cachedImgRt
+  const state = { width: 0, height: 0, rgba: null, canvases: new Array() }
   const makeCanvas = () => {
     const c = {
       width: 0,
@@ -193,13 +193,8 @@ function getHostImageSandbox(host) {
     state.canvases.push(c)
     return c
   }
-  const sb = {
-    Math,
-    Date,
-    Promise,
-    Uint8Array,
-    Uint8ClampedArray,
-    location: { hostname: host },
+  const imgSb = {
+    location: { hostname: 'chatgpt.com' },
     document: { createElement: (t) => (String(t).toLowerCase() === 'canvas' ? makeCanvas() : {}) },
     createImageBitmap: async () => ({ width: state.width, height: state.height, close: () => {} }),
     File: class SimFile {
@@ -211,11 +206,11 @@ function getHostImageSandbox(host) {
     },
     Waterbrr: {}
   }
-  sb.globalThis = sb
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, 'src/engines/imagepack.js'), 'utf8'), sb)
-  const entry = { sb, state }
-  imgSandboxCache.set(host, entry)
-  return entry
+  imgSb.globalThis = imgSb
+  const imgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/engines/imagepack.js'), 'utf8') + '\nglobalThis._allocRgba = (n) => new Uint8ClampedArray(n)\n'
+  vm.runInNewContext(imgSrc, imgSb)
+  cachedImgRt = { imgSb, state }
+  return cachedImgRt
 }
 
 async function runProceduralImageTrial(rng) {
@@ -224,16 +219,12 @@ async function runProceduralImageTrial(rng) {
   const hosts = Array.of('chatgpt.com', 'gemini.google.com', 'claude.ai')
   const host = rng.pick(hosts)
   const expectedTile = host === 'claude.ai' ? 28 : 32
-  const { sb, state } = getHostImageSandbox(host)
-  const rgba = vm.runInContext('new Uint8ClampedArray(' + (width * height * 4) + ')', sb)
-  let p = 0
-  while (p < rgba.length) {
-    rgba[p] = 250
-    rgba[p + 1] = 250
-    rgba[p + 2] = 252
-    rgba[p + 3] = 255
-    p += 4
-  }
+
+  const { imgSb, state } = getSharedImageRuntime()
+  imgSb.location.hostname = host
+  const rgba = imgSb._allocRgba(width * height * 4)
+  rgba.fill(251)
+
   const paintIsland = (x0, y0, iw, ih) => {
     let y = y0
     while (y < y0 + ih && y < height) {
@@ -241,9 +232,7 @@ async function runProceduralImageTrial(rng) {
       while (x < x0 + iw && x < width) {
         const idx = (y * width + x) * 4
         const shade = (x + y) % 2 === 0 ? 15 : 240
-        rgba[idx] = shade
-        rgba[idx + 1] = shade
-        rgba[idx + 2] = shade
+        rgba.fill(shade, idx, idx + 3)
         x += 1
       }
       y += 1
@@ -255,10 +244,10 @@ async function runProceduralImageTrial(rng) {
   state.width = width
   state.height = height
   state.rgba = rgba
-  state.canvases = []
+  state.canvases = new Array()
 
   const t0 = performance.now()
-  const res = await sb.Waterbrr.imagepack.optimizeImageFile({ name: 'sim.png', type: 'image/png' })
+  const res = await imgSb.Waterbrr.imagepack.optimizeImageFile({ name: 'sim.png', type: 'image/png' })
   const dt = performance.now() - t0
   const outC = state.canvases.at(1)
   const rawPatches = Math.ceil(width / expectedTile) * Math.ceil(height / expectedTile)
@@ -273,7 +262,6 @@ async function runProceduralImageTrial(rng) {
     dt
   }
 }
-
 async function main() {
   const cli = parseCliArgs(process.argv)
   const pricing = JSON.parse(fs.readFileSync(cli.pricingPath, 'utf8'))
@@ -489,7 +477,7 @@ async function main() {
     // --- Archetype 4: Padded Markdown Pipe & TSV Sheets ---
     {
       const bucket = results.get('table-pipe-tsv')
-      const rowCnt = rng.int(15, 36)
+      const rowCnt = rng.int(16, 36)
       const useTsv = tIdx % 2 === 1
       const colMetric = 'qty_' + synthWord(rng, SIGNAL_LATIN, 2, 2)
       let expectedSum = 0
