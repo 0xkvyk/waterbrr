@@ -1,0 +1,87 @@
+{
+  "verifiedAsOf": "2026-12",
+  "retryPenaltyMultiplier": 2.5,
+  "echoedLiteralHandlesPerTechnicalTurn": 1.2,
+  "avgRawMachineLiteralTokens": 38,
+  "subscriptions": {
+    "standardProMonthlyUsd": 20,
+    "heavyMaxMonthlyUsd": 100,
+    "ultraProMonthlyUsd": 200
+  },
+  "models": [
+    {
+      "id": "flagship-astra-fable",
+      "label": "Flagship (GPT-6.3 Astra / Claude Fable 5.2)",
+      "inputPer1M": 8.00,
+      "outputPer1M": 40.00,
+      "cliffTokens": 272000,
+      "cliffInputPer1M": 16.00,
+      "cliffOutputPer1M": 60.00
+    },
+    {
+      "id": "reasoning-opus",
+      "label": "Deep Coding (Claude Opus 5.5)",
+      "inputPer1M": 4.00,
+      "outputPer1M": 20.00,
+      "cliffTokens": 200000,
+      "cliffInputPer1M": 8.00,
+      "cliffOutputPer1M": 30.00
+    },
+    {
+      "id": "mid-sol-sonnet",
+      "label": "Prod Mid-Tier (GPT-6.2 Sol / Sonnet 5.5)",
+      "inputPer1M": 2.00,
+      "outputPer1M": 10.00,
+      "cliffTokens": 272000,
+      "cliffInputPer1M": 4.00,
+      "cliffOutputPer1M": 15.00
+    },
+    {
+      "id": "multimodal-gemini-pro",
+      "label": "Multimodal (Gemini 3.1 Pro)",
+      "inputPer1M": 2.00,
+      "outputPer1M": 8.00,
+      "cliffTokens": 200000,
+      "cliffInputPer1M": 4.00,
+      "cliffOutputPer1M": 18.00
+    },
+    {
+      "id": "budget-luna-haiku",
+      "label": "High-Volume (GPT-6 Luna / Haiku 5.5)",
+      "inputPer1M": 0.10,
+      "outputPer1M": 0.50,
+      "cliffTokens": 100000,
+      "cliffInputPer1M": 0.50,
+      "cliffOutputPer1M": 2.50
+    }
+  ],
+  "profiles": [
+    {
+      "id": "solo-power-dev",
+      "label": "1 Power Developer / Researcher",
+      "seats": 1,
+      "workdaysPerMonth": 22,
+      "singleTurnPromptsPerDay": 25,
+      "snowballThreadsPerDay": 4,
+      "avgOutputTokensPerTurn": 550
+    },
+    {
+      "id": "startup-10",
+      "label": "10-Engineer Startup Team",
+      "seats": 10,
+      "workdaysPerMonth": 22,
+      "singleTurnPromptsPerDay": 25,
+      "snowballThreadsPerDay": 4,
+      "avgOutputTokensPerTurn": 550
+    },
+    {
+      "id": "research-lab-50",
+      "label": "50-Researcher R&D Division",
+      "seats": 50,
+      "workdaysPerMonth": 22,
+      "singleTurnPromptsPerDay": 22,
+      "snowballThreadsPerDay": 3,
+      "avgOutputTokensPerTurn": 500
+    }
+  ]
+}
