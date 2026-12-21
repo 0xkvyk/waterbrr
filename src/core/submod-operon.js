@@ -4,7 +4,6 @@ globalThis.Waterbrr = globalThis.Waterbrr || {}
 void function initSubModOperon(root) {
   if (!root) return
   root.Waterbrr = root.Waterbrr || {}
-  if (root.Waterbrr.submodOperon && root.Waterbrr.submodOperon._v080) return
 
   const SEMI = String.fromCharCode(59)
   const SEMI_JOIN = SEMI + ' '
@@ -25,10 +24,10 @@ void function initSubModOperon(root) {
 
   const TASK_INTENT_GUARD_RE = /\b(?:translate|translation|proofread|proofreading|rewrite|rephrase|paraphrase|fix\s+(?:the\s+)?(?:grammar|spelling|typos|punctuation)|check\s+(?:the\s+)?grammar|polish\s+(?:the\s+)?(?:tone|writing)|copyedit|reformat\s+all|sort\s+(?:all|these)|transcribe|verbatim)\b/i
   const QUERY_LEAD_RE = /^(?:what|when|where|which|who|whom|whose|why|how|under\s+what|in\s+what|summarize|explain|describe|list|extract|identify|compare|calculate|determine|review|audit|tell\s+me|give\s+me|can\s+a|does\s+|is\s+|are\s+)\b/i
-  const CONSTRAINT_QUERY_RE = /\b(?:rule|rules|limit|limits|constraint|constraints|requirement|requirements|must|forbid|policy|policies|spec|sla|condition|conditions|allowed|exception|exceptions)\b/i
 
   const NEGATION_RE = /\b(?:never|not|no|none|neither|nor|cannot|can't|won't|shouldn't|mustn't|unless|except|without|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|deny|denied|zero)\b/i
-  const STRICT_MODAL_RE = /\b(?:must|shall|mandatory|require|requires|required|strictly|only|always|exact|exactly)\b|[<>!=]=/i
+  const STRICT_MODAL_RE = /\b(?:must|shall|mandatory|require|requires|required|strictly|only|always)\b|[<>!=]=/i
+  const NORMATIVE_RULE_RE = /\b(?:must|never|shall|cannot|can't|won't|shouldn't|mustn't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|mandatory|strictly|requires|require|unless)\b|[<>!=]=/i
   const CONDITIONAL_GUARD_RE = /\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b/i
   const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
   const ANAPHORA_START_RE = /^(?:He|She|They|It|This|These|That|Those|Such|His|Her|Their|Its|However)\b/
@@ -59,8 +58,7 @@ void function initSubModOperon(root) {
     [/\bat\s+this\s+point\s+in\s+time\b/gi, 'now'],
     [/\bat\s+the\s+present\s+time\b/gi, 'now'],
     [/\bwith\s+regard\s+to\b/gi, 'regarding'],
-    [/\bin\s+accordance\s+with\b/gi, 'per'],
-    [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
+    [/\bin\s+accordance\s+with\b/gi, 'per'], [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
     [/\bis\s+able\s+to\b/gi, 'can'],
     [/\bprior\s+to\b/gi, 'before'],
     [/\bsubsequent\s+to\b/gi, 'after']
@@ -69,7 +67,8 @@ void function initSubModOperon(root) {
   const META_QUERY_STEMS = new Set([
     'summar', 'explain', 'describ', 'extract', 'identifi', 'list', 'tell', 'give', 'show',
     'follow', 'below', 'abov', 'articl', 'document', 'passag', 'text', 'note', 'section',
-    'pleas', 'briefli', 'concis', 'detail', 'overview', 'answer', 'question', 'base'
+    'pleas', 'briefli', 'concis', 'detail', 'overview', 'answer', 'question', 'base',
+    'rule', 'rules', 'limit', 'limits', 'constraint', 'constraints', 'polici', 'policy'
   ])
 
   const QUANTIFIER_BLOCK_SET = new Set([
@@ -94,18 +93,18 @@ void function initSubModOperon(root) {
     'also', 'although', 'am', 'among', 'an', 'and', 'another', 'any', 'are', 'around', 'as', 'at',
     'be', 'became', 'because', 'become', 'been', 'before', 'being', 'below', 'between', 'both', 'but',
     'by', 'can', 'could', 'did', 'do', 'does', 'doing', 'done', 'down', 'during', 'each', 'either',
-    'else', 'enough', 'even', 'ever', 'every', 'for', 'from', 'further', 'get', 'give', 'given', 'got',
-    'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'him', 'his', 'how', 'however', 'i',
-    'if', 'in', 'into', 'is', 'it', 'its', 'just', 'keep', 'let', 'like', 'made', 'make', 'many', 'may',
-    'me', 'might', 'more', 'most', 'much', 'my', 'near', 'need', 'now', 'of', 'off', 'often', 'on',
-    'once', 'one', 'onto', 'or', 'other', 'others', 'our', 'ours', 'out', 'over', 'own', 'per', 'please',
-    'put', 'quite', 'rather', 'really', 'regarding', 'same', 'say', 'says', 'see', 'seem', 'seen',
-    'several', 'she', 'should', 'show', 'since', 'so', 'some', 'still', 'such', 'take', 'taken', 'tell',
-    'than', 'that', 'the', 'their', 'them', 'then', 'there', 'therefore', 'these', 'they', 'this',
-    'those', 'though', 'through', 'thus', 'to', 'too', 'toward', 'under', 'until', 'up', 'upon', 'us',
-    'use', 'used', 'using', 'various', 'very', 'via', 'was', 'way', 'we', 'well', 'were', 'what',
-    'when', 'whenever', 'where', 'whether', 'which', 'while', 'who', 'whom', 'whose', 'why', 'will',
-    'with', 'within', 'would', 'yet', 'you', 'your', 'condition', 'conditions'
+    'else', 'enough', 'even', 'ever', 'every', 'exact', 'exactly', 'for', 'from', 'further', 'get',
+    'give', 'given', 'got', 'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'him', 'his',
+    'how', 'however', 'i', 'if', 'in', 'into', 'is', 'it', 'its', 'just', 'keep', 'let', 'like', 'made',
+    'make', 'many', 'may', 'me', 'might', 'more', 'most', 'much', 'my', 'near', 'need', 'now', 'of',
+    'off', 'often', 'on', 'once', 'one', 'onto', 'or', 'other', 'others', 'our', 'ours', 'out', 'over',
+    'own', 'per', 'please', 'put', 'quite', 'rather', 'really', 'regarding', 'same', 'say', 'says',
+    'see', 'seem', 'seen', 'several', 'she', 'should', 'show', 'since', 'so', 'some', 'still', 'such',
+    'take', 'taken', 'tell', 'than', 'that', 'the', 'their', 'them', 'then', 'there', 'therefore',
+    'these', 'they', 'this', 'those', 'though', 'through', 'thus', 'to', 'too', 'toward', 'under',
+    'until', 'up', 'upon', 'us', 'use', 'used', 'using', 'various', 'very', 'via', 'was', 'way', 'we',
+    'well', 'were', 'what', 'when', 'whenever', 'where', 'whether', 'which', 'while', 'who', 'whom',
+    'whose', 'why', 'will', 'with', 'within', 'would', 'yet', 'you', 'your', 'condition', 'conditions'
   ])
 
   const CANON_SYNONYMS = new Map([
@@ -176,7 +175,8 @@ void function initSubModOperon(root) {
   }
 
   function tokenizeStems(text) {
-    const raw = String(text || '').toLowerCase().match(/[a-z0-9]{2,48}/g) || []
+    const safeStr = String(text || '').replace(/\S{65,}/g, ' ')
+    const raw = safeStr.toLowerCase().match(/[a-z0-9]{2,48}/g) || []
     const out = []
     for (const r of raw) {
       if (!STOPWORDS.has(r)) {
@@ -196,11 +196,13 @@ void function initSubModOperon(root) {
   }
 
   function analyzeInvariants(text) {
-    const nums = (text.match(NUMBER_ATOM_RE) || []).map((x) => x.toLowerCase())
-    const codes = (text.match(CODE_ATOM_RE) || []).map((x) => x.toLowerCase())
-    const hasNegation = NEGATION_RE.test(text)
-    const hasStrictModal = STRICT_MODAL_RE.test(text)
-    return { nums, codes, hasNegation, hasStrictModal }
+    const safeStr = String(text || '').replace(/\S{65,}/g, ' ')
+    const nums = (safeStr.match(NUMBER_ATOM_RE) || []).map((x) => x.toLowerCase())
+    const codes = (safeStr.match(CODE_ATOM_RE) || []).map((x) => x.toLowerCase())
+    const hasNegation = NEGATION_RE.test(safeStr)
+    const hasStrictModal = STRICT_MODAL_RE.test(safeStr)
+    const isNormativeRule = NORMATIVE_RULE_RE.test(safeStr)
+    return { nums, codes, hasNegation, hasStrictModal, isNormativeRule }
   }
 
   function isRedundantConstraintClone(cand, lockedList) {
@@ -520,7 +522,7 @@ void function initSubModOperon(root) {
           if (isTrailingQ) records.push({ type: 'sent', text: line, heading: '' })
           continue
         }
-        if (line.length > 4096 && !line.includes(' ')) {
+        if (line.length > 4096) {
           records.push({ type: 'sent', text: line, heading: currentHeading })
           continue
         }
@@ -549,8 +551,9 @@ void function initSubModOperon(root) {
     }
 
     const sents = records.filter((r) => r.type === 'sent')
-    const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 && !s.text.includes(' ') ? 1 : s.text.split(/\s+/).length), 0)
-    if (!strippedChrome && (sents.length < 5 || totalWords < 68)) {
+    const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 ? 2 : s.text.split(/\s+/).length), 0)
+    const hasHugeBlob = sents.some((s) => s.text.length > 4096)
+    if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 68)) {
       return null
     }
     if (sents.length < 2) return null
@@ -579,11 +582,9 @@ void function initSubModOperon(root) {
     }
 
     const queryMap = new Map()
-    let isConstraintQuery = false
     for (const qr of queryRecords) {
-      if (CONSTRAINT_QUERY_RE.test(qr.text)) isConstraintQuery = true
       for (const tok of tokenizeStems(qr.text)) {
-        if (!META_QUERY_STEMS.has(tok.stem) && !queryMap.has(tok.stem)) {
+        if (!META_QUERY_STEMS.has(tok.stem) && !META_QUERY_STEMS.has(tok.raw) && !queryMap.has(tok.stem)) {
           queryMap.set(tok.stem, tok)
         }
       }
@@ -631,18 +632,17 @@ void function initSubModOperon(root) {
     }
 
     const { lambda, maxCap } = computeSpectralBudget(bodySents, mode, optRatio)
-    const isCompactOrSpec = nBody <= 35 || isConstraintQuery || mode === 'safe'
+    const isBroadQuery = queryItems.length <= 1 || mode === 'safe'
 
     const coveredStems = new Set()
     const lockedSents = []
     let keptCount = 0
 
     for (const bs of bodySents) {
-      const hasInhibitory = bs.inv.hasNegation || bs.inv.hasStrictModal
-      if (!hasInhibitory) continue
+      if (!bs.inv.isNormativeRule) continue
 
-      let queryLinked = isCompactOrSpec || queryItems.length === 0
-      if (!queryLinked) {
+      let queryLinked = isBroadQuery && nBody <= 40
+      if (!queryLinked && queryItems.length > 0) {
         for (const qt of queryItems) {
           const hitBody = bs.tokens.some((bt) => bt.stem === qt.stem || bigramDice(bt.raw, qt.raw) >= 0.75)
           const hitHead = bs.headingTokens.some((ht) => ht.stem === qt.stem || bigramDice(ht.raw, qt.raw) >= 0.75)
@@ -724,11 +724,13 @@ void function initSubModOperon(root) {
     }
 
     if (keptCount === 0) {
-      if (!strippedChrome) return null
-      const fallbackCnt = Math.max(1, Math.min(nBody, Math.ceil(nBody * (optRatio || 0.35))))
+      if (!strippedChrome && !hasHugeBlob) return null
+      const nonBlob = bodySents.filter((b) => b.text.length <= 4096)
+      const pool = nonBlob.length > 0 ? nonBlob : bodySents
+      const fallbackCnt = Math.max(1, Math.min(pool.length, Math.ceil(pool.length * (optRatio || 0.35))))
       let k = 0
       while (k < fallbackCnt) {
-        bodySents[k].keep = true
+        pool[k].keep = true
         k += 1
       }
     }
@@ -855,16 +857,15 @@ void function initSubModOperon(root) {
       return saved >= 8 ? { text: clean, savedTokens: saved } : { text: rawInput, savedTokens: 0 }
     }
 
-    if (/^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw.trim())) {
-      return { text: rawInput, savedTokens: 0 }
-    }
-
+    const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
     const wb = root.Waterbrr
     let working = shieldBlocksViaRouter(normRaw)
+    let cmChanged = false
     if (wb && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
       const cmRes = wb.chromamorph.transcodeInPrompt(working, { shieldTag: SHIELD_TAG })
       if (cmRes && cmRes.changed) {
         working = cmRes.text
+        cmChanged = true
       }
     }
 
@@ -879,7 +880,7 @@ void function initSubModOperon(root) {
     }
 
     const router = wb && wb.router
-    if (working === normRaw && router && router.shouldShortCircuitCap(normRaw)) {
+    if (!cmChanged && router && router.shouldShortCircuitCap(normRaw)) {
       return { text: rawInput, savedTokens: 0 }
     }
 
@@ -892,12 +893,16 @@ void function initSubModOperon(root) {
       }
     }
 
-    if (working !== normRaw) {
+    if (cmChanged) {
       const unshieldedCm = unwrapShields(working)
       const cmSaved = beforeTok - estimateTok(unshieldedCm)
       if (cmSaved >= 6) {
         return { text: unshieldedCm, savedTokens: cmSaved }
       }
+    }
+
+    if (alreadyHasToon) {
+      return { text: rawInput, savedTokens: 0 }
     }
 
     if (typeof legacyPruneFn === 'function') {
