@@ -8,10 +8,10 @@ void function initWaterbrrChromaMorph(root) {
   const FENCED_JSON_RE = new RegExp(FENCE + '(?:json)?\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi')
   const FORMAT_GUARD_RE = /\b(?:prettify|pretty-print|format\s+json|validate\s+json|keep\s+valid\s+json|convert\s+to\s+(?:yaml|xml|sql|typescript|schema)|translate|proofread|rewrite|verbatim)\b/i
   const AGG_INTENT_RE = /\b(?:sum|total|average|avg|mean|median|count|how\s+many|min|minimum|lowest|smallest|max|maximum|highest|largest|overall|aggregate|across\s+all)\b/i
-  const LIST_ALL_RE = /\b(?:list\s+(?:all|every)|show\s+(?:all|every)|every\s+row|all\s+rows|full\s+table)\b/i
+  const LIST_ALL_RE = /(?<!\b(?:across|of|over|in|for)\s)\b(?:list\s+(?:all|every)|show\s+(?:all|every)|keep\s+all|every\s+row|all\s+rows|full\s+table)\b/i
   const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
   const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn)$/i
-  const STATUS_COL_RE = /^(?:status|status_code|state|error|error_msg|err|ok|halt|failed|reason|severity|level|code)$/i
+  const STATUS_COL_RE = /^(?:status|status_code|status_flag|state|error|error_msg|err|fault|ok|halt|failed|reason|severity|level|code)$/i
   const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields|transactions|transaction|records|record|entries|objects)$/
 
   const stemMemo = new Map()
@@ -225,7 +225,7 @@ void function initWaterbrrChromaMorph(root) {
       if ((lk === 'status' || lk === 'code' || lk === 'status_code') && Number(v) >= 400) {
         return true
       }
-      if (typeof v === 'string' && v.length <= 512 && /\b(?:error|failed|fatal|timeout|exception|denied|breach|unhealthy|degraded)\b/i.test(v)) {
+      if (typeof v === 'string' && v.length <= 512 && /(?:^|[^a-z0-9])(?:error|err|fail|failed|failure|fatal|timeout|exception|denied|breach|unhealthy|degraded|halted|overdue)(?:$|[^a-z0-9])/i.test(v)) {
         return true
       }
     }
