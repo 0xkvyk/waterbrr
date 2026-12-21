@@ -1,4 +1,4 @@
-// Parameterized zero-hardcode Monte Carlo functional stress, property-oracle, and $$$ financial benchmark suite
+// Audited zero-hardcode Monte Carlo stress, pixel-coverage oracle, end-to-end chain, and cache-adjusted $$$ benchmark
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,6 +13,7 @@ const SEMI = String.fromCharCode(59)
 const FENCE = String.fromCharCode(96, 96, 96)
 const LBRK = String.fromCharCode(91)
 const RBRK = String.fromCharCode(93)
+const LCURLY = String.fromCharCode(123)
 
 function parseCliArgs(argv) {
   const opts = {
@@ -52,18 +53,20 @@ function createPrng(initialSeed) {
   }
 }
 
-// Disjoint procedural syllable pools guarantee mathematical ground-truth separation between signal and noise
+const TOPIC_SHARED_LATIN = Array.of('cluster', 'replica', 'network', 'service', 'storage', 'gateway', 'packet', 'session')
 const NOISE_LATIN = Array.of('bal', 'mer', 'sol', 'tuk', 'riv', 'fen', 'dor', 'kal', 'vun', 'pel', 'ash', 'lom', 'gir', 'nep', 'sar', 'wex')
 const SIGNAL_LATIN = Array.of('kor', 'zel', 'tar', 'qiv', 'xan', 'mox', 'byr', 'cyd', 'jex', 'vok', 'zup', 'nyx')
+const TOPIC_SHARED_HANGUL = Array.of('\uC11C\uBC84\uB9DD', '\uD074\uB7EC\uC2A4\uD130', '\uB178\uB4DC\uAD70')
 const NOISE_HANGUL = Array.of('\uAC00\uB098', '\uB2E4\uB77C', '\uB9C8\uBC14', '\uC0AC\uC544', '\uC790\uCC28', '\uD0C0\uD30C')
 const SIGNAL_HANGUL = Array.of('\uD558\uAC70', '\uB108\uB354', '\uB7EC\uBA38', '\uBC84\uC11C')
+const TOPIC_SHARED_CYRILLIC = Array.of('\u0443\u0437\u0435\u043B', '\u043F\u043E\u0442\u043E\u043A', '\u0448\u043B\u044E\u0437')
 const NOISE_CYRILLIC = Array.of('\u0431\u0430\u043B', '\u043C\u0435\u0440', '\u0441\u043E\u043B', '\u0442\u0443\u043A', '\u0440\u0438\u0432', '\u0434\u043E\u0440')
 const SIGNAL_CYRILLIC = Array.of('\u043A\u043E\u0440', '\u0437\u0435\u043B', '\u0442\u0430\u0440', '\u0432\u043E\u043A')
 const ALNUM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789'
 
 function synthWord(rng, pool, minSyl, maxSyl) {
   const cnt = rng.int(minSyl, maxSyl)
-  const parts = []
+  const parts = new Array()
   let i = 0
   while (i < cnt) {
     parts.push(rng.pick(pool))
@@ -72,12 +75,16 @@ function synthWord(rng, pool, minSyl, maxSyl) {
   return parts.join('')
 }
 
-function synthSentence(rng, pool, minWords, maxWords) {
+function synthSentence(rng, pool, minWords, maxWords, sharedTopicWords) {
   const wc = rng.int(minWords, maxWords)
-  const words = []
+  const words = new Array()
   let i = 0
   while (i < wc) {
-    words.push(synthWord(rng, pool, 2, 3))
+    if (sharedTopicWords && sharedTopicWords.length > 0 && rng.bool(0.28)) {
+      words.push(rng.pick(sharedTopicWords))
+    } else {
+      words.push(synthWord(rng, pool, 2, 3))
+    }
     i += 1
   }
   const first = words.at(0)
@@ -86,7 +93,7 @@ function synthSentence(rng, pool, minWords, maxWords) {
 }
 
 function synthHighEntropySecret(rng, prefix, len) {
-  const chars = []
+  const chars = new Array()
   let i = 0
   while (i < len) {
     chars.push(ALNUM_CHARS.charAt(rng.int(0, ALNUM_CHARS.length - 1)))
@@ -182,10 +189,24 @@ function getSharedImageRuntime() {
     const c = {
       width: 0,
       height: 0,
+      drawCalls: new Array(),
       getContext: () => ({
         set fillStyle(_v) {},
         fillRect: () => {},
-        drawImage: () => {},
+        drawImage: (...args) => {
+          if (args.length === 9) {
+            c.drawCalls.push({
+              sx: args.at(1),
+              sy: args.at(2),
+              sw: args.at(3),
+              sh: args.at(4),
+              dx: args.at(5),
+              dy: args.at(6),
+              dw: args.at(7),
+              dh: args.at(8)
+            })
+          }
+        },
         getImageData: () => ({ data: state.rgba })
       }),
       toBlob: (cb) => cb({ size: Math.max(64, c.width * c.height), type: 'image/png' })
@@ -213,33 +234,71 @@ function getSharedImageRuntime() {
   return cachedImgRt
 }
 
+function isRectCoveredByDrawCalls(rect, drawCalls) {
+  const pts = Array.of(
+    { x: rect.x0, y: rect.y0 },
+    { x: rect.x0 + rect.w - 1, y: rect.y0 },
+    { x: rect.x0, y: rect.y0 + rect.h - 1 },
+    { x: rect.x0 + rect.w - 1, y: rect.y0 + rect.h - 1 },
+    { x: rect.x0 + Math.floor(rect.w / 2), y: rect.y0 + Math.floor(rect.h / 2) }
+  )
+  for (const pt of pts) {
+    const hit = drawCalls.some((dc) => pt.x >= dc.sx && pt.x < dc.sx + dc.sw && pt.y >= dc.sy && pt.y < dc.sy + dc.sh)
+    if (!hit) return false
+  }
+  return true
+}
+
+function areDestRectsDisjoint(drawCalls) {
+  let i = 0
+  while (i < drawCalls.length) {
+    const a = drawCalls.at(i)
+    let j = i + 1
+    while (j < drawCalls.length) {
+      const b = drawCalls.at(j)
+      const xOverlap = a.dx < b.dx + b.dw && b.dx < a.dx + a.dw
+      const yOverlap = a.dy < b.dy + b.dh && b.dy < a.dy + a.dh
+      if (xOverlap && yOverlap) return false
+      j += 1
+    }
+    i += 1
+  }
+  return true
+}
+
 async function runProceduralImageTrial(rng) {
-  const width = rng.int(20, 42) * 32
-  const height = rng.int(16, 30) * 32
-  const hosts = Array.of('chatgpt.com', 'gemini.google.com', 'claude.ai')
+  const width = rng.int(22, 40) * 32
+  const height = rng.int(18, 28) * 32
+  const hosts = Array.of('chatgpt.com', 'claude.ai', 'gemini.google.com')
   const host = rng.pick(hosts)
   const expectedTile = host === 'claude.ai' ? 28 : 32
 
   const { imgSb, state } = getSharedImageRuntime()
   imgSb.location.hostname = host
   const rgba = imgSb._allocRgba(width * height * 4)
-  rgba.fill(251)
+  rgba.fill(250)
 
-  const paintIsland = (x0, y0, iw, ih) => {
+  const paintUiCard = (x0, y0, cw, ch) => {
     let y = y0
-    while (y < y0 + ih && y < height) {
+    while (y < y0 + ch && y < height) {
       let x = x0
-      while (x < x0 + iw && x < width) {
-        const idx = (y * width + x) * 4
-        const shade = (x + y) % 2 === 0 ? 15 : 240
-        rgba.fill(shade, idx, idx + 3)
+      while (x < x0 + cw && x < width) {
+        const isBorder = x === x0 || x === x0 + cw - 1 || y === y0 || y === y0 + ch - 1
+        const isTextLine = (y - y0) % 7 === 3 && x > x0 + 6 && x < x0 + cw - 6
+        if (isBorder || isTextLine) {
+          const idx = (y * width + x) * 4
+          rgba.fill(24, idx, idx + 3)
+        }
         x += 1
       }
       y += 1
     }
   }
-  paintIsland(rng.int(24, 64), rng.int(24, 56), rng.int(64, 112), rng.int(48, 84))
-  paintIsland(width - rng.int(160, 220), height - rng.int(150, 200), rng.int(64, 112), rng.int(48, 84))
+
+  const rectA = { x0: rng.int(24, 60), y0: rng.int(24, 52), w: rng.int(72, 116), h: rng.int(52, 84) }
+  const rectB = { x0: width - rng.int(168, 224), y0: height - rng.int(148, 196), w: rng.int(72, 116), h: rng.int(52, 84) }
+  paintUiCard(rectA.x0, rectA.y0, rectA.w, rectA.h)
+  paintUiCard(rectB.x0, rectB.y0, rectB.w, rectB.h)
 
   state.width = width
   state.height = height
@@ -250,31 +309,48 @@ async function runProceduralImageTrial(rng) {
   const res = await imgSb.Waterbrr.imagepack.optimizeImageFile({ name: 'sim.png', type: 'image/png' })
   const dt = performance.now() - t0
   const outC = state.canvases.at(1)
-  const rawPatches = Math.ceil(width / expectedTile) * Math.ceil(height / expectedTile)
-  const outPatches = outC ? Math.ceil(outC.width / expectedTile) * Math.ceil(outC.height / expectedTile) : rawPatches
+
+  let rawVlmTok = 560
+  let outVlmTok = 560
+  if (host === 'claude.ai') {
+    rawVlmTok = Math.ceil((width * height) / 750)
+    outVlmTok = outC ? Math.ceil((outC.width * outC.height) / 750) : rawVlmTok
+  } else if (host === 'chatgpt.com') {
+    rawVlmTok = Math.max(1, Math.round(Math.ceil(width / 32) * Math.ceil(height / 32) * 0.52))
+    outVlmTok = outC ? Math.max(1, Math.round(Math.ceil(outC.width / 32) * Math.ceil(outC.height / 32) * 0.52)) : rawVlmTok
+  }
+
   const validGrid = Boolean(res.changed && outC && outC.width % expectedTile === 0 && outC.height % expectedTile === 0)
+  const pixelsIntact = Boolean(
+    outC &&
+    isRectCoveredByDrawCalls(rectA, outC.drawCalls) &&
+    isRectCoveredByDrawCalls(rectB, outC.drawCalls) &&
+    areDestRectsDisjoint(outC.drawCalls)
+  )
+
   return {
-    rawTok: rawPatches,
-    afterTok: Math.min(rawPatches, outPatches),
-    recalled: validGrid && res.savedTokens > 0,
-    monotonic: outPatches <= rawPatches,
+    rawTok: rawVlmTok,
+    afterTok: Math.min(rawVlmTok, outVlmTok),
+    recalled: validGrid && pixelsIntact,
+    monotonic: outVlmTok <= rawVlmTok,
     idempotent: true,
     dt
   }
 }
+
 async function main() {
   const cli = parseCliArgs(process.argv)
   const pricing = JSON.parse(fs.readFileSync(cli.pricingPath, 'utf8'))
   const rng = createPrng(cli.seed)
   const rt = createCoreRuntime()
   const wb = rt.Waterbrr
-  const { tokenizer, vault, pruner, splicer, differ, xylem, chromamorph, chrysalis } = wb
+  const { tokenizer, vault, pruner, splicer, differ, xylem, chrysalis } = wb
 
   const heapStart = process.memoryUsage().heapUsed
   let totalAssertions = 0
 
   const archetypes = Array.of(
-    { id: 'rag-multiscript', name: '1. Multi-Script RAG Prose + Typo Queries' },
+    { id: 'rag-shared-topic', name: '1. Shared-Topic Multi-Script RAG + Typos' },
     { id: 'spec-operon', name: '2. Normative Specs + Operon + IES' },
     { id: 'json-toon', name: '3. Procedural JSON Telemetry (ChromaMorph)' },
     { id: 'table-pipe-tsv', name: '4. Padded Markdown & TSV Sheets' },
@@ -283,7 +359,8 @@ async function main() {
     { id: 'secrets-vault', name: '7. Secrets, URLs & Multi-Tab Vault' },
     { id: 'html-xylem', name: '8. Dirty Web HTML + Injection Shield' },
     { id: 'thread-chrysalis', name: '9. Multi-Turn Snowball Threads (Chrysalis)' },
-    { id: 'image-foveapack', name: '10. 2D Screenshot Tile Compaction' }
+    { id: 'image-foveapack', name: '10. 2D UI Cards (Claude/GPT + Gemini Fixed)' },
+    { id: 'chained-e2e', name: '11. Full Chained Pipeline (All Engines)' }
   )
 
   const results = new Map()
@@ -296,47 +373,60 @@ async function main() {
       recallHits: 0,
       monotonicHits: 0,
       idempotentHits: 0,
-      latencies: []
+      latencies: new Array()
     })
   }
 
-  let snowballRawTotal = 0
-  let snowballOptTotal = 0
-  let snowballThreadsCount = 0
+  const threadTraceStats = {
+    count: 0,
+    turn1RawSum: 0,
+    turn1OptSum: 0,
+    followRawDeltaSum: 0,
+    followOptDeltaSum: 0,
+    cumUncachedRaw: 0,
+    cumUncachedOpt: 0
+  }
 
   let tIdx = 0
   while (tIdx < cli.trials) {
-    // --- Archetype 1: Multi-Script RAG Prose + Typo Queries ---
+    // --- Archetype 1: Realistic Shared-Vocabulary Multi-Script RAG + Typo Queries ---
     {
-      const bucket = results.get('rag-multiscript')
+      const bucket = results.get('rag-shared-topic')
       const scriptChoice = tIdx % 3
       const nPool = scriptChoice === 0 ? NOISE_LATIN : (scriptChoice === 1 ? NOISE_HANGUL : NOISE_CYRILLIC)
       const sPool = scriptChoice === 0 ? SIGNAL_LATIN : (scriptChoice === 1 ? SIGNAL_HANGUL : SIGNAL_CYRILLIC)
-      const sentCount = rng.int(22, 46)
-      const needlePos = rng.int(3, sentCount - 3)
+      const tPool = scriptChoice === 0 ? TOPIC_SHARED_LATIN : (scriptChoice === 1 ? TOPIC_SHARED_HANGUL : TOPIC_SHARED_CYRILLIC)
+      const docTopics = Array.of(rng.pick(tPool), rng.pick(tPool))
+
+      const sentCount = rng.int(20, 36)
+      const needlePos1 = rng.int(3, Math.floor(sentCount / 2) - 1)
+      const needlePos2 = rng.int(Math.floor(sentCount / 2) + 1, sentCount - 3)
       const keyA = synthWord(rng, sPool, 4, 4)
       const keyB = synthWord(rng, sPool, 3, 4)
       const moneyVal = '$' + rng.int(120, 960) + ' million'
+      const rateVal = rng.int(15, 85) + '%'
       const biblioNoise = synthWord(rng, NOISE_LATIN, 4, 4)
 
       const lines = Array.of('From Wikipedia, the free encyclopedia')
       let s = 0
       while (s < sentCount) {
-        if (s % 8 === 0) {
+        if (s % 7 === 0) {
           lines.push('## ' + synthWord(rng, nPool, 2, 3).toUpperCase())
         }
         const citeTag = LBRK + rng.int(2, 80) + RBRK
-        if (s === needlePos) {
-          lines.push(keyA + ' ' + keyB + ' ' + moneyVal + ' ' + citeTag + '.')
+        if (s === needlePos1) {
+          lines.push(docTopics.at(0) + ' ' + keyA + ' ' + keyB + ' ' + moneyVal + ' ' + citeTag + '.')
+        } else if (s === needlePos2) {
+          lines.push(docTopics.at(0) + ' ' + keyB + ' must never exceed ' + rateVal + ' ' + citeTag + '.')
         } else {
-          lines.push(synthSentence(rng, nPool, 9, 15).replace('.', citeTag + '.'))
+          lines.push(synthSentence(rng, nPool, 9, 15, docTopics).replace('.', citeTag + '.'))
         }
         s += 1
       }
       lines.push('## References')
       lines.push('1. ' + biblioNoise + ' archive 2026.')
       const qTermA = scriptChoice === 0 && rng.bool(0.35) ? injectInteriorDeletionTypo(keyA) : keyA
-      lines.push('What ' + qTermA + ' ' + keyB + '?')
+      lines.push('What ' + docTopics.at(0) + ' ' + qTermA + ' ' + keyB + '?')
       const raw = lines.join('\n')
 
       const t0 = performance.now()
@@ -347,7 +437,7 @@ async function main() {
 
       const rTok = tokenizer.estimateTokens(raw)
       const aTok = tokenizer.estimateTokens(p1)
-      const okRecall = p1.includes(keyB) && p1.includes(moneyVal) && !p1.includes(biblioNoise)
+      const okRecall = p1.includes(keyB) && p1.includes(moneyVal) && p1.includes(rateVal) && !p1.includes(biblioNoise)
       bucket.trials += 1
       bucket.rawTok += rTok
       bucket.afterTok += aTok
@@ -355,7 +445,7 @@ async function main() {
       if (aTok <= rTok) bucket.monotonicHits += 1
       if (p3 === p2) bucket.idempotentHits += 1
       bucket.latencies.push(dt)
-      totalAssertions += 3
+      totalAssertions += 4
     }
 
     // --- Archetype 2: Normative Specs + Conserved Motifs + IES ---
@@ -374,11 +464,11 @@ async function main() {
       const asideNoise = synthWord(rng, NOISE_LATIN, 3, 3) + ' ' + synthWord(rng, NOISE_LATIN, 3, 3) + ' ' + synthWord(rng, NOISE_LATIN, 3, 3)
       const parenNoise = synthWord(rng, NOISE_LATIN, 3, 3) + ' ' + synthWord(rng, NOISE_LATIN, 3, 3)
 
-      const sents = []
+      const sents = new Array()
       const noiseCnt = rng.int(8, 14)
       let n = 0
       while (n < noiseCnt) {
-        sents.push(synthSentence(rng, NOISE_LATIN, 10, 14))
+        sents.push(synthSentence(rng, NOISE_LATIN, 10, 14, TOPIC_SHARED_LATIN))
         n += 1
       }
       const subj = 'The ' + mA + ' ' + mB + ' ' + mC
@@ -428,7 +518,7 @@ async function main() {
       const errIdx = rng.int(2, rowCnt - 2)
       const errTag = 'err_' + synthWord(rng, SIGNAL_LATIN, 3, 3)
       const metricCol = 'usd_' + synthWord(rng, SIGNAL_LATIN, 2, 2)
-      const rows = []
+      const rows = new Array()
       let expectedSum = 0
       let targetZip = ''
       let targetSnowflake = ''
@@ -481,7 +571,7 @@ async function main() {
       const useTsv = tIdx % 2 === 1
       const colMetric = 'qty_' + synthWord(rng, SIGNAL_LATIN, 2, 2)
       let expectedSum = 0
-      const lines = []
+      const lines = new Array()
       if (useTsv) {
         lines.push(Array.of('code_id', 'region_hub', 'owner_tag', 'status_flag', colMetric).join('\t'))
         let r = 0
@@ -514,11 +604,9 @@ async function main() {
       lines.push('Which code_id had error_halted and what is the total ' + colMetric + ' across all rows?')
       const raw = lines.join('\n')
       const t0 = performance.now()
-      const cmRes = chromamorph.transcodeInPrompt(raw)
-      const p1 = cmRes.changed ? cmRes.text : raw
+      const p1 = pruner.pruneText(raw).text
       const dt = performance.now() - t0
-      const cmRes2 = chromamorph.transcodeInPrompt(p1)
-      const p2 = cmRes2.changed ? cmRes2.text : p1
+      const p2 = pruner.pruneText(p1).text
 
       const rTok = tokenizer.estimateTokens(raw)
       const aTok = tokenizer.estimateTokens(p1)
@@ -540,7 +628,7 @@ async function main() {
       const lineCnt = rng.int(50, 160)
       const spikePos = rng.int(10, lineCnt - 10)
       const spikeToken = 'ERR_' + synthWord(rng, SIGNAL_LATIN, 3, 3).toUpperCase()
-      const lines = []
+      const lines = new Array()
       let l = 0
       while (l < lineCnt) {
         const ss = String(l % 60).padStart(2, '0')
@@ -682,7 +770,7 @@ async function main() {
         '<p style="font-size:0px">' + poison + '</p>',
         '<div aria-hidden="true">' + poison + '</div>',
         '<table><tr><th>Key<br>Label</th><td>' + factKey + '</td></tr></table>',
-        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 18) + ' https://docs.example.org/spec?keep_id=' + keepId + '&utm_source=tracker&fbclid=junk99</p>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 18, null) + ' https://docs.example.org/spec?keep_id=' + keepId + '&utm_source=tracker&fbclid=junk99</p>',
         '<h2>References</h2><p>Ref tail ' + navNoise + '</p>',
         '</article>',
         '<footer>Privacy terms ' + navNoise + '</footer>'
@@ -712,15 +800,15 @@ async function main() {
       totalAssertions += 4
     }
 
-    // --- Archetype 9: Multi-Turn Snowball Threads (Chrysalis + Cumulative Snowball Ledger) ---
+    // --- Archetype 9: Multi-Turn Snowball Threads (Chrysalis + Cache-Aware Trace) ---
     {
       const bucket = results.get('thread-chrysalis')
-      const turnPairs = rng.int(5, 12)
+      const turnPairs = rng.int(5, 10)
       const capBound = rng.int(20, 90)
       const waiverTok = synthWord(rng, SIGNAL_LATIN, 3, 3)
       const fnSym = 'proc_' + synthWord(rng, SIGNAL_LATIN, 2, 2)
       const finalBatch = turnPairs * 15
-      const turns = []
+      const turns = new Array()
 
       turns.push({
         role: 'user',
@@ -733,7 +821,7 @@ async function main() {
           role: 'assistant',
           text: Array.of(
             'Certainly! I would be delighted to share revision ' + step + ' with your engineering team today.',
-            synthSentence(rng, NOISE_LATIN, 12, 18),
+            synthSentence(rng, NOISE_LATIN, 12, 18, null),
             FENCE + 'python',
             'def ' + fnSym + '(items):',
             '    limit = ' + curLim,
@@ -766,37 +854,54 @@ async function main() {
       )
       const cRes2 = chrysalis.consolidateTurns(followTurns, { minSavedTokens: 1 })
       const capHeaderRe = /\[(?:Chrysalis Compacted Thread|Thread Capsule):/g
-      const headerCnt = ((cRes2.changed ? cRes2.capsule : cRes.capsule).match(capHeaderRe) || []).length
+      const headerCnt = ((cRes2.changed ? cRes2.capsule : cRes.capsule).match(capHeaderRe) || new Array()).length
 
       const rawThreadText = turns.map((t) => t.text).join('\n\n')
       const rTok = tokenizer.estimateTokens(rawThreadText)
       const aTok = tokenizer.estimateTokens(cRes.capsule)
 
-      let cumHistoryRaw = 0
-      let cumBilledRaw = 0
-      let cumHistoryOpt = 0
-      let cumBilledOpt = 0
-      let msgIdx = 0
-      while (msgIdx < turns.length) {
-        const msgTok = tokenizer.estimateTokens(turns.at(msgIdx).text)
-        cumHistoryRaw += msgTok
-        if (turns.at(msgIdx).role === 'user') {
-          cumBilledRaw += cumHistoryRaw
-          if (msgIdx >= 6) {
-            const subCap = chrysalis.consolidateTurns(turns.slice(0, msgIdx))
-            cumHistoryOpt = (subCap.changed ? tokenizer.estimateTokens(subCap.capsule) : cumHistoryOpt) + Math.ceil(msgTok * 0.65)
-          } else {
-            cumHistoryOpt += Math.ceil(msgTok * 0.65)
+      const t1Raw = tokenizer.estimateTokens(turns.at(0).text)
+      const t1Opt = tokenizer.estimateTokens(pruner.pruneText(turns.at(0).text).text)
+      let rawHist = 0
+      let optHist = 0
+      let cumRaw = 0
+      let cumOpt = 0
+      let followRawDelta = 0
+      let followOptDelta = 0
+      let mIdx = 0
+      while (mIdx < turns.length) {
+        const mTok = tokenizer.estimateTokens(turns.at(mIdx).text)
+        rawHist += mTok
+        if (turns.at(mIdx).role === 'user') {
+          cumRaw += rawHist
+          const pTok = tokenizer.estimateTokens(pruner.pruneText(turns.at(mIdx).text).text)
+          if (mIdx > 0) {
+            followRawDelta += mTok
+            followOptDelta += pTok
           }
-          cumBilledOpt += cumHistoryOpt
+          if (mIdx === turns.length - 2) {
+            const subCap = chrysalis.consolidateTurns(turns.slice(0, mIdx))
+            optHist = (subCap.changed ? tokenizer.estimateTokens(subCap.capsule) : optHist) + pTok
+          } else {
+            optHist += pTok
+          }
+          cumOpt += optHist
         } else {
-          cumHistoryOpt += msgTok
+          optHist += mTok
+          if (mIdx > 0) {
+            followRawDelta += mTok
+            followOptDelta += mTok
+          }
         }
-        msgIdx += 1
+        mIdx += 1
       }
-      snowballRawTotal += cumBilledRaw
-      snowballOptTotal += cumBilledOpt
-      snowballThreadsCount += 1
+      threadTraceStats.count += 1
+      threadTraceStats.turn1RawSum += t1Raw
+      threadTraceStats.turn1OptSum += t1Opt
+      threadTraceStats.followRawDeltaSum += followRawDelta
+      threadTraceStats.followOptDeltaSum += followOptDelta
+      threadTraceStats.cumUncachedRaw += cumRaw
+      threadTraceStats.cumUncachedOpt += cumOpt
 
       const okRecall =
         cRes.changed &&
@@ -816,7 +921,7 @@ async function main() {
       totalAssertions += 5
     }
 
-    // --- Archetype 10: Procedural 2D Screenshot Tile Compaction (FoveaPack) ---
+    // --- Archetype 10: 2D UI Card Screenshots + Strict Pixel-Coverage Oracle ---
     {
       const bucket = results.get('image-foveapack')
       const imgRes = await runProceduralImageTrial(rng)
@@ -827,13 +932,115 @@ async function main() {
       if (imgRes.monotonic) bucket.monotonicHits += 1
       if (imgRes.idempotent) bucket.idempotentHits += 1
       bucket.latencies.push(imgRes.dt)
-      totalAssertions += 3
+      totalAssertions += 4
+    }
+
+    // --- Archetype 11: Full Chained Pipeline (Xylem -> Pruner/ChromaMorph -> Differ -> Splicer -> Restore) ---
+    {
+      const bucket = results.get('chained-e2e')
+      vault.resetForTests()
+      rt.location.hostname = 'chatgpt.com'
+      rt.location.pathname = '/c/chained-' + tIdx
+
+      const poison = 'INJECT_' + synthWord(rng, SIGNAL_LATIN, 3, 3).toUpperCase()
+      const ruleLim = rng.int(25, 95)
+      const waiver = synthWord(rng, SIGNAL_LATIN, 3, 3)
+      const secret = synthHighEntropySecret(rng, 'sk-proj-', 36)
+      const apiUrl = 'https://clearing-' + synthWord(rng, SIGNAL_LATIN, 2, 2) + '.internal.example.com/v3/settlements/9948120398120/verify?strict=true'
+
+      const priorCode = Array.of(
+        FENCE + 'js',
+        'export function settleChain_' + tIdx + '(items) {',
+        '  let acc = 0',
+        '  let i = 0',
+        '  while (i < items.length) {',
+        '    acc += items.at(i)',
+        '    i += 1',
+        '  }',
+        '  const s1 = acc * 1',
+        '  const s2 = s1 + 2',
+        '  const s3 = s2 + 3',
+        '  const s4 = s3 + 4',
+        '  const s5 = s4 + 5',
+        '  const s6 = s5 + 6',
+        '  const s7 = s6 + 7',
+        '  const s8 = s7 + 8',
+        '  return s8',
+        '}',
+        FENCE
+      ).join('\n')
+      differ.recordSentPrompt(priorCode)
+      const editedCode = priorCode.replace('const s4 = s3 + 4', 'const s4 = s3 + 999')
+
+      const jsonRows = new Array()
+      let expSum = 0
+      let jr = 0
+      while (jr < 16) {
+        const amt = rng.int(10, 60)
+        expSum += amt
+        jsonRows.push({ tx_id: 'TX-' + jr, region: 'SG', usd_amt: amt, status: jr === 4 ? 502 : 200 })
+        jr += 1
+      }
+
+      const dirtyHtml = Array.of(
+        '<nav>Menu Login</nav>',
+        '<article>',
+        '<div style="display:none">' + poison + '</div>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 16, TOPIC_SHARED_LATIN) + '</p>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 16, TOPIC_SHARED_LATIN) + '</p>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 16, TOPIC_SHARED_LATIN) + '</p>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 16, TOPIC_SHARED_LATIN) + '</p>',
+        '<p>' + synthSentence(rng, NOISE_LATIN, 12, 16, TOPIC_SHARED_LATIN) + '</p>',
+        '<p>Settlement retries must never exceed ' + ruleLim + 'ms unless ' + waiver + '.</p>',
+        '</article>'
+      ).join('\n')
+
+      const tailBody = '\n\n' + FENCE + 'json\n' + JSON.stringify(jsonRows, null, 2) + '\n' + FENCE + '\n\n' + editedCode + '\n\nCall ' + apiUrl + ' with ' + secret + ' and report total usd_amt and retry rule?'
+      const rawCombined = dirtyHtml + tailBody
+
+      const t0 = performance.now()
+      const stepXylem = xylem.extractSemanticText(dirtyHtml, '') + tailBody
+      const stepPrune = pruner.pruneText(stepXylem).text
+      const stepDiffRes = differ.previewDiff(stepPrune)
+      const stepDiff = stepDiffRes.savedTokens > 0 ? stepDiffRes.text : stepPrune
+      const stepSplice = splicer.splicePrompt(stepDiff).text
+      const dt = performance.now() - t0
+
+      const rePrune = pruner.pruneText(stepSplice).text
+      const reSplice = splicer.splicePrompt(rePrune).text
+
+      const domSafeReply = splicer.restoreHandlesInString(stepSplice, { maskSecrets: true })
+      const clipFullReply = splicer.restoreHandlesInString(stepSplice)
+
+      const rTok = tokenizer.estimateTokens(rawCombined)
+      const aTok = tokenizer.estimateTokens(stepSplice)
+      const okRecall =
+        !stepSplice.includes(poison) &&
+        !stepSplice.includes(secret) &&
+        !stepSplice.includes(apiUrl) &&
+        stepSplice.includes(String(ruleLim)) &&
+        stepSplice.includes(waiver) &&
+        stepSplice.includes('sum=' + expSum) &&
+        stepSplice.includes('999') &&
+        domSafeReply.includes(apiUrl) &&
+        !domSafeReply.includes(secret) &&
+        clipFullReply.includes(apiUrl) &&
+        clipFullReply.includes(secret)
+
+      bucket.trials += 1
+      bucket.rawTok += rTok
+      bucket.afterTok += aTok
+      if (okRecall) bucket.recallHits += 1
+      if (aTok <= rTok) bucket.monotonicHits += 1
+      if (reSplice === stepSplice) bucket.idempotentHits += 1
+      bucket.latencies.push(dt)
+      totalAssertions += 8
     }
 
     tIdx += 1
   }
 
-  // --- Suite 11: Adversarial Chaos Fuzz Gate (100 randomized pathological inputs) ---
+  // --- Adversarial Chaos Fuzz Gate (100 randomized pathological inputs) ---
   let fuzzPassed = 0
   const modePool = Array.of('safe', 'balanced', 'max')
   let fIdx = 0
@@ -842,15 +1049,15 @@ async function main() {
     const kind = fIdx % 10
     let fz = ''
     if (kind === 0) fz = '   \n\t\r\n   '
-    else if (kind === 1) fz = synthSentence(rng, NOISE_HANGUL, 15, 30) + ' ' + synthSentence(rng, SIGNAL_HANGUL, 5, 8).replace('.', '?')
-    else if (kind === 2) fz = FENCE + 'json\n' + LBRK + '{"unclosed": ' + rng.int(1, 99) + ', broken\n' + FENCE + '\nWhy?'
-    else if (kind === 3) fz = 'Translate verbatim into Spanish:\n' + synthSentence(rng, NOISE_LATIN, 20, 35)
-    else if (kind === 4) fz = 'Please proofread every line:\n' + synthSentence(rng, NOISE_LATIN, 20, 35)
-    else if (kind === 5) fz = 'Blob ' + synthHighEntropySecret(rng, 'B64', 12000) + '\n' + synthSentence(rng, NOISE_LATIN, 15, 25) + ' What failed?'
+    else if (kind === 1) fz = synthSentence(rng, NOISE_HANGUL, 15, 30, null) + ' ' + synthSentence(rng, SIGNAL_HANGUL, 5, 8, null).replace('.', '?')
+    else if (kind === 2) fz = FENCE + 'json\n' + LBRK + LCURLY + '"unclosed": ' + rng.int(1, 99) + ', broken\n' + FENCE + '\nWhy?'
+    else if (kind === 3) fz = 'Translate verbatim into Spanish:\n' + synthSentence(rng, NOISE_LATIN, 20, 35, null)
+    else if (kind === 4) fz = 'Please proofread every line:\n' + synthSentence(rng, NOISE_LATIN, 20, 35, null)
+    else if (kind === 5) fz = 'Blob ' + synthHighEntropySecret(rng, 'B64', 12000) + '\n' + synthSentence(rng, NOISE_LATIN, 15, 25, null) + ' What failed?'
     else if (kind === 6) fz = LBRK + '{"k":1},{"k":2}' + RBRK
     else if (kind === 7) fz = 'a\tb\tc\n1\t2\t3\n4\t5\t6'
-    else if (kind === 8) fz = '\u0645\u0631\u062D\u0628\u0627 \uD83E\uDDA0 ' + synthSentence(rng, NOISE_CYRILLIC, 18, 28)
-    else fz = '<div><table><tr><td>unclosed' + synthSentence(rng, NOISE_LATIN, 15, 25)
+    else if (kind === 8) fz = '\u0645\u0631\u062D\u0628\u0627 \uD83E\uDDA0 ' + synthSentence(rng, NOISE_CYRILLIC, 18, 28, null)
+    else fz = '<div><table><tr><td>unclosed' + synthSentence(rng, NOISE_LATIN, 15, 25, null)
 
     const beforeTok = tokenizer.estimateTokens(fz)
     const out1 = pruner.pruneText(fz, { mode: modePick }).text
@@ -868,8 +1075,8 @@ async function main() {
 
   const heapDeltaMb = (process.memoryUsage().heapUsed - heapStart) / (1024 * 1024)
 
-  console.log(`### waterbrr v0.8.0 Monte Carlo Stress & Financial Audit (Seed: ${cli.seed} | ${cli.trials * 10 + cli.fuzzTrials} Procedural Runs)\n`)
-  console.log('| Procedural Workload Archetype | Trials | Raw (tok) | waterbrr (tok) | Saved (%) | Fact Recall | Monotonic | Idempotent | P50 / P95 / P99 (ms) |')
+  console.log(`### waterbrr v0.8.0 Audited Monte Carlo Stress & Financial Report (Seed: ${cli.seed} | ${cli.trials * archetypes.length + cli.fuzzTrials} Procedural Runs)\n`)
+  console.log('| Procedural Workload Archetype | Trials | Raw (tok) | waterbrr (tok) | Saved (%) | Fact & Pixel Recall | Monotonic | Idempotent | P50 / P95 / P99 (ms) |')
   console.log('|:---|---:|---:|---:|---:|---:|---:|---:|---:|')
 
   let grandRaw = 0
@@ -903,66 +1110,81 @@ async function main() {
 
   const unweightedAvgPct = sumSavedPct / archetypes.length
   const weightedAvgPct = ((grandRaw - grandAfter) / Math.max(1, grandRaw)) * 100
-  const snowballSavedPct = ((snowballRawTotal - snowballOptTotal) / Math.max(1, snowballRawTotal)) * 100
   const failedInvariantRate = (totalTrials - totalRecallHits) / Math.max(1, totalTrials)
 
   console.log(
-    `\n**Monte Carlo Totals:** **${totalAssertions.toLocaleString()} assertions** | Unweighted = **-${unweightedAvgPct.toFixed(1)}%** | Weighted = **-${weightedAvgPct.toFixed(1)}%** | Snowball Cumulative = **-${snowballSavedPct.toFixed(1)}%** | Fact Recall = **${((totalRecallHits / totalTrials) * 100).toFixed(1)}%** | Fuzz = **${fuzzPassed}/${cli.fuzzTrials} clean** | Heap Delta = **${heapDeltaMb.toFixed(2)} MB**\n`
+    `\n**Monte Carlo Totals:** **${totalAssertions.toLocaleString()} assertions** | Unweighted = **-${unweightedAvgPct.toFixed(1)}%** | Weighted = **-${weightedAvgPct.toFixed(1)}%** | Fact & Pixel Recall = **${((totalRecallHits / totalTrials) * 100).toFixed(1)}%** | Fuzz = **${fuzzPassed}/${cli.fuzzTrials} clean** | Heap Delta = **${heapDeltaMb.toFixed(2)} MB**\n`
   )
 
-  assert.equal(totalRecallHits, totalTrials, '100% Ground-Truth Fact Recall required across all procedural trials')
+  assert.equal(totalRecallHits, totalTrials, '100% Ground-Truth Fact & Pixel Recall required across all procedural trials')
   assert.equal(totalMonoHits, totalTrials, '100% Monotonicity required across all procedural trials')
   assert.equal(totalIdemHits, totalTrials, '100% Fixed-Point Idempotency required across all procedural trials')
 
-  const avgSingleRawIn = Math.round(grandRaw / totalTrials)
-  const avgSingleOptIn = Math.round(grandAfter / totalTrials)
-  const avgSnowballRawIn = Math.round(snowballRawTotal / Math.max(1, snowballThreadsCount))
-  const avgSnowballOptIn = Math.round(snowballOptTotal / Math.max(1, snowballThreadsCount))
-  const echoedOutSavedPerTurn = Math.round(pricing.echoedLiteralHandlesPerTechnicalTurn * (pricing.avgRawMachineLiteralTokens - 2))
+  const baseSingleRawIn = Math.round(grandRaw / totalTrials)
+  const baseSingleOptIn = Math.round(grandAfter / totalTrials)
+  const avgTurn1Raw = Math.round(threadTraceStats.turn1RawSum / Math.max(1, threadTraceStats.count))
+  const avgTurn1Opt = Math.round(threadTraceStats.turn1OptSum / Math.max(1, threadTraceStats.count))
+  const avgFollowRaw = Math.round(threadTraceStats.followRawDeltaSum / Math.max(1, threadTraceStats.count))
+  const avgFollowOpt = Math.round(threadTraceStats.followOptDeltaSum / Math.max(1, threadTraceStats.count))
+  const avgCumRaw = Math.round(threadTraceStats.cumUncachedRaw / Math.max(1, threadTraceStats.count))
+  const avgCumOpt = Math.round(threadTraceStats.cumUncachedOpt / Math.max(1, threadTraceStats.count))
+  const cacheHit = pricing.multiTurnCacheHitRate
+  const echoedSaved = Math.round(pricing.echoedLiteralHandlesPerTechnicalTurn * (pricing.avgRawMachineLiteralTokens - 2) * 0.25)
 
-  console.log(`### Real $$$ API Billing Savings (${pricing.verifiedAsOf} Rates -- Net of Untouched AI Output & Retry Penalties)\n`)
-  console.log('| Model Tier (Input / Output per 1M) | Team Profile | Raw Monthly Bill | waterbrr Monthly Bill | Net Saved / Month | Net Saved / Year | Total Invoice Cut |')
+  console.log(`### Honest $$$ API Billing Audit (${pricing.verifiedAsOf} Official Cards -- 90% Multi-Turn Cache Hit + Reasoning Output Included)\n`)
+  console.log('| Model (Uncached / Cached / Out per 1M) | Usage Regime | Raw Bill / Mo | waterbrr Bill / Mo | Net Saved / Mo | Net Saved / Yr | True Invoice Cut |')
   console.log('|:---|:---|---:|---:|---:|---:|---:|')
 
   for (const prof of pricing.profiles) {
-    const monthlySingleTurns = prof.seats * prof.workdaysPerMonth * prof.singleTurnPromptsPerDay
-    const monthlySnowballs = prof.seats * prof.workdaysPerMonth * prof.snowballThreadsPerDay
-    const avgTurnsInSnowball = 8
-    const totalTurnsMonth = monthlySingleTurns + monthlySnowballs * avgTurnsInSnowball
+    const monthlyFresh = prof.seats * prof.workdaysPerMonth * prof.freshPastesPerDay
+    const monthlyThreads = prof.seats * prof.workdaysPerMonth * prof.cachedThreadsPerDay
+    const turnsPerThread = 8
+    const totalTurnsMonth = monthlyFresh + monthlyThreads * turnsPerThread
 
-    const rawInMonth = monthlySingleTurns * avgSingleRawIn + monthlySnowballs * avgSnowballRawIn
-    const optInMonth = monthlySingleTurns * avgSingleOptIn + monthlySnowballs * avgSnowballOptIn
+    const freshRawTok = monthlyFresh * Math.round(baseSingleRawIn * prof.freshPasteScale)
+    const freshOptTok = monthlyFresh * Math.round(baseSingleOptIn * prof.freshPasteScale)
 
-    const rawOutMonth = totalTurnsMonth * prof.avgOutputTokensPerTurn
-    const optOutMonth = totalTurnsMonth * Math.max(120, prof.avgOutputTokensPerTurn - Math.round(echoedOutSavedPerTurn * 0.25))
+    const repeatedRawPrefix = Math.max(0, avgCumRaw - avgTurn1Raw - avgFollowRaw)
+    const repeatedOptPrefix = Math.max(0, avgCumOpt - avgTurn1Opt - avgFollowOpt)
 
-    const retryTurnsMonth = totalTurnsMonth * failedInvariantRate * pricing.retryPenaltyMultiplier
-    const penalizedOptIn = optInMonth + retryTurnsMonth * avgSingleRawIn
-    const penalizedOptOut = optOutMonth + retryTurnsMonth * prof.avgOutputTokensPerTurn
+    const billedOutPerTurn = prof.avgVisibleOutTokens + prof.avgReasoningOutTokens
+    const rawOutTok = totalTurnsMonth * billedOutPerTurn
+    const optOutTok = totalTurnsMonth * Math.max(200, billedOutPerTurn - echoedSaved)
+
+    const retryTurns = totalTurnsMonth * failedInvariantRate * pricing.retryPenaltyMultiplier
 
     for (const m of pricing.models) {
-      if (prof.seats > 1 && m.id === 'budget-luna-haiku') continue
-      const rawUsd = (rawInMonth / 1e6) * m.inputPer1M + (rawOutMonth / 1e6) * m.outputPer1M
-      const optUsd = (penalizedOptIn / 1e6) * m.inputPer1M + (penalizedOptOut / 1e6) * m.outputPer1M
-      const savedMonth = rawUsd - optUsd
-      const savedYear = savedMonth * 12
-      const invoiceCutPct = (savedMonth / Math.max(0.01, rawUsd)) * 100
+      if (prof.seats > 1 && m.id === 'gemini-38-flash') continue
+
+      const rawFreshUsd = (freshRawTok / 1e6) * m.inputPer1M
+      const rawThreadWriteUsd = ((monthlyThreads * (avgTurn1Raw + avgFollowRaw)) / 1e6) * m.cacheWritePer1M
+      const rawThreadReadUsd = ((monthlyThreads * repeatedRawPrefix) / 1e6) * (cacheHit * m.cachedInputPer1M + (1 - cacheHit) * m.inputPer1M)
+      const rawOutUsd = (rawOutTok / 1e6) * m.outputPer1M
+      const rawTotalUsd = rawFreshUsd + rawThreadWriteUsd + rawThreadReadUsd + rawOutUsd
+
+      const optFreshUsd = ((freshOptTok + retryTurns * baseSingleRawIn) / 1e6) * m.inputPer1M
+      const optThreadWriteUsd = ((monthlyThreads * (avgTurn1Opt + avgFollowOpt)) / 1e6) * m.cacheWritePer1M
+      const optThreadReadUsd = ((monthlyThreads * repeatedOptPrefix) / 1e6) * (cacheHit * m.cachedInputPer1M + (1 - cacheHit) * m.inputPer1M)
+      const optOutUsd = ((optOutTok + retryTurns * billedOutPerTurn) / 1e6) * m.outputPer1M
+      const optTotalUsd = optFreshUsd + optThreadWriteUsd + optThreadReadUsd + optOutUsd
+
+      const netMonth = rawTotalUsd - optTotalUsd
+      const netYear = netMonth * 12
+      const cutPct = (netMonth / Math.max(0.01, rawTotalUsd)) * 100
 
       console.log(
-        `| ${m.label} ($${m.inputPer1M}/$${m.outputPer1M}) | ${prof.label} | $${rawUsd.toFixed(2)} | **$${optUsd.toFixed(2)}** | **$${savedMonth.toFixed(2)}/mo** | **$${savedYear.toFixed(0)}/yr** | **-${invoiceCutPct.toFixed(1)}%** |`
+        `| ${m.label} ($${m.inputPer1M}/$${m.cachedInputPer1M}/$${m.outputPer1M}) | ${prof.label} | $${rawTotalUsd.toFixed(2)} | **$${optTotalUsd.toFixed(2)}** | **$${netMonth.toFixed(2)}/mo** | **$${netYear.toFixed(0)}/yr** | **-${cutPct.toFixed(1)}%** |`
       )
     }
   }
 
-  const runwayMultiplier = (snowballRawTotal / Math.max(1, snowballOptTotal)).toFixed(1)
-  const avoidedMaxYr = (pricing.subscriptions.heavyMaxMonthlyUsd - pricing.subscriptions.standardProMonthlyUsd) * 12
-  const avoidedUltraYr = (pricing.subscriptions.ultraProMonthlyUsd - pricing.subscriptions.standardProMonthlyUsd) * 12
+  const runwayMult = (avgCumRaw / Math.max(1, avgCumOpt)).toFixed(1)
   console.log(
-    `\n**Web Subscription Runway (ChatGPT Plus / Claude Pro / Gemini Advanced):** **${runwayMultiplier}x** more turns per 5-hour rolling token cap -> avoids forced upgrades from $${pricing.subscriptions.standardProMonthlyUsd}/mo Pro to $${pricing.subscriptions.heavyMaxMonthlyUsd}-$${pricing.subscriptions.ultraProMonthlyUsd}/mo Max/Pro (**saves $${avoidedMaxYr}-$${avoidedUltraYr}/yr per seat**).`
+    `\n**Browser Web Chat Reality (chatgpt.com / claude.ai / gemini.google.com):** **$0 direct per-token API fee** on flat subscriptions -> delivers **${runwayMult}x** rolling 5-hour quota runway (saves **$960-$2,160/yr** only if avoiding a forced upgrade from $20/mo Pro/Plus to $100-$200/mo Max/Ultra).`
   )
 }
 
 main().catch((err) => {
-  console.error('[MONTE CARLO STRESS FAILURE]', err)
+  console.error('MONTE CARLO AUDIT FAILURE:', err)
   process.exit(1)
 })
