@@ -218,7 +218,7 @@ void function initSubModOperon(root) {
   function foldStackChunkLines(chunkText) {
     const lines = chunkText.split('\n')
     const len = lines.length
-    if (len < 7) return chunkText
+    if (len < 5) return chunkText
     let frameCnt = 0
     let vendorCnt = 0
     let idx = 0
@@ -233,7 +233,7 @@ void function initSubModOperon(root) {
       }
       idx += 1
     }
-    if (frameCnt < 4 || vendorCnt < 3) return chunkText
+    if (frameCnt < 3 || vendorCnt < 3) return chunkText
     const foldable = new Uint8Array(len)
     let i = 0
     while (i < len) {
@@ -285,7 +285,7 @@ void function initSubModOperon(root) {
   }
 
   function foldStackAndRunnerFlood(text) {
-    if (!text || text.length < 180 || text.includes(STACK_FOLD_MARKER)) return text
+    if (!text || text.length < 120 || text.includes(STACK_FOLD_MARKER)) return text
     const parts = text.split(FENCE_SPLIT_RE)
     let changed = false
     let p = 0
@@ -1082,226 +1082,86 @@ void function initSubModOperon(root) {
     }
     return parts.join('')
   }
-  function shieldStructuredDataSpans(text) {
-    const lines = text.split('\n')
-    const n = lines.length
-    const out = new Array()
+  function countCsvCols(line) {
+    if (!line || !line.includes(',') || line.includes('\t')) return 0
+    const t = line.trim()
+    if (!t || t.startsWith('|') || t.startsWith('[') || t.startsWith('{') || t.startsWith('//') || t.startsWith('#')) return 0
+    if (isQuestionMarkEnd(t) || /[.!]$/.test(t)) return 0
+    let cols = 1
+    let inQ = false
     let i = 0
-    while (i < n) {
-      const ln = lines.at(i).trim()
-      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
-        const commaCount = (ln.match(/,/g) || new Array()).length
-        if (commaCount >= 2) {
-          let j = i + 1
-          while (j < n) {
-            const row = lines.at(j).trim()
-            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
-            j += 1
-          }
-          if (j - i >= 3) {
-            out.push(SHIELD_OPEN)
-            
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
-            }
-            out.push(FENCE)
-            i = j
-            continue
-          }
-        }
+    while (i < t.length) {
+      const ch = t.charAt(i)
+      if (ch === '"') {
+        inQ = !inQ
+      } else if (ch === ',' && !inQ) {
+        cols += 1
       }
-      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
-        let j = i + 1
-        while (j < n) {
-          const row = lines.at(j).trim()
-          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
-          j += 1
-        }
-        if (j - i >= 3) {
-          out.push(SHIELD_OPEN)
-          
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
-            }
-          out.push(FENCE)
-          i = j
-          continue
-        }
-      }
-      out.push(lines.at(i))
       i += 1
     }
-    return out.join('\n')
+    return inQ ? 0 : cols
   }
 
   function shieldStructuredDataSpans(text) {
-    const lines = text.split('\n')
-    const n = lines.length
-    const out = new Array()
-    let i = 0
-    while (i < n) {
-      const ln = lines.at(i).trim()
-      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
-        const commaCount = (ln.match(/,/g) || new Array()).length
-        if (commaCount >= 2) {
-          let j = i + 1
-          while (j < n) {
-            const row = lines.at(j).trim()
-            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
-            j += 1
-          }
-          if (j - i >= 3) {
-            out.push(SHIELD_OPEN)
-            
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
+    const parts = text.split(FENCE_SPLIT_RE)
+    let pIdx = 0
+    while (pIdx < parts.length) {
+      const chunk = parts.at(pIdx)
+      if (chunk && !chunk.startsWith(FENCE)) {
+        const lines = chunk.split('\n')
+        const n = lines.length
+        const out = new Array()
+        let i = 0
+        while (i < n) {
+          const rawLn = lines.at(i)
+          const ln = rawLn.trim()
+          const cols = countCsvCols(ln)
+          if (cols >= 3 && i + 2 < n) {
+            let j = i + 1
+            while (j < n) {
+              if (countCsvCols(lines.at(j).trim()) !== cols) break
+              j += 1
             }
-            out.push(FENCE)
-            i = j
-            continue
-          }
-        }
-      }
-      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
-        let j = i + 1
-        while (j < n) {
-          const row = lines.at(j).trim()
-          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
-          j += 1
-        }
-        if (j - i >= 3) {
-          out.push(SHIELD_OPEN)
-          
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
+            if (j - i >= 3) {
+              out.push(SHIELD_OPEN)
+              let k = i
+              while (k < j) {
+                out.push(lines.at(k))
+                k += 1
+              }
+              out.push(FENCE)
+              i = j
+              continue
             }
-          out.push(FENCE)
-          i = j
-          continue
+          }
+          if (ln.startsWith('{') && ln.endsWith('}') && ln.includes(':') && i + 2 < n) {
+            let j = i + 1
+            while (j < n) {
+              const row = lines.at(j).trim()
+              if (!row.startsWith('{') || !row.endsWith('}') || !row.includes(':')) break
+              j += 1
+            }
+            if (j - i >= 3) {
+              out.push(SHIELD_OPEN)
+              let k = i
+              while (k < j) {
+                out.push(lines.at(k))
+                k += 1
+              }
+              out.push(FENCE)
+              i = j
+              continue
+            }
+          }
+          out.push(rawLn)
+          i += 1
         }
+        parts.splice(pIdx, 1, out.join('\n'))
       }
-      out.push(lines.at(i))
-      i += 1
+      pIdx += 1
     }
-    return out.join('\n')
+    return parts.join('')
   }
-
-  function shieldStructuredDataSpans(text) {
-    const lines = text.split('\n')
-    const n = lines.length
-    const out = new Array()
-    let i = 0
-    while (i < n) {
-      const ln = lines.at(i).trim()
-      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
-        const commaCount = (ln.match(/,/g) || new Array()).length
-        if (commaCount >= 2) {
-          let j = i + 1
-          while (j < n) {
-            const row = lines.at(j).trim()
-            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
-            j += 1
-          }
-          if (j - i >= 3) {
-            out.push(SHIELD_OPEN)
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
-            }
-            out.push(FENCE)
-            i = j
-            continue
-          }
-        }
-      }
-      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
-        let j = i + 1
-        while (j < n) {
-          const row = lines.at(j).trim()
-          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
-          j += 1
-        }
-        if (j - i >= 3) {
-          out.push(SHIELD_OPEN)
-          let k = i
-          while (k < j) {
-            out.push(lines.at(k))
-            k++
-          }
-          out.push(FENCE)
-          i = j
-          continue
-        }
-      }
-      out.push(lines.at(i))
-      i += 1
-    }
-    return out.join('\n')
-  }
-
-  function shieldStructuredDataSpans(text) {
-    const lines = text.split('\n')
-    const n = lines.length
-    const out = new Array()
-    let i = 0
-    while (i < n) {
-      const ln = lines.at(i).trim()
-      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
-        const commaCount = (ln.match(/,/g) || new Array()).length
-        if (commaCount >= 2) {
-          let j = i + 1
-          while (j < n) {
-            const row = lines.at(j).trim()
-            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
-            j += 1
-          }
-          if (j - i >= 3) {
-            out.push(SHIELD_OPEN)
-            let k = i
-            while (k < j) {
-              out.push(lines.at(k))
-              k++
-            }
-            out.push(FENCE)
-            i = j
-            continue
-          }
-        }
-      }
-      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
-        let j = i + 1
-        while (j < n) {
-          const row = lines.at(j).trim()
-          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
-          j += 1
-        }
-        if (j - i >= 3) {
-          out.push(SHIELD_OPEN)
-          let k = i
-          while (k < j) {
-            out.push(lines.at(k))
-            k++
-          }
-          out.push(FENCE)
-          i = j
-          continue
-        }
-      }
-      out.push(lines.at(i))
-      i += 1
-    }
-    return out.join('\n')
-  }
-
   function partitionAndShield(normText, includeStructured) {
     const router = root.Waterbrr && root.Waterbrr.router
     if (!router) return { text: normText, hasLogsBlock: false }
