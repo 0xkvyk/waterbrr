@@ -747,28 +747,45 @@ void function initWaterbrrChromaMorph(root) {
     let pIdx = 0
     while (pIdx < parts.length) {
       let chunk = parts.at(pIdx)
-      if (!chunk.startsWith(FENCE)) {
+      if (chunk && !chunk.startsWith(FENCE)) {
         chunk = transcodeJsonlBlocks(chunk, strippedForQuery, openTag, closeTag)
-        if (!chunk.includes(FENCE)) {
-          const span = findTopLevelJsonArraySpan(chunk)
-          if (span) {
-            const candidate = chunk.slice(span.start, span.end + 1)
-            const outsideQuery = (chunk.slice(0, span.start) + ' ' + chunk.slice(span.end + 1)).trim()
-            if (!FORMAT_GUARD_RE.test(outsideQuery)) {
-              const morphed = tryTranscodeJsonString(candidate, outsideQuery)
-              if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
-                chunk = (chunk.slice(0, span.start) + openTag + morphed + closeTag + chunk.slice(span.end + 1)).trim()
+        const subParts = chunk.split(new RegExp('\x28' + FENCE + '[\\s\\S]*?' + FENCE + '\x29', 'g'))
+        let sIdx = 0
+        while (sIdx < subParts.length) {
+          let sub = subParts.at(sIdx)
+          if (sub && !sub.startsWith(FENCE)) {
+            const span = findTopLevelJsonArraySpan(sub)
+            if (span) {
+              const candidate = sub.slice(span.start, span.end + 1)
+              const otherUnshielded = subParts.filter((p, idx) => idx !== sIdx && !p.startsWith(FENCE)).join(' ')
+              const outsideQuery = (sub.slice(0, span.start) + ' ' + sub.slice(span.end + 1) + ' ' + otherUnshielded).trim()
+              if (!FORMAT_GUARD_RE.test(outsideQuery)) {
+                const morphed = tryTranscodeJsonString(candidate, outsideQuery)
+                if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
+                  sub = sub.slice(0, span.start) + openTag + morphed + closeTag + sub.slice(span.end + 1)
+                  if (subParts.length === 1) sub = sub.trim()
+                }
               }
             }
+            const tblParts = sub.split(new RegExp('\x28' + FENCE + '[\\s\\S]*?' + FENCE + '\x29', 'g'))
+            let tIdx = 0
+            while (tIdx < tblParts.length) {
+              const tp = tblParts.at(tIdx)
+              if (tp && !tp.startsWith(FENCE)) {
+                tblParts.splice(tIdx, 1, transcodePipeAndTsvTables(tp, strippedForQuery, openTag, closeTag))
+              }
+              tIdx += 1
+            }
+            subParts.splice(sIdx, 1, tblParts.join(''))
           }
+          sIdx += 1
         }
-        chunk = transcodePipeAndTsvTables(chunk, strippedForQuery, openTag, closeTag)
+        chunk = subParts.join('')
         parts.splice(pIdx, 1, chunk)
       }
       pIdx += 1
     }
     working = parts.join('')
-
     const saved = beforeAll - estimateTok(working)
     if (saved < 8) return { text: promptText, savedTokens: 0, changed: false }
     return { text: working, savedTokens: saved, changed: true }
