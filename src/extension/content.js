@@ -631,6 +631,7 @@ function installInterceptors() {
                   globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
                   refreshStats()
                 })
+                .catch(() => {})
                 .finally(() => {
                   setTimeout(() => { state.isInternalWrite = false }, 80)
                 })
