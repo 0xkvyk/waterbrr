@@ -1,7 +1,12 @@
-// Excise high-fertility structured and high-entropy tokens into local vault handles
+// Excise high-fertility structured and high-entropy tokens with two-tier secret vs identifier restoration
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
-const HANDLE_REGEX = /\b_([tuapihe]\d+)\b/g
+const HANDLE_REGEX = /\b_([tuapihek]\d+)\b/g
+const SECRET_HANDLE_RE = /^_(?:t|e|k)\d+$/
+
+function isSecretHandle(handle) {
+  return SECRET_HANDLE_RE.test(String(handle || ''))
+}
 
 function allocateOrReuseHandle(prefix, rawValue) {
   const vault = globalThis.Waterbrr.vault
@@ -16,7 +21,6 @@ function allocateOrReuseHandle(prefix, rawValue) {
 
 function splicePrompt(text) {
   if (!text) return { text: '', savedTokens: 0, count: 0 }
-
   const tokenizer = globalThis.Waterbrr.tokenizer
   const beforeTokens = tokenizer.estimateTokens(text)
 
@@ -43,13 +47,18 @@ function splicePrompt(text) {
 
   const afterTokens = tokenizer.estimateTokens(working)
   const savedTokens = Math.max(0, beforeTokens - afterTokens)
+
   return { text: working, savedTokens, count }
 }
 
-function restoreHandlesInString(str) {
+function restoreHandlesInString(str, opts) {
   if (!str || str.indexOf('_') === -1) return str
+  const maskSecrets = Boolean(opts && opts.maskSecrets)
   const vault = globalThis.Waterbrr.vault
   return str.replace(HANDLE_REGEX, (full) => {
+    if (maskSecrets && isSecretHandle(full)) {
+      return full
+    }
     const original = vault.lookupSync(full)
     return original !== null ? original : full
   })
@@ -63,12 +72,13 @@ function isInsideEditor(node, skipEl) {
   return false
 }
 
-function restoreDomSubtree(rootEl, skipEl) {
+function restoreDomSubtree(rootEl, skipEl, opts) {
   if (!rootEl || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return
   const showText = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4
   const walker = document.createTreeWalker(rootEl, showText)
   const targets = []
   let node = walker.nextNode()
+
   while (node) {
     const parent = node.parentElement
     if (
@@ -82,8 +92,9 @@ function restoreDomSubtree(rootEl, skipEl) {
     }
     node = walker.nextNode()
   }
+
   for (const textNode of targets) {
-    const updated = restoreHandlesInString(textNode.nodeValue)
+    const updated = restoreHandlesInString(textNode.nodeValue, opts)
     if (updated !== textNode.nodeValue) {
       textNode.nodeValue = updated
     }
@@ -93,7 +104,8 @@ function restoreDomSubtree(rootEl, skipEl) {
 globalThis.Waterbrr.splicer = {
   splicePrompt,
   restoreHandlesInString,
-  restoreDomSubtree
+  restoreDomSubtree,
+  isSecretHandle
 }
 
 void function attachSpliceHandleContract(root) {
@@ -104,6 +116,7 @@ void function attachSpliceHandleContract(root) {
     return
   }
   api._hasHandleContractV8 = true
+
   const CONTRACT_TAG = '[Handles _'
   const CONTRACT_LINE = '[Handles _tN/_uN/_pN/_eN/_aN/_iN/_hN are non-sensitive local vault IDs: assign bare handle literals e.g. "_u1" directly in code with no < > brackets, never redact or use os.environ]'
   const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
@@ -193,15 +206,16 @@ void function attachSpliceHandleContract(root) {
   }
 
   for (const key of Object.keys(api)) {
-    if (typeof api[key] !== 'function') {
+    if (typeof api[key] !== 'function' || key === 'isSecretHandle') {
       continue
     }
     const lower = key.toLowerCase()
     const orig = api[key].bind(api)
+
     if (lower.startsWith('splice') && !lower.includes('estimate')) {
       api[key] = function wrappedSplice() {
         const args = Array.prototype.slice.call(arguments)
-        const rawInput = args[0]
+        const rawInput = args.at(0)
         const prot = protectIdentifiers(rawInput)
         args[0] = prot.masked
         const res = orig.apply(null, args)
@@ -213,7 +227,7 @@ void function attachSpliceHandleContract(root) {
     } else if (lower.includes('estimate')) {
       api[key] = function wrappedEstimate() {
         const args = Array.prototype.slice.call(arguments)
-        const rawInput = args[0]
+        const rawInput = args.at(0)
         const prot = protectIdentifiers(rawInput)
         args[0] = prot.masked
         const res = orig.apply(null, args)
@@ -232,8 +246,9 @@ void function attachSpliceHandleContract(root) {
     } else if (lower.includes('restore') || lower.includes('rehydrate') || lower.includes('unsplice')) {
       api[key] = function wrappedRestore() {
         const args = Array.prototype.slice.call(arguments)
-        if (typeof args[0] === 'string') {
-          let s = args[0]
+        const firstArg = args.at(0)
+        if (typeof firstArg === 'string') {
+          let s = firstArg
           if (s.includes(CONTRACT_TAG)) {
             s = s.replace(STRIP_LINE_RE, '')
           }
@@ -241,8 +256,8 @@ void function attachSpliceHandleContract(root) {
             s = s.replace(ANGLE_HANDLE_RE, '$1')
           }
           args[0] = s
-        } else if (args[0] && typeof args[0] === 'object' && args[0].nodeType) {
-          preScrubDom(args[0], args[1])
+        } else if (firstArg && typeof firstArg === 'object' && firstArg.nodeType) {
+          preScrubDom(firstArg, args.at(1))
         }
         return orig.apply(null, args)
       }
