@@ -121,11 +121,13 @@ const IDE_CLIPBOARD_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
 function shouldInterceptHtmlClipboard(htmlClip, plainClip) {
   const pt = String(plainClip || '').trim()
-  if (pt.startsWith("```") || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
+  if (pt.startsWith(FENCE_SIG) || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
   if (/^data:text\/html/i.test(pt) || /<(?:nav|article|footer|table|div\s+style=)/i.test(pt)) return true
   if (!htmlClip || htmlClip.length < 80 || IDE_CLIPBOARD_RE.test(htmlClip)) return false
+  if (/<pre\b/i.test(htmlClip) && !/<table\b/i.test(htmlClip)) return false
   return WEB_DOM_SIGNAL_RE.test(htmlClip)
-}function normComposerText(s) {
+}
+function normComposerText(s) {
   return String(s || '').replace(/[\u200B-\u200F\uFEFF\u00A0\s]+/g, ' ').trim()
 }
 
@@ -603,11 +605,14 @@ function installInterceptors() {
           const htmlClip = e.clipboardData.getData('text/html') || ''
           const plainClip = e.clipboardData.getData('text/plain') || ''
           if (shouldInterceptHtmlClipboard(htmlClip, plainClip)) {
-            const cleanedDom = globalThis.Waterbrr.xylem.extractSemanticText(htmlClip, plainClip)
+            const ptTrim = plainClip.trim()
+            const plainIsRawHtml = /^data:text\/html/i.test(ptTrim) || /<(?:nav|article|footer|table|div\s+style=)/i.test(ptTrim)
+            const effectiveHtml = plainIsRawHtml ? ptTrim.replace(/^data:text\/html[^,]*,/i, '') : htmlClip
+            const cleanedDom = globalThis.Waterbrr.xylem.extractSemanticText(effectiveHtml, plainIsRawHtml ? '' : plainClip)
             const tokApi = globalThis.Waterbrr.tokenizer
-            const baseTok = plainClip.trim() ? tokApi.estimateTokens(plainClip) : tokApi.estimateTokens(htmlClip)
+            const baseTok = ptTrim ? tokApi.estimateTokens(plainClip) : tokApi.estimateTokens(effectiveHtml)
             const cleanTok = tokApi.estimateTokens(cleanedDom)
-            const hasThreat = HIDDEN_CSS_THREAT_RE.test(htmlClip) && cleanedDom.trim() !== plainClip.trim()
+            const hasThreat = HIDDEN_CSS_THREAT_RE.test(effectiveHtml) && cleanedDom.trim() !== ptTrim
             const netDomSaved = Math.max(0, baseTok - cleanTok)
             if (cleanedDom && cleanedDom.trim() && (netDomSaved >= 6 || hasThreat)) {
               e.preventDefault()
