@@ -536,6 +536,7 @@ function extractClipboardImage(clipboardData) {
 }
 
 function installInterceptors() {
+  globalThis._wbContentOwnsPaste = true
   document.addEventListener(
     'input',
     (e) => {
