@@ -1,4 +1,4 @@
-// FoveaPack: 2D foveal contrast cropper with interior dead-band seam compaction
+// FoveaPack: 2D foveal contrast cropper with fast uniform-block skip and interior dead-band compaction
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 function getHostTileSpecs() {
@@ -14,34 +14,85 @@ function estimatePatchTokens(w, h, tile) {
   return Math.max(1, Math.round(cols * rows * 0.52))
 }
 
-function maxRgbDiff(data, idxA, idxB) {
-  const dr = Math.abs(data[idxA] - data[idxB])
-  const dg = Math.abs(data[idxA + 1] - data[idxB + 1])
-  const db = Math.abs(data[idxA + 2] - data[idxB + 2])
-  return Math.max(dr, dg, db)
-}
-
 function isTileFoveal(data, width, height, bx, by, blockSize) {
   const endX = Math.min(width - 2, bx + blockSize)
   const endY = Math.min(height - 2, by + blockSize)
+  if (bx >= endX || by >= endY) return false
+
+  // Fast uniform-background skip: check coarse 2px grid + 1 odd-parity pixel for checkerboards
+  const baseIdx = (by * width + bx) * 4
+  const r0 = data[baseIdx]
+  const g0 = data[baseIdx + 1]
+  const b0 = data[baseIdx + 2]
+  const oddIdx = baseIdx + 4
+  let uniform =
+    Math.abs(data[oddIdx] - r0) <= 10 &&
+    Math.abs(data[oddIdx + 1] - g0) <= 10 &&
+    Math.abs(data[oddIdx + 2] - b0) <= 10
+
+  if (uniform) {
+    let sy = by
+    while (sy < endY && uniform) {
+      const rowBase = sy * width
+      let sx = bx
+      while (sx < endX) {
+        const p = (rowBase + sx) * 4
+        if (
+          Math.abs(data[p] - r0) > 10 ||
+          Math.abs(data[p + 1] - g0) > 10 ||
+          Math.abs(data[p + 2] - b0) > 10
+        ) {
+          uniform = false
+          break
+        }
+        sx += 2
+      }
+      sy += 2
+    }
+    if (uniform) return false
+  }
+
   let dxHits = 0
   let dyHits = 0
   const edgeTol = 15
-
   let y = by
   while (y < endY) {
+    const rowOff = y * width
+    const nextRowOff = (y + 1) * width
+    const twoRowOff = (y + 2) * width
     let x = bx
     while (x < endX) {
-      const idx = (y * width + x) * 4
-      const rightIdx = (y * width + (x + 2)) * 4
-      const downIdx = ((y + 2) * width + x) * 4
+      const idx = (rowOff + x) * 4
+      const r = data[idx]
+      const g = data[idx + 1]
+      const b = data[idx + 2]
 
-      if (maxRgbDiff(data, idx, rightIdx) > edgeTol) {
+      const rIdx1 = idx + 4
+      const rIdx2 = idx + 8
+      if (
+        Math.abs(r - data[rIdx1]) > edgeTol ||
+        Math.abs(g - data[rIdx1 + 1]) > edgeTol ||
+        Math.abs(b - data[rIdx1 + 2]) > edgeTol ||
+        Math.abs(r - data[rIdx2]) > edgeTol ||
+        Math.abs(g - data[rIdx2 + 1]) > edgeTol ||
+        Math.abs(b - data[rIdx2 + 2]) > edgeTol
+      ) {
         dxHits += 1
       }
-      if (maxRgbDiff(data, idx, downIdx) > edgeTol) {
+
+      const dIdx1 = (nextRowOff + x) * 4
+      const dIdx2 = (twoRowOff + x) * 4
+      if (
+        Math.abs(r - data[dIdx1]) > edgeTol ||
+        Math.abs(g - data[dIdx1 + 1]) > edgeTol ||
+        Math.abs(b - data[dIdx1 + 2]) > edgeTol ||
+        Math.abs(r - data[dIdx2]) > edgeTol ||
+        Math.abs(g - data[dIdx2 + 1]) > edgeTol ||
+        Math.abs(b - data[dIdx2 + 2]) > edgeTol
+      ) {
         dyHits += 1
       }
+
       if (dxHits >= 2 && dyHits >= 2) {
         return true
       }
@@ -105,6 +156,7 @@ async function optimizeImageFile(file) {
   if (!file || typeof createImageBitmap !== 'function') {
     return { file, savedTokens: 0, changed: false }
   }
+
   const { tile, maxSide } = getHostTileSpecs()
   let bitmap = null
   try {
@@ -115,6 +167,7 @@ async function optimizeImageFile(file) {
   if (!bitmap || !bitmap.width || !bitmap.height) {
     return { file, savedTokens: 0, changed: false }
   }
+
   const origW = bitmap.width
   const origH = bitmap.height
 
