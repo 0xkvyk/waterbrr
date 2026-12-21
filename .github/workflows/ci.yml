@@ -28,6 +28,8 @@ jobs:
         run: node tests/run-tests.mjs
       - name: Run SubMod-Operon 4-gate suite
         run: node tests/unit/submod-operon.test.mjs
+      - name: Run Stage-2 Vault Isolation & Two-Tier Secret suite
+        run: node tests/unit/vault-isolation.test.mjs
       - name: Run benchmark suite
         run: |
           node benchmarks/run-bench.mjs | tee bench_summary.md
