@@ -357,6 +357,7 @@ void function initWaterbrrXylem(root) {
   if (typeof document !== 'undefined' && !root._wbXylemPasteBound) {
     root._wbXylemPasteBound = true
     document.addEventListener('paste', (e) => {
+      if (root._wbContentOwnsPaste) return
       try {
         const wb = root.Waterbrr || {}
         const cd = e.clipboardData
