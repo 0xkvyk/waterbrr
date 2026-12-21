@@ -40,14 +40,13 @@ void function initSubModOperon(root) {
   const PUNCT_SPACE_RE = new RegExp('\\s+([,.\\x3b!?])', 'g')
 
   const BPE_PHRASE_CONTRACTIONS = [
-    [/\bdue\s+to\s+the\s+fact\s+that\b/gi, 'because'], [/\bin\s+spite\s+of\s+the\s+fact\s+that\b/gi, 'although'],
+    [/\bdue\s+to\s+the\s+fact\s+that\b/gi, 'because'],
+    [/\bin\s+spite\s+of\s+the\s+fact\s+that\b/gi, 'although'],
     [/\bin\s+the\s+event\s+that\b/gi, 'if'],
-    [/\bin\s+order\s+to\b/gi, 'to'],
-    [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'],
-    [/\bat\s+this\s+point\s+in\s+time\b/gi, 'now'],
+    [/\bin\s+order\s+to\b/gi, 'to'], [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'], [/\bat\s+this\s+point\s+in\s+time\b/gi, 'now'],
     [/\bwith\s+regard\s+to\b/gi, 'regarding'],
     [/\bin\s+accordance\s+with\b/gi, 'per'],
- [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
+    [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
     [/\bis\s+able\s+to\b/gi, 'can']
   ]
 
@@ -150,7 +149,9 @@ void function initSubModOperon(root) {
     for (const r of raw) {
       if (!STOPWORDS.has(r)) {
         const st = stemWordCached(r, stemCache)
-        out.push({ raw: r, stem: st, canon: CANON_SYNONYMS.get(r) || CANON_SYNONYMS.get(st) || st })
+        const canonBase = CANON_SYNONYMS.get(r) || r
+        const canon = canonBase === r ? st : stemWordCached(canonBase, stemCache)
+        out.push({ raw: r, stem: st, canon })
       }
     }
     return out
@@ -563,7 +564,7 @@ void function initSubModOperon(root) {
 
     const sents = records.filter((r) => r.type === 'sent')
     const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 ? 2 : s.text.split(/\s+/).length), 0)
-    if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 68)) {
+    if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 55)) {
       return null
     }
     if (sents.length < 2) return null
@@ -691,8 +692,19 @@ void function initSubModOperon(root) {
     const isBroadQuery = activeQ.length <= 1 || mode === 'safe'
 
     const coveredStems = new Set()
+    const coveredQ = new Set()
+    const coveredHeadings = new Set()
     const lockedSents = []
     let keptCount = 0
+
+    const recordSentenceCoverage = (sentObj) => {
+      for (const st of sentObj.uniqStems) coveredStems.add(st)
+      for (const qi of sentObj.bodyQHits) coveredQ.add(qi)
+      if (sentObj.heading) {
+        coveredHeadings.add(sentObj.heading)
+        for (const qi of sentObj.headQHits) coveredQ.add(qi)
+      }
+    }
 
     for (const bs of bodySents) {
       if (!bs.inv.isNormativeRule) continue
@@ -702,7 +714,7 @@ void function initSubModOperon(root) {
         bs.keep = true
         lockedSents.push(bs)
         keptCount += 1
-        for (const st of bs.uniqStems) coveredStems.add(st)
+        recordSentenceCoverage(bs)
       }
     }
 
@@ -737,13 +749,16 @@ void function initSubModOperon(root) {
         let beaconGain = 0
         for (const qi of bs.bodyQHits) {
           const qt = activeQ[qi]
-          const boost = coveredStems.has(qt.stem) ? 0.55 : 1.85
+          const boost = coveredQ.has(qi) ? 0.55 : 1.85
           beaconGain += qt.idf * 2.6 * boost
         }
-        for (const qi of bs.headQHits) {
-          const qt = activeQ[qi]
-          const boost = coveredStems.has(qt.stem) ? 0.55 : 1.85
-          beaconGain += qt.idf * 0.85 * boost
+        if (bs.heading && !coveredHeadings.has(bs.heading)) {
+          for (const qi of bs.headQHits) {
+            if (!coveredQ.has(qi)) {
+              const qt = activeQ[qi]
+              beaconGain += qt.idf * 0.85
+            }
+          }
         }
 
         if (!allowPureCoverage && beaconGain <= 0) continue
@@ -761,7 +776,7 @@ void function initSubModOperon(root) {
       if (!bestSent || bestGain <= 0.08) break
       bestSent.keep = true
       keptCount += 1
-      for (const st of bestSent.uniqStems) coveredStems.add(st)
+      recordSentenceCoverage(bestSent)
     }
 
     if (keptCount === 0) {
