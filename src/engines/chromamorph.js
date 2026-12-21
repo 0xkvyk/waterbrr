@@ -225,7 +225,7 @@ void function initWaterbrrChromaMorph(root) {
       if ((lk === 'status' || lk === 'code' || lk === 'status_code') && Number(v) >= 400) {
         return true
       }
-      if (typeof v === 'string' && v.length <= 512 && /(?:^|[^a-z0-9])(?:error|err|fail|failed|failure|fatal|timeout|exception|denied|breach|unhealthy|degraded|halted|overdue)(?:$|[^a-z0-9])/i.test(v)) {
+      if (typeof v === 'string' && v.length <= 512 && /\b(?:error|err|fail|failed|failure|fatal|timeout|exception|denied|breach|unhealthy|degraded|halted|overdue)\b/i.test(v.replace(/_/g, ' '))) {
         return true
       }
     }
