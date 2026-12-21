@@ -47,7 +47,8 @@ void function initSubModOperon(root) {
   const NEGATION_RE = /(?:\b(?:never|not|no|none|neither|nor|cannot|can't|won't|shouldn't|mustn't|unless|except|without|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|deny|denied|zero)\b|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
   const STRICT_MODAL_RE = /(?:\b(?:must|shall|mandatory|require|requires|required|strictly|only|always)\b|[<>!=]=|\u5FC5\u987B|\u5FC5\u9808|\u4E25\u7981|\u7981\u6B62|\u3066\u306F\u306A\u3089\u306A\u3044)/i
   const NORMATIVE_RULE_RE = /(?:\b(?:must|never|shall|cannot|can't|won't|shouldn't|mustn't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|mandatory|strictly|requires|require|unless)\b|[<>!=]=|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u5FC5\u987B|\u5FC5\u9808|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
-  const CONDITIONAL_GUARD_RE = /(?:\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b|\u9664\u975E|\u306A\u3044\u9650\u308A)/i  const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
+  const CONDITIONAL_GUARD_RE = /(?:\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b|\u9664\u975E|\u306A\u3044\u9650\u308A)/i
+  const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
   const ANAPHORA_START_RE = /^(?:He|She|They|It|This|These|That|Those|Such|His|Her|Their|Its|However)\b/
   const NUMBER_ATOM_RE = /[$\u00A5\uFFE5]\d+(?:\.\d+)?|\b\d+(?:\.\d+)?%?(?=[a-z]{0,4}\b)|\d+(?:\.\d+)?%?(?=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\u3002\uFF0C\uFF01\uFF1F]|$)/giu
   const CODE_ATOM_RE = /`[^`]+`|_[a-z]\d+\b|\b[a-z]+_[a-z0-9_]+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/g
