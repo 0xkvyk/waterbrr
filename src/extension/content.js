@@ -94,6 +94,8 @@ void function initWbSafeStorage(root) {
 
 const state = {
   enabled: true,
+  compressionMode: 'balanced',
+  maskSecretsInDom: true,
   savedTotal: 0,
   lastActionNote: '',
   pill: null,
@@ -107,10 +109,26 @@ const state = {
   isInternalUpload: false,
   imageNoteUntil: 0,
   pendingSentRaw: null,
-  lastOptimizedSnapshot: ''
+  lastOptimizedSnapshot: '',
+  lastSeenHref: typeof location !== 'undefined' && location ? location.href : ''
 }
 
 const DOT = ' \u00B7 '
+
+function normComposerText(s) {
+  return String(s || '').replace(/[\u200B-\u200F\uFEFF\u00A0\s]+/g, ' ').trim()
+}
+
+function syncRouteSessionPromotion() {
+  if (typeof location === 'undefined' || !location) return
+  if (location.href !== state.lastSeenHref) {
+    state.lastSeenHref = location.href
+    const v = globalThis.Waterbrr && globalThis.Waterbrr.vault
+    if (v && typeof v.promotePendingScope === 'function') {
+      v.promotePendingScope()
+    }
+  }
+}
 
 function computeCombinedTrimmable(raw) {
   if (!raw) return 0
@@ -118,7 +136,7 @@ function computeCombinedTrimmable(raw) {
     return 0
   }
   const before = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
-  const pruned = globalThis.Waterbrr.pruner.pruneText(raw).text
+  const pruned = globalThis.Waterbrr.pruner.pruneText(raw, { mode: state.compressionMode }).text
   const diffRes = globalThis.Waterbrr.differ.previewDiff(pruned)
   const afterDiff = diffRes.savedTokens > 0 ? diffRes.text : pruned
   const spliceSavings = globalThis.Waterbrr.tokenizer.estimateTrimmableTokens(afterDiff)
@@ -156,8 +174,10 @@ function renderPill(text, trimmable) {
     if (state.compactBtn) state.compactBtn.style.display = 'none'
     return
   }
+
   const clean = (text || '').trim()
   const tokens = globalThis.Waterbrr.tokenizer.estimateTokens(clean)
+
   if (tokens === 0) {
     if (state.lastActionNote) {
       state.pill.textContent = 'waterbrr' + DOT + state.lastActionNote
@@ -171,6 +191,7 @@ function renderPill(text, trimmable) {
     }
     return
   }
+
   if (trimmable > 0) {
     state.pill.textContent = 'waterbrr' + DOT + tokens + ' tok (-' + trimmable + ' ready)'
     state.pill.style.color = '#38bdf8'
@@ -184,6 +205,7 @@ function renderPill(text, trimmable) {
 }
 
 function refreshStats() {
+  syncRouteSessionPromotion()
   const el = globalThis.Waterbrr.adapters.findComposer()
   const raw = globalThis.Waterbrr.adapters.readComposerText(el)
   const trimmable = computeCombinedTrimmable(raw)
@@ -191,13 +213,44 @@ function refreshStats() {
   syncChrysalisChip()
 }
 
+async function commitWithFailOpenGuard(adapters, el, targetText, fallbackRaw) {
+  let timedOut = false
+  let timerId = null
+  try {
+    await Promise.race([
+      Promise.resolve(adapters.writeComposerText(el, targetText)),
+      new Promise((resolve) => {
+        timerId = setTimeout(() => {
+          timedOut = true
+          resolve()
+        }, 150)
+      })
+    ])
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId)
+    }
+  }
+  if (timedOut) return false
+  const actual = adapters.readComposerText(el)
+  if (!actual || !actual.trim()) {
+    await Promise.resolve(adapters.writeComposerText(el, fallbackRaw))
+    return false
+  }
+  const nActual = normComposerText(actual)
+  return nActual === normComposerText(targetText) || nActual !== normComposerText(fallbackRaw)
+}
+
 async function optimizeComposerNow(commitToHistory) {
   if (!state.enabled || state.isInternalWrite) return false
+  syncRouteSessionPromotion()
   const adapters = globalThis.Waterbrr.adapters
   const el = adapters.findComposer()
   if (!el) return false
+
   const raw = adapters.readComposerText(el).trimEnd()
   if (!raw) return false
+
   if (state.lastOptimizedSnapshot && raw.trim() === state.lastOptimizedSnapshot) {
     if (commitToHistory) {
       globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
@@ -209,51 +262,63 @@ async function optimizeComposerNow(commitToHistory) {
     }
     return false
   }
+
   const beforeTokens = globalThis.Waterbrr.tokenizer.estimateTokens(raw)
-  const pruneRes = globalThis.Waterbrr.pruner.pruneText(raw)
+  const pruneRes = globalThis.Waterbrr.pruner.pruneText(raw, { mode: state.compressionMode })
   let working = pruneRes.text
+
   const diffRes = globalThis.Waterbrr.differ.previewDiff(working)
   if (diffRes.savedTokens > 0) {
     working = diffRes.text
   }
+
   const spliceRes = globalThis.Waterbrr.splicer.splicePrompt(working)
   if (spliceRes.savedTokens > 0) {
     working = spliceRes.text
   }
+
   const afterTokens = globalThis.Waterbrr.tokenizer.estimateTokens(working)
   const totalSaved = Math.max(0, beforeTokens - afterTokens)
+
   if (totalSaved <= 0 || working === raw) {
     return false
   }
-  if (commitToHistory) {
-    globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
-    state.pendingSentRaw = null
-    state.lastOptimizedSnapshot = ''
-    state.undoRaw = null
-    state.undoSaved = 0
-  } else {
-    state.pendingSentRaw = raw
-    state.lastOptimizedSnapshot = working.trim()
-    state.undoRaw = raw
-    state.undoSaved = totalSaved
-    state.undoReturnHref = null
-  }
+
   state.isInternalWrite = true
+  let committedOk = false
   try {
-    await adapters.writeComposerText(el, working)
-    state.savedTotal += totalSaved
-    let label = 'trimmed'
-    if (diffRes.savedTokens > 0) label = 'diffed'
-    else if (spliceRes.savedTokens > 0) label = 'spliced'
-    state.lastActionNote = '-' + totalSaved + ' ' + label
-    globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
-    renderPill(working, 0)
+    committedOk = await commitWithFailOpenGuard(adapters, el, working, raw)
+    if (committedOk) {
+      if (commitToHistory) {
+        globalThis.Waterbrr.differ.recordSentPrompt(state.pendingSentRaw || raw)
+        state.pendingSentRaw = null
+        state.lastOptimizedSnapshot = ''
+        state.undoRaw = null
+        state.undoSaved = 0
+      } else {
+        state.pendingSentRaw = raw
+        state.lastOptimizedSnapshot = working.trim()
+        state.undoRaw = raw
+        state.undoSaved = totalSaved
+        state.undoReturnHref = null
+      }
+      state.savedTotal += totalSaved
+      let label = 'trimmed'
+      if (diffRes.savedTokens > 0) label = 'diffed'
+      else if (spliceRes.savedTokens > 0) label = 'spliced'
+      state.lastActionNote = '-' + totalSaved + ' ' + label
+      globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
+      renderPill(working, 0)
+    } else if (commitToHistory) {
+      globalThis.Waterbrr.differ.recordSentPrompt(raw)
+    }
   } finally {
     setTimeout(() => {
       state.isInternalWrite = false
     }, 80)
   }
-  return true
+
+  return committedOk
 }
 
 async function handleUndoClick() {
@@ -261,9 +326,11 @@ async function handleUndoClick() {
   const adapters = globalThis.Waterbrr.adapters
   const el = adapters.findComposer()
   if (!el) return
+
   const restoreTarget = state.undoRaw
   const returnHref = state.undoReturnHref
   const rollbackSaved = state.undoSaved || 0
+
   state.undoRaw = null
   state.undoSaved = 0
   state.undoReturnHref = null
@@ -272,6 +339,7 @@ async function handleUndoClick() {
   state.lastActionNote = ''
   state.savedTotal = Math.max(0, state.savedTotal - rollbackSaved)
   globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
+
   state.isInternalWrite = true
   try {
     await adapters.writeComposerText(el, restoreTarget)
@@ -359,10 +427,12 @@ function handleCompactThreadClick() {
   if (!state.enabled || !globalThis.Waterbrr.chrysalis) return
   const audit = globalThis.Waterbrr.chrysalis.inspectCurrentThread(document, location.hostname)
   if (!audit || !audit.eligible || !audit.capsule) return
+
   const readyPrompt = audit.capsule + '\n\nFollow-up question: '
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     navigator.clipboard.writeText(readyPrompt).catch(() => {})
   }
+
   const adapters = globalThis.Waterbrr.adapters
   const oldEditorRef = adapters.findComposer()
   const sourceHref = location.href
@@ -372,6 +442,7 @@ function handleCompactThreadClick() {
     sourceHref,
     ts: Date.now()
   }
+
   globalThis.wbSafeStorageLocal.set({ pendingChrysalis: payload }, () => {
     const newChatEl = findNewChatControl()
     if (newChatEl) {
@@ -491,6 +562,7 @@ function installInterceptors() {
     (e) => {
       if (state.isInternalWrite || state.isInternalUpload) return
       const targetEl = (e && e.target && globalThis.Waterbrr.adapters.trackEditableTarget(e.target)) || globalThis.Waterbrr.adapters.findComposer()
+
       if (state.enabled && e.clipboardData) {
         const imgFile = extractClipboardImage(e.clipboardData)
         if (imgFile) {
@@ -511,6 +583,7 @@ function installInterceptors() {
           return
         }
       }
+
       state.lastOptimizedSnapshot = ''
       state.undoRaw = null
       state.undoSaved = 0
@@ -700,7 +773,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'waterbrr v0.7.2 · Click to preview trim · Shift+Click to toggle on/off'
+  pill.title = 'waterbrr v0.8.0 \u00B7 Click to preview trim \u00B7 Shift+Click to toggle on/off'
   Object.assign(pill.style, {
     padding: '5px 11px',
     borderRadius: '999px',
@@ -716,9 +789,11 @@ function mountPill() {
     userSelect: 'none',
     whiteSpace: 'nowrap'
   })
+
   pill.addEventListener('mousedown', (e) => {
     e.preventDefault()
   })
+
   pill.addEventListener('click', async (e) => {
     if (e.shiftKey) {
       state.enabled = !state.enabled
@@ -749,28 +824,44 @@ function mountPill() {
 
   globalThis.Waterbrr.vault.hydrateFromVault().then(() => {
     const composer = globalThis.Waterbrr.adapters.findComposer()
-    globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
+    globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer, { maskSecrets: state.maskSecretsInDom })
   })
 
-  globalThis.wbSafeStorageLocal.get(['enabled', 'savedTokens'], (res) => {
+  globalThis.wbSafeStorageLocal.get(['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom'], (res) => {
     if (typeof res.enabled === 'boolean') state.enabled = res.enabled
     if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
+    if (typeof res.compressionMode === 'string') state.compressionMode = res.compressionMode
+    if (typeof res.maskSecretsInDom === 'boolean') state.maskSecretsInDom = res.maskSecretsInDom
     refreshStats()
     syncChrysalisChip()
     setTimeout(tryInjectPendingChrysalis, 350)
   })
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes) => {
+      if (changes.enabled) state.enabled = Boolean(changes.enabled.newValue)
+      if (changes.compressionMode && typeof changes.compressionMode.newValue === 'string') {
+        state.compressionMode = changes.compressionMode.newValue
+      }
+      if (changes.maskSecretsInDom && typeof changes.maskSecretsInDom.newValue === 'boolean') {
+        state.maskSecretsInDom = changes.maskSecretsInDom.newValue
+      }
+      refreshStats()
+    })
+  }
 
   installInterceptors()
 
   let restoreScheduled = false
   let chrysalisTimer = null
   const observer = new MutationObserver(() => {
+    syncRouteSessionPromotion()
     if (!restoreScheduled && state.enabled && !state.isInternalWrite) {
       restoreScheduled = true
       requestAnimationFrame(() => {
         restoreScheduled = false
         const composer = globalThis.Waterbrr.adapters.findComposer()
-        globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer)
+        globalThis.Waterbrr.splicer.restoreDomSubtree(document.body, composer, { maskSecrets: state.maskSecretsInDom })
       })
     }
     if (!chrysalisTimer) {
@@ -780,6 +871,7 @@ function mountPill() {
       }, 600)
     }
   })
+
   observer.observe(document.body, { childList: true, subtree: true, characterData: true })
   setInterval(syncChrysalisChip, 2000)
 }
