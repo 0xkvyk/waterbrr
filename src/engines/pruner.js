@@ -33,7 +33,7 @@ const PHRASE_RULES = [
   [/\bthanks\s+in\s+advance[.!]*/gi, '']
 ]
 
-const WEB_FOOTER_LINE_REGEX = /^(?:\^\s*|v\s*·\s*t\s*·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+const WEB_FOOTER_LINE_REGEX = /^(?:\^\s*|v\s*Â·\s*t\s*Â·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
 const CITATION_RETRIEVED_REGEX = /\b(?:retrieved|archived\s+from\s+the\s+original\s+on)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
 const BIBLIO_SECTION_HEADER_REGEX = /^(?:references|notes|external\s+links|further\s+reading|see\s+also)(?:\s*\[edit\])?$/i
 
@@ -1241,5 +1241,35 @@ void function upgradePrunerWithOccamTriad(root) {
       }
       return applyResultShape(sampleOrig, raw0, 0)
     }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function upgradePrunerWithSubModOperon(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.pruner ? wb.pruner : null
+  if (!api || api._hasSubModOperonV080) return
+  api._hasSubModOperonV080 = true
+
+  if ((!wb.router || !wb.submodOperon) && typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+    try {
+      const fsMod = process.getBuiltinModule('node:fs')
+      const vmMod = process.getBuiltinModule('node:vm')
+      if (fsMod && vmMod) {
+        if (!wb.router && fsMod.existsSync('src/core/router.js')) {
+          vmMod.runInThisContext(fsMod.readFileSync('src/core/router.js', 'utf8'), { filename: 'src/core/router.js' })
+        }
+        if (!wb.submodOperon && fsMod.existsSync('src/core/submod-operon.js')) {
+          vmMod.runInThisContext(fsMod.readFileSync('src/core/submod-operon.js', 'utf8'), { filename: 'src/core/submod-operon.js' })
+        }
+      }
+    } catch (e) {}
+  }
+
+  const prevPruneText = api.pruneText.bind(api)
+  api.pruneText = function subModPruneText(raw, extraOpts) {
+    if (wb.submodOperon && typeof wb.submodOperon.compressPrompt === 'function') {
+      return wb.submodOperon.compressPrompt(raw, extraOpts, prevPruneText)
+    }
+    return prevPruneText(raw, extraOpts)
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
