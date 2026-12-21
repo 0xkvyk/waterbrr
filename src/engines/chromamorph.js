@@ -10,7 +10,7 @@ void function initWaterbrrChromaMorph(root) {
   const AGG_INTENT_RE = /\b(?:sum|total|average|avg|mean|median|count|how\s+many|min|minimum|lowest|smallest|max|maximum|highest|largest|overall|aggregate|across\s+all)\b/i
   const LIST_ALL_RE = /(?<!\b(?:across|of|over|in|for)\s)\b(?:list\s+(?:all|every)|show\s+(?:all|every)|keep\s+all|every\s+row|all\s+rows|full\s+table)\b/i
   const PK_COL_RE = /^(?:id|uuid|key|name|title|code|sku|shard|node|merchant|user|customer|service|host|region|date|time|timestamp)$/i
-  const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn)$/i
+  const NON_METRIC_COL_RE = /^(?:id|uuid|shard|index|idx|row|zip|zipcode|postal|postal_code|postcode|phone|tel|code|sku|account|account_id|ssn|isbn|status|status_code|http_status|state_code|port|version|ver)$/i
   const STATUS_COL_RE = /^(?:status|status_code|status_flag|state|error|error_msg|err|fault|ok|halt|failed|reason|severity|level|code)$/i
   const QUERY_STOP_RE = /^(?:the|and|for|with|from|that|this|what|when|where|which|who|whom|whose|why|how|are|was|were|been|being|have|has|had|does|did|can|could|will|would|should|into|onto|upon|over|under|between|among|through|during|before|after|above|below|across|within|without|about|against|all|any|both|each|more|most|other|some|such|than|too|very|just|also|only|exact|rows|row|table|json|data|items|list|show|give|find|tell|value|values|column|columns|field|fields|transactions|transaction|records|record|entries|objects)$/
 
@@ -125,7 +125,7 @@ void function initWaterbrrChromaMorph(root) {
       if (addedCols >= 6) {
         break
       }
-      if (NON_METRIC_COL_RE.test(k) || /(?:_id|Id|_zip|_code|_phone|_ref|_key)$/.test(k)) {
+      if (NON_METRIC_COL_RE.test(k) || /(?:_id|Id|_zip|_code|_phone|_ref|_key|_status|_port|_ver)$/.test(k)) {
         continue
       }
       let sum = 0
