@@ -5,7 +5,7 @@ void function initWaterbrrChromaMorph(root) {
   root.Waterbrr = root.Waterbrr || {}
 
   const FENCE = String.fromCharCode(96, 96, 96)
-  const FENCED_JSON_RE = new RegExp(FENCE + '(?:json)?\\s*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi')
+  const FENCED_JSON_RE = new RegExp(FENCE + '(json|jsonl|ndjson|csv|tsv)?[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'gi')
   const FORMAT_GUARD_RE = /\b(?:prettify|pretty-print|format\s+json|validate\s+json|keep\s+valid\s+json|convert\s+to\s+(?:yaml|xml|sql|typescript|schema)|translate|proofread|rewrite|verbatim)\b/i
   const AGG_INTENT_RE = /\b(?:sum|total|average|avg|mean|median|count|how\s+many|min|minimum|lowest|smallest|max|maximum|highest|largest|overall|aggregate|across\s+all)\b/i
   const LIST_ALL_RE = /(?<!\b(?:across|of|over|in|for)\s)\b(?:list\s+(?:all|every)|show\s+(?:all|every)|keep\s+all|every\s+row|all\s+rows|full\s+table)\b/i
@@ -125,7 +125,7 @@ void function initWaterbrrChromaMorph(root) {
       if (addedCols >= 6) {
         break
       }
-      if (NON_METRIC_COL_RE.test(k) || /(?:_id|Id|_zip|_code|_phone)$/.test(k)) {
+      if (NON_METRIC_COL_RE.test(k) || /(?:_id|Id|_zip|_code|_phone|_ref|_key)$/.test(k)) {
         continue
       }
       let sum = 0
@@ -213,7 +213,7 @@ void function initWaterbrrChromaMorph(root) {
     for (const k of allKeys) {
       const lk = k.toLowerCase()
       const v = row[k]
-      if ((lk === 'error' || lk === 'err' || lk === 'exception' || lk === 'failure') && v) {
+      if ((lk === 'error' || lk === 'err' || lk === 'fault' || lk === 'exception' || lk === 'failure') && v) {
         return true
       }
       if (lk === 'ok' && (v === false || v === 'false')) {
@@ -365,7 +365,8 @@ void function initWaterbrrChromaMorph(root) {
     }
 
     const countTag = projectedRows ? selectedRows.length + '/' + rows.length : String(rows.length)
-    const header = (label || 'rows') + '[' + countTag + ']{' + selectedCols.join(',') + '}:'
+    const safeLabel = String(label || 'rows').replace(/[^A-Za-z0-9_]/g, '_') || 'rows'
+    const header = safeLabel + '[' + countTag + ']{' + selectedCols.join(',') + '}:'
     const outLines = [header]
     for (const r of selectedRows) {
       outLines.push(selectedCols.map((c) => formatToonCell(r[c])).join(','))
@@ -379,67 +380,158 @@ void function initWaterbrrChromaMorph(root) {
     return outLines.join('\n')
   }
 
-  function tryTranscodeJsonString(jsonStr, queryText) {
-    if (!jsonStr || typeof jsonStr !== 'string') {
-      return null
+  const LCURLY = String.fromCharCode(123)
+  const RCURLY = String.fromCharCode(125)
+  const LBRK = String.fromCharCode(91)
+  const RBRK = String.fromCharCode(93)
+  const TOON_HDR_LINE_RE = /^[A-Za-z_]\w*\x5b\d+(?:\/\d+)?\x5d\x7b[^\x7d\n]+\x7d:$/
+  const CSV_HDR_CELL_RE = /^[A-Za-z_][A-Za-z0-9_ /%.-]{0,35}$/
+
+  function transcodeNestedEnvelope(rootObj, queryText) {
+    if (!rootObj || typeof rootObj !== 'object' || Array.isArray(rootObj)) return null
+    const rootKeys = Object.keys(rootObj)
+    if (rootKeys.length === 0) return null
+    if (rootKeys.length === 1 && Array.isArray(rootObj[rootKeys.at(0)])) {
+      return transcodeObjectArray(rootObj[rootKeys.at(0)], rootKeys.at(0), queryText)
     }
-    const trimmed = jsonStr.trim()
-    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
-      return null
-    }
-    let parsed = null
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch (e) {
-      return null
-    }
-    if (Array.isArray(parsed)) {
-      return transcodeObjectArray(parsed, 'rows', queryText)
-    }
-    if (parsed && typeof parsed === 'object') {
-      const keys = Object.keys(parsed)
-      if (keys.length === 1 && Array.isArray(parsed[keys.at(0)])) {
-        return transcodeObjectArray(parsed[keys.at(0)], keys.at(0), queryText)
+    const metaParts = new Array()
+    const toonBlocks = new Array()
+    function visitNode(node, prefix, depth) {
+      if (depth > 3) return false
+      if (node === null || typeof node === 'undefined') {
+        if (prefix) metaParts.push(prefix + '=null')
+        return true
       }
+      if (typeof node !== 'object') {
+        if (prefix) metaParts.push(prefix + '=' + formatToonCell(node))
+        return true
+      }
+      if (Array.isArray(node)) {
+        if (node.length >= 4) {
+          const morphed = transcodeObjectArray(node, prefix || 'rows', queryText)
+          if (morphed) {
+            toonBlocks.push(morphed)
+            return true
+          }
+        }
+        if (node.length <= 8) {
+          metaParts.push(prefix + '=' + JSON.stringify(node))
+          return true
+        }
+        return false
+      }
+      const ks = Object.keys(node)
+      if (ks.length > 16) return false
+      for (const k of ks) {
+        if (!visitNode(node[k], prefix ? (prefix + '.' + k) : k, depth + 1)) return false
+      }
+      return true
     }
+    if (!visitNode(rootObj, '', 0) || toonBlocks.length === 0) return null
+    const out = new Array()
+    if (metaParts.length > 0) out.push(LBRK + 'Envelope meta: ' + metaParts.join(' | ') + RBRK)
+    for (const tb of toonBlocks) out.push(tb)
+    return out.join('\n')
+  }
+
+  function tryTranscodeJsonString(jsonStr, queryText) {
+    if (!jsonStr || typeof jsonStr !== 'string') return null
+    const trimmed = jsonStr.trim()
+    if (!trimmed.startsWith(LBRK) && !trimmed.startsWith(LCURLY)) return null
+    let parsed = null
+    try { parsed = JSON.parse(trimmed) } catch (e) { return null }
+    if (Array.isArray(parsed)) return transcodeObjectArray(parsed, 'rows', queryText)
+    if (parsed && typeof parsed === 'object') return transcodeNestedEnvelope(parsed, queryText)
     return null
+  }
+
+  function parseJsonlObjectLine(ln) {
+    const t = String(ln || '').trim()
+    if (t.length < 4 || !t.startsWith(LCURLY) || !t.endsWith(RCURLY)) return null
+    try {
+      const obj = JSON.parse(t)
+      if (obj && typeof obj === 'object' && !Array.isArray(obj) && !('_habituated_routine_items' in obj)) return obj
+    } catch (e) {}
+    return null
+  }
+
+  function tryTranscodeJsonlString(text, queryText) {
+    const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean)
+    if (lines.length < 4) return null
+    const objs = new Array()
+    for (const ln of lines) {
+      const p = parseJsonlObjectLine(ln)
+      if (!p) return null
+      objs.push(p)
+    }
+    return transcodeObjectArray(objs, 'rows', queryText)
+  }
+
+  function transcodeJsonlBlocks(text, queryText, openTag, closeTag) {
+    const lines = text.split('\n')
+    const n = lines.length
+    if (n < 4) return text
+    const out = new Array()
+    let i = 0
+    while (i < n) {
+      const firstObj = parseJsonlObjectLine(lines.at(i))
+      if (firstObj && i + 3 < n) {
+        const objs = Array.of(firstObj)
+        let j = i + 1
+        while (j < n) {
+          const nxt = parseJsonlObjectLine(lines.at(j))
+          if (!nxt) break
+          objs.push(nxt)
+          j += 1
+        }
+        if (objs.length >= 4) {
+          const rawSpan = lines.slice(i, j).join('\n')
+          const outsideQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
+          const morphed = transcodeObjectArray(objs, 'rows', outsideQ || queryText)
+          if (morphed && estimateTok(rawSpan) - estimateTok(morphed) >= 8) {
+            out.push(openTag ? (openTag + morphed + closeTag) : morphed)
+            i = j
+            continue
+          }
+        }
+      }
+      out.push(lines.at(i))
+      i += 1
+    }
+    return out.join('\n')
   }
 
   function findTopLevelJsonArraySpan(text) {
     const len = text.length
     let i = 0
     while (i < len) {
-      if (text[i] === '[') {
+      const c0 = text.charAt(i)
+      const isArr = c0 === LBRK
+      const isObj = c0 === LCURLY
+      if (isArr || isObj) {
         let peek = i + 1
-        while (peek < len && /\s/.test(text[peek])) {
-          peek += 1
-        }
-        if (peek < len && text[peek] === '{') {
+        while (peek < len && /\s/.test(text.charAt(peek))) peek += 1
+        const nextCh = peek < len ? text.charAt(peek) : ''
+        if ((isArr && nextCh === LCURLY) || (isObj && nextCh === '"')) {
+          const openSym = isArr ? LBRK : LCURLY
+          const closeSym = isArr ? RBRK : RCURLY
           let depth = 0
           let inStr = false
           let esc = false
           let j = i
           while (j < len) {
-            const ch = text[j]
+            const ch = text.charAt(j)
             if (inStr) {
-              if (esc) {
-                esc = false
-              } else if (ch === '\\') {
-                esc = true
-              } else if (ch === '"') {
-                inStr = false
-              }
+              if (esc) esc = false
+              else if (ch === '\\') esc = true
+              else if (ch === '"') inStr = false
             } else {
-              if (ch === '"') {
-                inStr = true
-              } else if (ch === '[') {
-                depth += 1
-              } else if (ch === ']') {
+              if (ch === '"') inStr = true
+              else if (ch === openSym) depth += 1
+              else if (ch === closeSym) {
                 depth -= 1
                 if (depth === 0) {
-                  if (j - i > 40) {
-                    return { start: i, end: j }
-                  }
+                  if (j - i > (isArr ? 40 : 90)) return { start: i, end: j }
                   break
                 }
               }
@@ -453,32 +545,88 @@ void function initWaterbrrChromaMorph(root) {
     return null
   }
 
+  function parseCsvLine(line) {
+    if (!line || !line.includes(',') || line.includes('\t')) return null
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('|') || trimmed.startsWith(LBRK) || trimmed.startsWith(LCURLY) || trimmed.startsWith('//') || trimmed.startsWith('#')) return null
+    const cells = new Array()
+    let cur = ''
+    let inQ = false
+    let i = 0
+    while (i < trimmed.length) {
+      const ch = trimmed.charAt(i)
+      if (inQ) {
+        if (ch === '"') {
+          if (i + 1 < trimmed.length && trimmed.charAt(i + 1) === '"') {
+            cur += '"'
+            i += 2
+            continue
+          }
+          inQ = false
+          i += 1
+          continue
+        }
+        cur += ch
+        i += 1
+      } else {
+        if (ch === '"' && cur.length === 0) { inQ = true }
+        else if (ch === ',') { cells.push(cur.trim()) }
+        else { cur += ch }
+        if (ch === ',') cur = ''
+        i += 1
+      }
+    }
+    if (inQ) return null
+    cells.push(cur.trim())
+    return cells
+  }
+
+  function isValidCsvHeaderCells(cells) {
+    if (!cells || cells.length < 4 || cells.length > 32) return false
+    let ok = 0
+    for (const c of cells) {
+      if (!c || c.length > 36 || /[.!?\x3b=\x7b\x7d\x28\x29:]/.test(c)) return false
+      if (CSV_HDR_CELL_RE.test(c)) ok += 1
+    }
+    return ok >= Math.ceil(cells.length * 0.75)
+  }
+
   function transcodePipeAndTsvTables(text, queryText, openTag, closeTag) {
     const lines = text.split('\n')
     const n = lines.length
-    const out = []
+    const out = new Array()
     let i = 0
     while (i < n) {
-      const ln = lines[i].trim()
+      const ln = lines.at(i).trim()
+      if (TOON_HDR_LINE_RE.test(ln) || ln.startsWith(LBRK + 'Envelope meta:')) {
+        out.push(lines.at(i))
+        i += 1
+        while (i < n) {
+          const nxt = lines.at(i).trim()
+          if (!nxt || nxt.endsWith('?')) break
+          out.push(lines.at(i))
+          i += 1
+        }
+        continue
+      }
       if (ln.startsWith('|') && ln.endsWith('|') && i + 3 < n) {
         let j = i
-        const tblLines = []
-        while (j < n && lines[j].trim().startsWith('|') && lines[j].trim().endsWith('|')) {
-          tblLines.push(lines[j].trim())
+        const tblLines = new Array()
+        while (j < n && lines.at(j).trim().startsWith('|') && lines.at(j).trim().endsWith('|')) {
+          tblLines.push(lines.at(j).trim())
           j += 1
         }
         if (tblLines.length >= 4 && /^\|[\s:|-]+\|$/.test(tblLines.at(1))) {
           const headers = tblLines.at(0).slice(1, -1).split('|').map((h, idx) => h.trim() || ('col' + (idx + 1)))
-          const objs = []
+          const objs = new Array()
           let r = 2
           while (r < tblLines.length) {
-            if (!/^\|[\s:|-]+\|$/.test(tblLines[r])) {
-              const cells = tblLines[r].slice(1, -1).split('|').map((c) => c.trim())
+            if (!/^\|[\s:|-]+\|$/.test(tblLines.at(r))) {
+              const cells = tblLines.at(r).slice(1, -1).split('|').map((c) => c.trim())
               const obj = {}
               let c = 0
               while (c < headers.length) {
-                const rawCell = c < cells.length ? cells[c] : ''
-                obj[headers[c]] = parseSafeCellValue(rawCell)
+                obj[headers.at(c)] = parseSafeCellValue(c < cells.length ? cells.at(c) : '')
                 c += 1
               }
               objs.push(obj)
@@ -494,25 +642,24 @@ void function initWaterbrrChromaMorph(root) {
             continue
           }
         }
-      } else if (lines[i].includes('\t') && (lines[i].match(/\t/g) || []).length >= 2 && i + 3 < n) {
-        const tabCnt = (lines[i].match(/\t/g) || []).length
+      } else if (lines.at(i).includes('\t') && (lines.at(i).match(/\t/g) || new Array()).length >= 2 && i + 3 < n) {
+        const tabCnt = (lines.at(i).match(/\t/g) || new Array()).length
         let j = i
-        const tsvLines = []
-        while (j < n && (lines[j].match(/\t/g) || []).length === tabCnt) {
-          tsvLines.push(lines[j])
+        const tsvLines = new Array()
+        while (j < n && (lines.at(j).match(/\t/g) || new Array()).length === tabCnt) {
+          tsvLines.push(lines.at(j))
           j += 1
         }
         if (tsvLines.length >= 4) {
           const headers = tsvLines.at(0).split('\t').map((h, idx) => h.trim() || ('col' + (idx + 1)))
-          const objs = []
+          const objs = new Array()
           let r = 1
           while (r < tsvLines.length) {
-            const cells = tsvLines[r].split('\t').map((c) => c.trim())
+            const cells = tsvLines.at(r).split('\t').map((c) => c.trim())
             const obj = {}
             let c = 0
             while (c < headers.length) {
-              const rawCell = c < cells.length ? cells[c] : ''
-              obj[headers[c]] = parseSafeCellValue(rawCell)
+              obj[headers.at(c)] = parseSafeCellValue(c < cells.length ? cells.at(c) : '')
               c += 1
             }
             objs.push(obj)
@@ -527,8 +674,41 @@ void function initWaterbrrChromaMorph(root) {
             continue
           }
         }
+      } else if (ln.includes(',') && i + 3 < n) {
+        const hdrCells = parseCsvLine(lines.at(i))
+        if (isValidCsvHeaderCells(hdrCells)) {
+          const colLen = hdrCells.length
+          const csvRows = new Array()
+          let j = i + 1
+          while (j < n) {
+            const rc = parseCsvLine(lines.at(j))
+            if (!rc || rc.length !== colLen) break
+            csvRows.push(rc)
+            j += 1
+          }
+          if (csvRows.length >= 3) {
+            const objs = new Array()
+            for (const rc of csvRows) {
+              const obj = {}
+              let c = 0
+              while (c < colLen) {
+                obj[hdrCells.at(c)] = parseSafeCellValue(rc.at(c))
+                c += 1
+              }
+              objs.push(obj)
+            }
+            const rawCsv = lines.slice(i, j).join('\n')
+            const outsideCsvQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
+            const morphed = transcodeObjectArray(objs, 'table', outsideCsvQ || queryText)
+            if (morphed && estimateTok(rawCsv) - estimateTok(morphed) >= 8) {
+              out.push(openTag ? (openTag + morphed + closeTag) : morphed)
+              i = j
+              continue
+            }
+          }
+        }
       }
-      out.push(lines[i])
+      out.push(lines.at(i))
       i += 1
     }
     return out.join('\n')
@@ -543,53 +723,56 @@ void function initWaterbrrChromaMorph(root) {
     if (FORMAT_GUARD_RE.test(strippedForQuery)) {
       return { text: promptText, savedTokens: 0, changed: false }
     }
-
     const wrapShield = Boolean(opts && opts.shieldTag)
     const openTag = wrapShield ? FENCE + opts.shieldTag + '\n' : ''
     const closeTag = wrapShield ? '\n' + FENCE : ''
 
-    let working = promptText.replace(FENCED_JSON_RE, (fullMatch, innerJson) => {
-      const morphed = tryTranscodeJsonString(innerJson, strippedForQuery)
+    let working = promptText.replace(FENCED_JSON_RE, (fullMatch, rawLang, innerJson) => {
+      const lang = String(rawLang || '').toLowerCase()
+      let morphed = null
+      if (!lang || lang === 'json' || lang === 'jsonl' || lang === 'ndjson') {
+        morphed = tryTranscodeJsonString(innerJson, strippedForQuery) || tryTranscodeJsonlString(innerJson, strippedForQuery)
+      }
+      if (!morphed && (!lang || lang === 'csv' || lang === 'tsv')) {
+        const tblTry = transcodePipeAndTsvTables(innerJson.trim(), strippedForQuery, '', '')
+        if (tblTry !== innerJson.trim()) morphed = tblTry
+      }
       if (morphed && estimateTok(fullMatch) - estimateTok(morphed) >= 8) {
         return openTag + morphed + closeTag
       }
       return fullMatch
     })
 
-    if (!working.includes(FENCE)) {
-      const span = findTopLevelJsonArraySpan(working)
-      if (span) {
-        const candidate = working.slice(span.start, span.end + 1)
-        const outsideQuery = (working.slice(0, span.start) + ' ' + working.slice(span.end + 1)).trim()
-        if (!FORMAT_GUARD_RE.test(outsideQuery)) {
-          const morphed = tryTranscodeJsonString(candidate, outsideQuery)
-          if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
-            const pre = working.slice(0, span.start)
-            const post = working.slice(span.end + 1)
-            working = (pre + openTag + morphed + closeTag + post).trim()
-          }
-        }
-      }
-    }
-
-    const parts = working.split(new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g'))
+    const parts = working.split(new RegExp('\x28' + FENCE + '[\\s\\S]*?' + FENCE + '\x29', 'g'))
     let pIdx = 0
     while (pIdx < parts.length) {
-      if (!parts[pIdx].startsWith(FENCE)) {
-        parts.splice(pIdx, 1, transcodePipeAndTsvTables(parts.at(pIdx), strippedForQuery, openTag, closeTag))
+      let chunk = parts.at(pIdx)
+      if (!chunk.startsWith(FENCE)) {
+        chunk = transcodeJsonlBlocks(chunk, strippedForQuery, openTag, closeTag)
+        if (!chunk.includes(FENCE)) {
+          const span = findTopLevelJsonArraySpan(chunk)
+          if (span) {
+            const candidate = chunk.slice(span.start, span.end + 1)
+            const outsideQuery = (chunk.slice(0, span.start) + ' ' + chunk.slice(span.end + 1)).trim()
+            if (!FORMAT_GUARD_RE.test(outsideQuery)) {
+              const morphed = tryTranscodeJsonString(candidate, outsideQuery)
+              if (morphed && estimateTok(candidate) - estimateTok(morphed) >= 8) {
+                chunk = (chunk.slice(0, span.start) + openTag + morphed + closeTag + chunk.slice(span.end + 1)).trim()
+              }
+            }
+          }
+        }
+        chunk = transcodePipeAndTsvTables(chunk, strippedForQuery, openTag, closeTag)
+        parts.splice(pIdx, 1, chunk)
       }
       pIdx += 1
     }
     working = parts.join('')
 
-    const afterAll = estimateTok(working)
-    const saved = beforeAll - afterAll
-    if (saved < 8) {
-      return { text: promptText, savedTokens: 0, changed: false }
-    }
+    const saved = beforeAll - estimateTok(working)
+    if (saved < 8) return { text: promptText, savedTokens: 0, changed: false }
     return { text: working, savedTokens: saved, changed: true }
   }
-
   root.Waterbrr.chromamorph = {
     _v060: true,
     simpleStem,
