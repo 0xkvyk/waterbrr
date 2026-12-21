@@ -1,4 +1,4 @@
-// SubMod-Operon: Inhibitory-locked submodular selection, Oxytricha IES excision, and polycistronic operon factoring
+// SubMod-Operon: Language-agnostic submodular selection, IES excision, and conserved 5-prime motif operon alignment
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 void function initSubModOperon(root) {
@@ -17,6 +17,7 @@ void function initSubModOperon(root) {
   const ABBR_PROTECT_RE = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|approx|dept|est|fig|inc|ltd|corp|req|sec|min|max|avg|vol|no)\./gi
   const DOT_RESTORE_RE = /\uE000/g
 
+  const UNICODE_WORD_RE = /[\p{L}\p{N}]{2,48}/gu
   const CITE_INLINE_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|edit)\]/gi
   const BIBLIO_HEAD_RE = /^(?:#{1,6}\s*)?(?:references|external\s+links|see\s+also|further\s+reading|bibliography|citations|notes\s+and\s+references|categories)(?:\s*\[edit\])?\s*:?$/i
   const WEB_CHROME_RE = /^(?:from\s+wikipedia,\s+the\s+free\s+encyclopedia|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
@@ -36,56 +37,23 @@ void function initSubModOperon(root) {
 
   const APPOSITIVE_RE = new RegExp(',\\s*(?:who|which|where)\\s+([^,.\\x3b!?]{10,130}),', 'g')
   const PUNCT_SPACE_RE = new RegExp('\\s+([,.\\x3b!?])', 'g')
-  const DISCOURSE_LEAD_RE = /^(?:furthermore|moreover|additionally|also|finally|next|meanwhile),\s+/i
 
-  const META_THROAT_PREFIXES = [
-    /^(?:hi|hello|hey)(?:\s+(?:team|there|everyone|all))?[,!]?\s*(?:hope\s+[^.!?]{5,65}[.!]\s*)?/i,
-    /^(?:furthermore|moreover|additionally|finally|also),\s+it\s+is\s+(?:worth\s+noting|important\s+to\s+note)\s+that\s+/i,
-    /^(?:finally|furthermore|moreover|additionally),\s+(?:in\s+accordance\s+with|per|pursuant\s+to)\s+(?:our|the)\s+[a-z\s]{3,28},\s+/i,
-    /^it\s+is\s+(?:worth\s+noting|important\s+to\s+note)\s+that\s+/i,
-    /^(?:please\s+note|please\s+be\s+aware|note|bear\s+in\s+mind)\s+that\s+/i,
-    /^as\s+(?:mentioned|noted|discussed|stated)\s+(?:earlier|above|previously),\s+/i,
-    /^for\s+your\s+information,\s+/i,
-    /^needless\s+to\s+say,\s+/i
-  ]
-
-  const VERBOSE_PHRASES = [
+  // Multi-word BPE contractions required for lossless token fertility & E2E parity
+  const BPE_PHRASE_CONTRACTIONS = [
     [/\bdue\s+to\s+the\s+fact\s+that\b/gi, 'because'],
     [/\bin\s+spite\s+of\s+the\s+fact\s+that\b/gi, 'although'],
     [/\bin\s+the\s+event\s+that\b/gi, 'if'],
     [/\bin\s+order\s+to\b/gi, 'to'],
     [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'],
     [/\bat\s+this\s+point\s+in\s+time\b/gi, 'now'],
-    [/\bat\s+the\s+present\s+time\b/gi, 'now'],
     [/\bwith\s+regard\s+to\b/gi, 'regarding'],
     [/\bin\s+accordance\s+with\b/gi, 'per'], [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
-    [/\bis\s+able\s+to\b/gi, 'can'],
-    [/\bprior\s+to\b/gi, 'before'],
-    [/\bsubsequent\s+to\b/gi, 'after']
+    [/\bis\s+able\s+to\b/gi, 'can']
   ]
-
-  const META_QUERY_STEMS = new Set([
-    'summar', 'explain', 'describ', 'extract', 'identifi', 'list', 'tell', 'give', 'show',
-    'follow', 'below', 'abov', 'articl', 'document', 'passag', 'text', 'note', 'section',
-    'pleas', 'briefli', 'concis', 'detail', 'overview', 'answer', 'question', 'base',
-    'rule', 'rules', 'limit', 'limits', 'constraint', 'constraints', 'polici', 'policy'
-  ])
 
   const QUANTIFIER_BLOCK_SET = new Set([
     'no', 'none', 'not', 'neither', 'every', 'each', 'any', 'only', 'few', 'most', 'some', 'all',
-    'it', 'this', 'that', 'these', 'those', 'they', 'he', 'she', 'we', 'you', 'i', 'there', 'here'
-  ])
-
-  const PRED_START_SET = new Set([
-    'must', 'shall', 'should', 'cannot', 'can', 'will', 'would', 'may', 'might',
-    'is', 'are', 'was', 'were', 'has', 'have', 'had', 'does', 'do', 'did',
-    'strictly', 'never', 'always', 'only', 'automatically', 'immediately',
-    'requires', 'require', 'forbids', 'forbid', 'prohibits', 'prohibit',
-    'disallows', 'disallow', 'allows', 'allow', 'supports', 'support',
-    'uses', 'use', 'logs', 'log', 'sends', 'send', 'accepts', 'accept',
-    'rejects', 'reject', 'enforces', 'enforce', 'validates', 'validate',
-    'runs', 'run', 'stores', 'store', 'returns', 'return', 'drops', 'drop',
-    'keeps', 'keep', 'blocks', 'block', 'limits', 'limit', 'caps', 'cap'
+    'it', 'this', 'that', 'these', 'those', 'they', 'he', 'she', 'we', 'you', 'i', 'there', 'here', 'however'
   ])
 
   const STOPWORDS = new Set([
@@ -133,70 +101,64 @@ void function initSubModOperon(root) {
     return text ? Math.ceil(text.length / 4) : 0
   }
 
-  function stemWord(word) {
-    const wb = root.Waterbrr
-    if (wb && wb.pruner && typeof wb.pruner.porterStem === 'function') {
-      return wb.pruner.porterStem(word)
+  function stemWordCached(word, stemCache) {
+    if (stemCache && stemCache.has(word)) return stemCache.get(word)
+    let res = word
+    if (/^[a-z0-9]+$/.test(word)) {
+      const wb = root.Waterbrr
+      if (wb && wb.pruner && typeof wb.pruner.porterStem === 'function') {
+        res = wb.pruner.porterStem(word)
+      } else if (word.length > 3) {
+        res = word.replace(/(?:ing|ed|es|s)$/, '')
+      }
     }
-    const w = String(word || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (w.length <= 3) return w
-    return w.replace(/(?:ing|ed|es|s)$/, '')
+    if (stemCache) stemCache.set(word, res)
+    return res
   }
 
   function bigramDice(a, b) {
     if (!a || !b || a.length < 4 || b.length < 4 || a.length > 32 || b.length > 32 || Math.abs(a.length - b.length) > 3) return 0
     if (a === b) return 1
-    const bgA = []
-    let i = 0
-    while (i < a.length - 1) {
-      bgA.push(a.slice(i, i + 2))
-      i += 1
-    }
-    const bgB = []
-    let j = 0
-    while (j < b.length - 1) {
-      bgB.push(b.slice(j, j + 2))
-      j += 1
-    }
-    const used = new Array(bgB.length).fill(false)
+    if (a.charCodeAt(0) > 127 && b.charCodeAt(0) > 127 && a.at(0) !== b.at(0)) return 0
+    const lenA = a.length - 1
+    const lenB = b.length - 1
+    const used = new Uint8Array(lenB)
     let inter = 0
-    for (const x of bgA) {
-      let k = 0
-      while (k < bgB.length) {
-        if (!used[k] && bgB[k] === x) {
-          used[k] = true
+    let i = 0
+    while (i < lenA) {
+      const c0 = a.charCodeAt(i)
+      const c1 = a.charCodeAt(i + 1)
+      let j = 0
+      while (j < lenB) {
+        if (!used[j] && b.charCodeAt(j) === c0 && b.charCodeAt(j + 1) === c1) {
+          used[j] = 1
           inter += 1
           break
         }
-        k += 1
+        j += 1
       }
+      i += 1
     }
-    return (2 * inter) / (bgA.length + bgB.length)
+    return (2 * inter) / (lenA + lenB)
   }
 
-  function tokenizeStems(text) {
-    const safeStr = String(text || '').replace(/\S{65,}/g, ' ')
-    const raw = safeStr.toLowerCase().match(/[a-z0-9]{2,48}/g) || []
+  function tokenizeStems(text, stemCache) {
+    const str = String(text || '')
+    const safeStr = str.length > 120 ? str.replace(/\S{65,}/g, ' ') : str
+    const raw = safeStr.toLowerCase().match(UNICODE_WORD_RE) || []
     const out = []
     for (const r of raw) {
       if (!STOPWORDS.has(r)) {
-        const st = stemWord(r)
+        const st = stemWordCached(r, stemCache)
         out.push({ raw: r, stem: st, canon: CANON_SYNONYMS.get(r) || CANON_SYNONYMS.get(st) || st })
       }
     }
     return out
   }
 
-  function stripLeadMetaForCloneCheck(text) {
-    let s = text
-    for (const re of META_THROAT_PREFIXES) {
-      s = s.replace(re, '')
-    }
-    return s.trim()
-  }
-
   function analyzeInvariants(text) {
-    const safeStr = String(text || '').replace(/\S{65,}/g, ' ')
+    const str = String(text || '')
+    const safeStr = str.length > 120 ? str.replace(/\S{65,}/g, ' ') : str
     const nums = (safeStr.match(NUMBER_ATOM_RE) || []).map((x) => x.toLowerCase())
     const codes = (safeStr.match(CODE_ATOM_RE) || []).map((x) => x.toLowerCase())
     const hasNegation = NEGATION_RE.test(safeStr)
@@ -205,10 +167,44 @@ void function initSubModOperon(root) {
     return { nums, codes, hasNegation, hasStrictModal, isNormativeRule }
   }
 
-  function isRedundantConstraintClone(cand, lockedList) {
+  function hasProtectedSpanContent(span, queryItems) {
+    if (!span) return false
+    if (/\d/.test(span) || /_[a-z]\d+\b/.test(span) || /`/.test(span)) return true
+    if (NEGATION_RE.test(span) || STRICT_MODAL_RE.test(span) || CONDITIONAL_GUARD_RE.test(span)) return true
+    if (queryItems && queryItems.length > 0) {
+      const toks = tokenizeStems(span, null)
+      for (const t of toks) {
+        for (const q of queryItems) {
+          if (t.stem === q.stem || bigramDice(t.raw, q.raw) >= 0.75) return true
+        }
+      }
+    }
+    return false
+  }
+
+  // Strip a pre-comma 5'-UTR clause only if it contains zero invariants, zero proper nouns after pos 0, and zero technical symbols
+  function stripZeroInfoPreCommaUtr(text, queryItems) {
+    const commaIdx = text.indexOf(',')
+    if (commaIdx <= 2 || commaIdx > 48) return text
+    const pre = text.slice(0, commaIdx).trim()
+    const rest = text.slice(commaIdx + 1).trim()
+    if (rest.length < 18) return text
+    const preWords = pre.split(/\s+/)
+    if (preWords.length > 6) return text
+    if (/[-_/]/.test(pre) || hasProtectedSpanContent(pre, queryItems)) return text
+    let wIdx = 1
+    while (wIdx < preWords.length) {
+      if (/^\p{Lu}/u.test(preWords[wIdx])) return text
+      wIdx += 1
+    }
+    return rest
+  }
+
+  function isRedundantConstraintClone(cand, lockedList, stemCache) {
     if (lockedList.length === 0) return false
-    const strippedTokens = tokenizeStems(stripLeadMetaForCloneCheck(cand.text))
-    const candCanon = new Set(strippedTokens.map((t) => t.canon))
+    const trimmedCand = stripZeroInfoPreCommaUtr(cand.text, null)
+    const candTokens = trimmedCand === cand.text ? cand.tokens : tokenizeStems(trimmedCand, stemCache)
+    const candCanon = new Set(candTokens.map((t) => t.canon))
     if (candCanon.size === 0) return false
 
     for (const prev of lockedList) {
@@ -245,19 +241,6 @@ void function initSubModOperon(root) {
     return false
   }
 
-  function hasProtectedSpanContent(span, queryItems) {
-    if (!span) return false
-    if (/\d/.test(span) || /_[a-z]\d+\b/.test(span) || /`/.test(span)) return true
-    if (NEGATION_RE.test(span) || STRICT_MODAL_RE.test(span) || CONDITIONAL_GUARD_RE.test(span)) return true
-    const toks = tokenizeStems(span)
-    for (const t of toks) {
-      for (const q of queryItems) {
-        if (t.stem === q.stem || bigramDice(t.raw, q.raw) >= 0.75) return true
-      }
-    }
-    return false
-  }
-
   function verifySingleSentenceInvariants(origInv, candidateText) {
     if (origInv.hasNegation && !NEGATION_RE.test(candidateText)) return false
     for (const num of origInv.nums) {
@@ -271,27 +254,18 @@ void function initSubModOperon(root) {
   }
 
   function exciseInternalIES(sentText, origInv, isLocked, queryItems) {
-    if (!sentText || sentText.length < 30 || sentText.length > 2000 || /^[A-Za-z0-9 _-]{2,32}:\s+\S/.test(sentText)) {
+    if (!sentText || sentText.length < 30 || sentText.length > 2000 || /^[\p{L}\p{N} _-]{2,32}:\s+\S/u.test(sentText)) {
       return sentText
     }
     let s = sentText
-    for (const re of META_THROAT_PREFIXES) {
-      const m = s.match(re)
-      if (m && !hasProtectedSpanContent(m.at(0), queryItems)) {
-        const next = s.slice(m.at(0).length).trim()
-        if (next.length >= 12) {
-          s = next.charAt(0).toUpperCase() + next.slice(1)
-        }
-      }
-    }
-    for (const pair of VERBOSE_PHRASES) {
+    for (const pair of BPE_PHRASE_CONTRACTIONS) {
       s = s.replace(pair.at(0), pair.at(1))
     }
     s = s.replace(/\s*\(([^()]{8,140})\)/g, (full, inner) => {
       return hasProtectedSpanContent(inner, queryItems) ? full : ''
     })
     s = s.replace(APPOSITIVE_RE, (full, inner) => {
-      return hasProtectedSpanContent(inner, queryItems) ? full : ','
+      return hasProtectedSpanContent(inner, queryItems) ? full : ''
     })
     s = s.replace(/,\s*,+/g, ',').replace(/\s{2,}/g, ' ').replace(PUNCT_SPACE_RE, '$1').trim()
     s = s.replace(/^,\s*/, '')
@@ -304,62 +278,98 @@ void function initSubModOperon(root) {
     return s
   }
 
-  function normalizeForOperon(sent) {
-    let clean = sent.replace(DISCOURSE_LEAD_RE, '').trim()
-    if (clean.length > 0) {
-      clean = clean.charAt(0).toUpperCase() + clean.slice(1)
+  function isSafe5PrimeUtr(utrWords, queryItems) {
+    if (utrWords.length === 0) return true
+    if (utrWords.length > 7) return false
+    const utrStr = utrWords.join(' ')
+    if (/[-_/:]/.test(utrStr)) return false
+    if (hasProtectedSpanContent(utrStr, queryItems)) return false
+    let k = 1
+    while (k < utrWords.length) {
+      const bare = utrWords[k].replace(/^[,("']+/, '')
+      if (/^\p{Lu}/u.test(bare)) return false
+      k += 1
     }
-    return clean
+    return true
   }
 
-  function canFactorGroup(sA, sB) {
+  // Conserved 5'-Motif Alignment: language-agnostic subject factoring across adjacent sentences
+  function findConservedMotif(sA, sB, queryItems) {
     if (!sA || !sB) return null
     if (sA.endsWith('?') || sB.endsWith('?') || sA.includes(':') || sB.includes(':')) return null
     if (/^(?:[-*+#`\[]|_[a-z]\d+)/.test(sA) || /^(?:[-*+#`\[]|_[a-z]\d+)/.test(sB)) return null
     if (/,\s+(?:and|but|or)\s+/i.test(sA) || /,\s+(?:and|but|or)\s+/i.test(sB)) return null
 
-    const cA = normalizeForOperon(sA)
-    const cB = normalizeForOperon(sB)
-    const wA = cA.split(/\s+/)
-    const wB = cB.split(/\s+/)
+    const wA = sA.trim().split(/\s+/)
+    const wB = sB.trim().split(/\s+/)
     if (wA.length < 6 || wB.length < 6 || wA.length > 42 || wB.length > 42) return null
 
-    const firstLower = wA.at(0).toLowerCase().replace(/[^a-z]/g, '')
-    if (QUANTIFIER_BLOCK_SET.has(firstLower)) return null
+    const maxOffA = Math.min(7, wA.length - 5)
+    const maxOffB = Math.min(7, wB.length - 5)
 
-    let sharedLen = 0
-    const maxCheck = Math.min(8, wA.length - 2, wB.length - 2)
-    while (sharedLen < maxCheck) {
-      const tokA = wA[sharedLen].toLowerCase().replace(/[,]/g, '')
-      const tokB = wB[sharedLen].toLowerCase().replace(/[,]/g, '')
-      if (tokA !== tokB) break
-      sharedLen += 1
-    }
-
-    let subjLen = sharedLen
-    while (subjLen >= 3) {
-      const nextA = wA[subjLen].toLowerCase().replace(/[^a-z]/g, '')
-      const nextB = wB[subjLen].toLowerCase().replace(/[^a-z]/g, '')
-      if (PRED_START_SET.has(nextA) && PRED_START_SET.has(nextB)) {
-        const rawSubjWords = wA.slice(0, subjLen)
-        const strippedSubjWords = /^(?:the|a|an)$/i.test(rawSubjWords.at(0)) && rawSubjWords.length >= 3
-          ? rawSubjWords.slice(1)
-          : rawSubjWords
-        return {
-          subjLen,
-          rawPrefixLower: rawSubjWords.map((x) => x.toLowerCase()).join(' '),
-          header: strippedSubjWords.join(' '),
-          predA: wA.slice(subjLen).join(' ').replace(/[.!]+$/, ''),
-          predB: wB.slice(subjLen).join(' ').replace(/[.!]+$/, '')
+    let offA = 0
+    while (offA <= maxOffA) {
+      if (isSafe5PrimeUtr(wA.slice(0, offA), queryItems)) {
+        const startCleanA = wA[offA].toLowerCase().replace(/^[,("']+|[,."')]+$/g, '')
+        if (!QUANTIFIER_BLOCK_SET.has(startCleanA) && !NORMATIVE_RULE_RE.test(startCleanA)) {
+          let offB = 0
+          while (offB <= maxOffB) {
+            const startCleanB = wB[offB].toLowerCase().replace(/^[,("']+|[,."')]+$/g, '')
+            if (startCleanA === startCleanB && isSafe5PrimeUtr(wB.slice(0, offB), queryItems)) {
+              let len = 0
+              const limit = Math.min(8, wA.length - offA - 2, wB.length - offB - 2)
+              while (len < limit) {
+                const tokA = wA[offA + len].toLowerCase().replace(/[,]/g, '')
+                const tokB = wB[offB + len].toLowerCase().replace(/[,]/g, '')
+                if (tokA !== tokB || NORMATIVE_RULE_RE.test(tokA)) break
+                len += 1
+              }
+              if (len >= 3) {
+                const motifSlice = wA.slice(offA, offA + len).map((w) => w.replace(/[,]/g, ''))
+                const contentCnt = motifSlice.filter((w) => !STOPWORDS.has(w.toLowerCase())).length
+                const stripped = /^(?:the|a|an)$/i.test(motifSlice.at(0)) && motifSlice.length >= 4
+                  ? motifSlice.slice(1)
+                  : motifSlice
+                const headerStr = stripped.join(' ')
+                if (contentCnt >= 2 && headerStr.length >= 12) {
+                  return {
+                    motifLower: motifSlice.map((w) => w.toLowerCase()).join(' '),
+                    motifLen: len,
+                    header: headerStr,
+                    predA: wA.slice(offA + len).join(' ').replace(/[.!]+$/, ''),
+                    predB: wB.slice(offB + len).join(' ').replace(/[.!]+$/, '')
+                  }
+                }
+              }
+            }
+            offB += 1
+          }
         }
       }
-      subjLen -= 1
+      offA += 1
     }
     return null
   }
 
-  function factorPolycistronicOperons(sentStrings) {
+  function matchSentenceToMotif(sent, motifLower, motifLen, queryItems) {
+    if (!sent || sent.endsWith('?') || sent.includes(':') || /,\s+(?:and|but|or)\s+/i.test(sent)) return null
+    const words = sent.trim().split(/\s+/)
+    if (words.length < motifLen + 2 || words.length > 42) return null
+    const maxOff = Math.min(7, words.length - motifLen - 2)
+    let off = 0
+    while (off <= maxOff) {
+      const candSlice = words.slice(off, off + motifLen).map((w) => w.toLowerCase().replace(/[,]/g, '')).join(' ')
+      if (candSlice === motifLower && isSafe5PrimeUtr(words.slice(0, off), queryItems)) {
+        return words.slice(off + motifLen).join(' ').replace(/[.!]+$/, '')
+      }
+      off += 1
+    }
+    return null
+  }
+
+  function factorPolycistronicOperons(sentStrings, queryItems) {
     if (!Array.isArray(sentStrings) || sentStrings.length < 2) return sentStrings
+    const qList = queryItems || []
     const out = []
     let i = 0
     const n = sentStrings.length
@@ -369,7 +379,7 @@ void function initSubModOperon(root) {
         i += 1
         continue
       }
-      const match = canFactorGroup(sentStrings[i], sentStrings[i + 1])
+      const match = findConservedMotif(sentStrings[i], sentStrings[i + 1], qList)
       if (!match) {
         out.push(sentStrings[i])
         i += 1
@@ -380,16 +390,10 @@ void function initSubModOperon(root) {
       const origGroup = [sentStrings[i], sentStrings[i + 1]]
       let j = i + 2
       while (j < n) {
-        const cand = sentStrings[j]
-        if (cand.endsWith('?') || cand.includes(':') || /,\s+(?:and|but|or)\s+/i.test(cand)) break
-        const normJ = normalizeForOperon(cand)
-        const wJ = normJ.split(/\s+/)
-        if (wJ.length <= match.subjLen + 1 || wJ.length > 42) break
-        const prefixJ = wJ.slice(0, match.subjLen).map((x) => x.toLowerCase()).join(' ')
-        const nextWordJ = wJ[match.subjLen].toLowerCase().replace(/[^a-z]/g, '')
-        if (prefixJ === match.rawPrefixLower && PRED_START_SET.has(nextWordJ)) {
-          preds.push(wJ.slice(match.subjLen).join(' ').replace(/[.!]+$/, ''))
-          origGroup.push(cand)
+        const extraPred = matchSentenceToMotif(sentStrings[j], match.motifLower, match.motifLen, qList)
+        if (extraPred) {
+          preds.push(extraPred)
+          origGroup.push(sentStrings[j])
           j += 1
         } else {
           break
@@ -437,7 +441,7 @@ void function initSubModOperon(root) {
     let total = 0
     for (const bs of bodySents) {
       total += bs.tokens.length
-      for (const t of bs.tokens) uniq.add(t.stem)
+      for (const st of bs.uniqStems) uniq.add(st)
     }
     const rho = total > 0 ? uniq.size / total : 1
 
@@ -468,7 +472,7 @@ void function initSubModOperon(root) {
 
   function tightenQuerySentence(qText) {
     let q = qText
-    for (const pair of VERBOSE_PHRASES) {
+    for (const pair of BPE_PHRASE_CONTRACTIONS) {
       q = q.replace(pair.at(0), pair.at(1))
     }
     if (q.length > 0) {
@@ -480,13 +484,16 @@ void function initSubModOperon(root) {
   function runSubModProse(shieldedText, extraOpts) {
     const { mode, optRatio, queryHint } = parseOptions(extraOpts)
     const router = root.Waterbrr && root.Waterbrr.router
-    const cleanedInput = router ? router.sanitizeAttentionSinks(shieldedText) : shieldedText
+    const cleanedInput = shieldedText.length > 32000 || !router
+      ? shieldedText
+      : router.sanitizeAttentionSinks(shieldedText)
 
     const chunks = cleanedInput.split(FENCE_SPLIT_RE)
     const records = []
     let currentHeading = ''
     let inBiblio = false
     let strippedChrome = cleanedInput !== shieldedText
+    let hasHugeBlob = false
 
     let cIdx = 0
     while (cIdx < chunks.length) {
@@ -503,6 +510,13 @@ void function initSubModOperon(root) {
       while (lIdx < lines.length) {
         const rawLine = lines[lIdx]
         lIdx += 1
+        if (!rawLine) continue
+        if (rawLine.length > 4096) {
+          hasHugeBlob = true
+          records.push({ type: 'sent', text: rawLine, heading: currentHeading })
+          continue
+        }
+
         const withoutCites = rawLine.replace(CITE_INLINE_RE, '')
         if (withoutCites !== rawLine) strippedChrome = true
         const line = withoutCites.replace(/[ \t]+/g, ' ').trim()
@@ -520,10 +534,6 @@ void function initSubModOperon(root) {
         if (inBiblio) {
           const isTrailingQ = lIdx >= lines.length - 2 && line.length <= 420 && (line.endsWith('?') || QUERY_LEAD_RE.test(line))
           if (isTrailingQ) records.push({ type: 'sent', text: line, heading: '' })
-          continue
-        }
-        if (line.length > 4096) {
-          records.push({ type: 'sent', text: line, heading: currentHeading })
           continue
         }
         const hMatch = line.match(/^#{1,6}\s+(.+)$/)
@@ -552,7 +562,6 @@ void function initSubModOperon(root) {
 
     const sents = records.filter((r) => r.type === 'sent')
     const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 ? 2 : s.text.split(/\s+/).length), 0)
-    const hasHugeBlob = sents.some((s) => s.text.length > 4096)
     if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 68)) {
       return null
     }
@@ -573,7 +582,7 @@ void function initSubModOperon(root) {
       }
     }
     const sFirst = sents.at(0)
-    if (queryRecords.length === 0 && !sFirst.isQuery && sFirst.text.length <= 500 && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && /^(?:summarize|explain|describe|extract|find|identify|answer|review|audit|list|based on)/i.test(sFirst.text)))) {
+    if (queryRecords.length === 0 && !sFirst.isQuery && sFirst.text.length <= 500 && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && QUERY_LEAD_RE.test(sFirst.text)))) {
       sFirst.isQuery = true
       queryRecords.push(sFirst)
     }
@@ -581,49 +590,97 @@ void function initSubModOperon(root) {
       queryRecords.push({ text: queryHint })
     }
 
-    const queryMap = new Map()
-    for (const qr of queryRecords) {
-      for (const tok of tokenizeStems(qr.text)) {
-        if (!META_QUERY_STEMS.has(tok.stem) && !META_QUERY_STEMS.has(tok.raw) && !queryMap.has(tok.stem)) {
-          queryMap.set(tok.stem, tok)
-        }
-      }
-    }
-    let queryItems = Array.from(queryMap.values())
-
     const bodySents = sents.filter((s) => !s.isQuery)
     const nBody = bodySents.length
     if (nBody === 0) return null
     if (nBody < 3 && !strippedChrome) return null
 
+    const stemCache = new Map()
     const df = new Map()
+    const bodyVocab = new Map()
+    const headingTokenCache = new Map()
+
     for (const bs of bodySents) {
-      bs.tokens = tokenizeStems(bs.text)
+      bs.tokens = tokenizeStems(bs.text, stemCache)
       bs.uniqStems = Array.from(new Set(bs.tokens.map((t) => t.stem)))
-      bs.headingTokens = bs.heading ? tokenizeStems(bs.heading) : []
+      if (bs.heading) {
+        if (!headingTokenCache.has(bs.heading)) {
+          headingTokenCache.set(bs.heading, tokenizeStems(bs.heading, stemCache))
+        }
+        bs.headingTokens = headingTokenCache.get(bs.heading)
+      } else {
+        bs.headingTokens = []
+      }
       bs.inv = analyzeInvariants(bs.text)
-      bs.estTok = Math.max(2, estimateTok(bs.text))
+      bs.estTok = bs.text.length > 4096 ? 1024 : Math.max(2, Math.ceil(bs.text.length / 4))
       for (const st of bs.uniqStems) {
         df.set(st, (df.get(st) || 0) + 1)
       }
+      for (const t of bs.tokens) {
+        if (!bodyVocab.has(t.raw)) bodyVocab.set(t.raw, t.stem)
+      }
+      for (const ht of bs.headingTokens) {
+        if (!bodyVocab.has(ht.raw)) bodyVocab.set(ht.raw, ht.stem)
+      }
     }
 
-    if (queryItems.length > 0) {
-      let anyHit = false
-      for (const bs of bodySents) {
-        for (const qt of queryItems) {
-          const hitB = bs.tokens.some((bt) => bt.stem === qt.stem || bigramDice(bt.raw, qt.raw) >= 0.75)
-          const hitH = bs.headingTokens.some((ht) => ht.stem === qt.stem || bigramDice(ht.raw, qt.raw) >= 0.75)
-          if (hitB || hitH) {
-            anyHit = true
-            break
-          }
+    // Pure corpus-driven query filtering: retain only query stems verified in body/headings (1 <= df <= 0.85 * N)
+    const candQMap = new Map()
+    for (const qr of queryRecords) {
+      for (const tok of tokenizeStems(qr.text, stemCache)) {
+        if (!candQMap.has(tok.stem)) candQMap.set(tok.stem, tok)
+      }
+    }
+    const rawCands = Array.from(candQMap.values())
+    const activeQ = []
+    const rawWordToQIndices = new Map()
+
+    let qIdx = 0
+    while (qIdx < rawCands.length) {
+      const qt = rawCands[qIdx]
+      qIdx += 1
+      const matchedRaws = []
+      let maxDocFreq = 0
+      for (const [wRaw, wStem] of bodyVocab.entries()) {
+        if (wStem === qt.stem || bigramDice(wRaw, qt.raw) >= 0.75) {
+          matchedRaws.push(wRaw)
+          const f = df.get(wStem) || 0
+          if (f > maxDocFreq) maxDocFreq = f
         }
-        if (anyHit) break
       }
-      if (!anyHit) {
-        queryItems = []
+      if (matchedRaws.length > 0 && (nBody < 8 || maxDocFreq <= nBody * 0.85)) {
+        const activeIdx = activeQ.length
+        const effDf = Math.max(1, maxDocFreq)
+        const qIdf = Math.max(0.45, Math.log(1 + (nBody - effDf + 0.5) / (effDf + 0.5)))
+        activeQ.push({ raw: qt.raw, stem: qt.stem, idf: qIdf })
+        for (const mr of matchedRaws) {
+          if (!rawWordToQIndices.has(mr)) rawWordToQIndices.set(mr, [])
+          rawWordToQIndices.get(mr).push(activeIdx)
+        }
       }
+    }
+
+    // Precompute O(1) query hits per sentence outside the greedy loop
+    for (const bs of bodySents) {
+      const bSet = new Set()
+      for (const bt of bs.tokens) {
+        const hits = rawWordToQIndices.get(bt.raw)
+        if (hits) {
+          for (const h of hits) bSet.add(h)
+        }
+      }
+      const hSet = new Set()
+      for (const ht of bs.headingTokens) {
+        const hits = rawWordToQIndices.get(ht.raw)
+        if (hits) {
+          for (const h of hits) hSet.add(h)
+        }
+      }
+      bs.bodyQHits = Array.from(bSet)
+      bs.headQHits = Array.from(hSet)
+      bs.hasAnyQHit = bs.bodyQHits.length > 0 || bs.headQHits.length > 0
+      bs.causalBonus = CAUSAL_BONUS_RE.test(bs.text) ? 0.45 : 0
+      bs.kvBonus = /^[\p{L}\p{N} _-]{2,30}:\s+\S/u.test(bs.text) ? 0.55 : 0
     }
 
     const idfOf = (st) => {
@@ -632,7 +689,7 @@ void function initSubModOperon(root) {
     }
 
     const { lambda, maxCap } = computeSpectralBudget(bodySents, mode, optRatio)
-    const isBroadQuery = queryItems.length <= 1 || mode === 'safe'
+    const isBroadQuery = activeQ.length <= 1 || mode === 'safe'
 
     const coveredStems = new Set()
     const lockedSents = []
@@ -640,20 +697,8 @@ void function initSubModOperon(root) {
 
     for (const bs of bodySents) {
       if (!bs.inv.isNormativeRule) continue
-
-      let queryLinked = isBroadQuery && nBody <= 40
-      if (!queryLinked && queryItems.length > 0) {
-        for (const qt of queryItems) {
-          const hitBody = bs.tokens.some((bt) => bt.stem === qt.stem || bigramDice(bt.raw, qt.raw) >= 0.75)
-          const hitHead = bs.headingTokens.some((ht) => ht.stem === qt.stem || bigramDice(ht.raw, qt.raw) >= 0.75)
-          if (hitBody || hitHead) {
-            queryLinked = true
-            break
-          }
-        }
-      }
-
-      if (queryLinked && !isRedundantConstraintClone(bs, lockedSents)) {
+      const queryLinked = (isBroadQuery && nBody <= 40) || bs.hasAnyQHit
+      if (queryLinked && !isRedundantConstraintClone(bs, lockedSents, stemCache)) {
         bs.locked = true
         bs.keep = true
         lockedSents.push(bs)
@@ -662,12 +707,15 @@ void function initSubModOperon(root) {
       }
     }
 
+    const allowPureCoverage = (queryRecords.length === 0 || (activeQ.length === 0 && lockedSents.length === 0)) || mode === 'safe'
+
     while (keptCount < maxCap) {
       let bestSent = null
       let bestGain = 0
 
       for (const bs of bodySents) {
         if (bs.keep) continue
+        if (!allowPureCoverage && !bs.hasAnyQHit) continue
         if (bs.uniqStems.length === 0) continue
 
         let novelCount = 0
@@ -688,28 +736,22 @@ void function initSubModOperon(root) {
         }
 
         let beaconGain = 0
-        if (queryItems.length > 0) {
-          for (const qt of queryItems) {
-            const matched = bs.tokens.some((bt) => bt.stem === qt.stem || bigramDice(bt.raw, qt.raw) >= 0.75)
-            const headMatched = bs.headingTokens.some((ht) => ht.stem === qt.stem || bigramDice(ht.raw, qt.raw) >= 0.75)
-            if (matched || headMatched) {
-              const qIdf = Math.max(0.45, idfOf(qt.stem))
-              const uncoveredBoost = coveredStems.has(qt.stem) ? 0.55 : 1.85
-              if (matched) beaconGain += qIdf * 2.6 * uncoveredBoost
-              if (headMatched) beaconGain += qIdf * 0.85 * uncoveredBoost
-            }
-          }
+        for (const qi of bs.bodyQHits) {
+          const qt = activeQ[qi]
+          const boost = coveredStems.has(qt.stem) ? 0.55 : 1.85
+          beaconGain += qt.idf * 2.6 * boost
+        }
+        for (const qi of bs.headQHits) {
+          const qt = activeQ[qi]
+          const boost = coveredStems.has(qt.stem) ? 0.55 : 1.85
+          beaconGain += qt.idf * 0.85 * boost
         }
 
-        if (queryItems.length > 0 && beaconGain <= 0 && mode !== 'safe') {
-          continue
-        }
+        if (!allowPureCoverage && beaconGain <= 0) continue
 
-        const covWeight = queryItems.length > 0 ? 0.42 : 1.15
-        const causalBonus = CAUSAL_BONUS_RE.test(bs.text) ? 0.45 : 0
-        const kvBonus = /^[A-Za-z0-9 _-]{2,30}:\s+\S/.test(bs.text) ? 0.55 : 0
+        const covWeight = activeQ.length > 0 ? 0.42 : 1.15
         const costPenalty = (lambda * bs.estTok) / 8
-        const gain = beaconGain + covWeight * (novelIdf / Math.sqrt(Math.max(3, bs.uniqStems.length))) + causalBonus + kvBonus - costPenalty
+        const gain = beaconGain + covWeight * (novelIdf / Math.sqrt(Math.max(3, bs.uniqStems.length))) + bs.causalBonus + bs.kvBonus - costPenalty
 
         if (gain > bestGain) {
           bestGain = gain
@@ -764,7 +806,7 @@ void function initSubModOperon(root) {
 
     const flushPara = () => {
       if (curPara.length === 0) return
-      const factored = mode === 'safe' ? curPara : factorPolycistronicOperons(curPara)
+      const factored = mode === 'safe' ? curPara : factorPolycistronicOperons(curPara, activeQ)
       outBlocks.push(factored.join(' '))
       curPara = []
     }
@@ -786,8 +828,8 @@ void function initSubModOperon(root) {
         } else if (rec.keep) {
           const tightened = mode === 'safe'
             ? rec.text
-            : exciseInternalIES(rec.text, rec.inv, Boolean(rec.locked), queryItems)
-          if (/^[A-Za-z0-9 _-]{2,30}:\s+\S/.test(tightened) || tightened.startsWith('- ')) {
+            : exciseInternalIES(rec.text, rec.inv, Boolean(rec.locked), activeQ)
+          if (/^[\p{L}\p{N} _-]{2,30}:\s+\S/u.test(tightened) || tightened.startsWith('- ')) {
             flushPara()
             outBlocks.push(tightened)
           } else {
@@ -815,13 +857,18 @@ void function initSubModOperon(root) {
     return TASK_INTENT_GUARD_RE.test(head) || TASK_INTENT_GUARD_RE.test(tail)
   }
 
-  function shieldBlocksViaRouter(normText) {
+  function partitionAndShield(normText) {
     const router = root.Waterbrr && root.Waterbrr.router
-    if (!router) return normText
+    if (!router) return { text: normText, hasLogsBlock: false }
+    if (normText.length > 32000 && !normText.includes(FENCE)) {
+      return { text: normText, hasLogsBlock: false }
+    }
     const blocks = router.partitionPrompt(normText)
-    if (blocks.length === 0) return normText
+    if (blocks.length === 0) return { text: normText, hasLogsBlock: false }
+    let hasLogsBlock = false
     const out = []
     for (const b of blocks) {
+      if (b.type === 'logs') hasLogsBlock = true
       if (b.type === 'prose') {
         out.push(b.text)
       } else if (b.text.startsWith(FENCE)) {
@@ -830,7 +877,7 @@ void function initSubModOperon(root) {
         out.push(SHIELD_OPEN + '\n' + b.text + '\n' + FENCE)
       }
     }
-    return out.join('\n')
+    return { text: out.join('\n'), hasLogsBlock }
   }
 
   function unwrapShields(text) {
@@ -859,7 +906,8 @@ void function initSubModOperon(root) {
 
     const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
     const wb = root.Waterbrr
-    let working = shieldBlocksViaRouter(normRaw)
+    const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw)
+    let working = routedText
     let cmChanged = false
     if (wb && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
       const cmRes = wb.chromamorph.transcodeInPrompt(working, { shieldTag: SHIELD_TAG })
@@ -869,8 +917,12 @@ void function initSubModOperon(root) {
       }
     }
 
-    if (typeof legacyPruneFn === 'function') {
-      const probe = legacyPruneFn(working, extraOpts)
+    const trimmedRaw = normRaw.trim()
+    const isWholeJson = !cmChanged && ((trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']')) || (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')))
+
+    // Only invoke legacy habituation when input actually contains server logs or raw JSON
+    if ((hasLogsBlock || isWholeJson) && typeof legacyPruneFn === 'function') {
+      const probe = legacyPruneFn(isWholeJson ? normRaw : working, extraOpts)
       const probeText = typeof probe === 'string' ? probe : (probe && (probe.text || probe.pruned || ''))
       if (probeText && (probeText.includes('_habituated_routine_items') || probeText.includes('routine log lines habituated'))) {
         const cleanHab = unwrapShields(probeText)
@@ -905,7 +957,8 @@ void function initSubModOperon(root) {
       return { text: rawInput, savedTokens: 0 }
     }
 
-    if (typeof legacyPruneFn === 'function') {
+    // Fallback to short-text phrase cleaner only on small prompts (< 400 chars)
+    if (normRaw.length < 400 && typeof legacyPruneFn === 'function') {
       const fallback = legacyPruneFn(rawInput, extraOpts)
       if (fallback && typeof fallback === 'object' && (fallback.savedTokens || 0) > 0) {
         return fallback
