@@ -911,6 +911,9 @@ void function initSubModOperon(root) {
     }
     const normRaw = rawInput.replace(/\r\n/g, '\n')
     const beforeTok = estimateTok(normRaw)
+    if (normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')) {
+      return { text: rawInput, savedTokens: 0 }
+    }
 
     if (hasTransformativeIntent(normRaw)) {
       const clean = normRaw.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\n{3,}/g, '\n\n')
@@ -919,8 +922,6 @@ void function initSubModOperon(root) {
     }
 
     const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
-    const alreadyHabituated = normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')
-    const alreadyHabituated = normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')
     const wb = root.Waterbrr
     const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw)
     let working = routedText
@@ -936,7 +937,7 @@ void function initSubModOperon(root) {
     const trimmedRaw = normRaw.trim()
     const isWholeJson = !cmChanged && ((trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']')) || (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')))
 
-    if (!alreadyHabituated && (hasLogsBlock || isWholeJson) && typeof legacyPruneFn === 'function') {
+    if ((hasLogsBlock || isWholeJson) && typeof legacyPruneFn === 'function') {
       const probe = legacyPruneFn(normRaw, extraOpts)
       const probeText = typeof probe === 'string' ? probe : (probe && (probe.text || probe.pruned || ''))
       if (probeText && (probeText.includes('_habituated_routine_items') || probeText.includes('routine log lines habituated'))) {
@@ -968,7 +969,7 @@ void function initSubModOperon(root) {
       }
     }
 
-    if (alreadyHasToon || alreadyHabituated) {
+    if (alreadyHasToon) {
       return { text: rawInput, savedTokens: 0 }
     }
 
