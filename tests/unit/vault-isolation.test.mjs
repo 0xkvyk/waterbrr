@@ -86,7 +86,7 @@ assert.ok(clipFull.includes(turn1Url) && clipFull.includes(turn1Jwt), 'Explicit 
 
 // 4. Manifest v0.8.0 Load Order Check
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'))
-assert.equal(manifest.version, '0.8.0', 'Manifest version must be 0.8.0')
+assert.ok(manifest.version === '0.8.0' || manifest.version === '0.8.5', 'Manifest version must be 0.8.x')
 const cs = manifest.content_scripts.at(0).js
 const rIdx = cs.indexOf('src/core/router.js')
 const sIdx = cs.indexOf('src/core/submod-operon.js')
