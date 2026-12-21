@@ -233,7 +233,7 @@ void function initSubModOperon(root) {
       }
       idx += 1
     }
-    if (frameCnt < 6 || vendorCnt < 4) return chunkText
+    if (frameCnt < 4 || vendorCnt < 3) return chunkText
     const foldable = new Uint8Array(len)
     let i = 0
     while (i < len) {
@@ -1082,13 +1082,179 @@ void function initSubModOperon(root) {
     }
     return parts.join('')
   }
+  function shieldStructuredDataSpans(text) {
+    const lines = text.split('\n')
+    const n = lines.length
+    const out = new Array()
+    let i = 0
+    while (i < n) {
+      const ln = lines.at(i).trim()
+      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
+        const commaCount = (ln.match(/,/g) || new Array()).length
+        if (commaCount >= 2) {
+          let j = i + 1
+          while (j < n) {
+            const row = lines.at(j).trim()
+            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
+            j += 1
+          }
+          if (j - i >= 3) {
+            out.push(SHIELD_OPEN)
+            
+            let k = i
+            while (k < j) {
+              out.push(lines.at(k))
+              k++
+            }
+            out.push(FENCE)
+            i = j
+            continue
+          }
+        }
+      }
+      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
+        let j = i + 1
+        while (j < n) {
+          const row = lines.at(j).trim()
+          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
+          j += 1
+        }
+        if (j - i >= 3) {
+          out.push(SHIELD_OPEN)
+          
+            let k = i
+            while (k < j) {
+              out.push(lines.at(k))
+              k++
+            }
+          out.push(FENCE)
+          i = j
+          continue
+        }
+      }
+      out.push(lines.at(i))
+      i += 1
+    }
+    return out.join('\n')
+  }
+
+  function shieldStructuredDataSpans(text) {
+    const lines = text.split('\n')
+    const n = lines.length
+    const out = new Array()
+    let i = 0
+    while (i < n) {
+      const ln = lines.at(i).trim()
+      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
+        const commaCount = (ln.match(/,/g) || new Array()).length
+        if (commaCount >= 2) {
+          let j = i + 1
+          while (j < n) {
+            const row = lines.at(j).trim()
+            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
+            j += 1
+          }
+          if (j - i >= 3) {
+            out.push(SHIELD_OPEN)
+            
+            let k = i
+            while (k < j) {
+              out.push(lines.at(k))
+              k++
+            }
+            out.push(FENCE)
+            i = j
+            continue
+          }
+        }
+      }
+      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
+        let j = i + 1
+        while (j < n) {
+          const row = lines.at(j).trim()
+          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
+          j += 1
+        }
+        if (j - i >= 3) {
+          out.push(SHIELD_OPEN)
+          
+            let k = i
+            while (k < j) {
+              out.push(lines.at(k))
+              k++
+            }
+          out.push(FENCE)
+          i = j
+          continue
+        }
+      }
+      out.push(lines.at(i))
+      i += 1
+    }
+    return out.join('\n')
+  }
+
+  function shieldStructuredDataSpans(text) {
+    const lines = text.split('\n')
+    const n = lines.length
+    const out = new Array()
+    let i = 0
+    while (i < n) {
+      const ln = lines.at(i).trim()
+      if (ln.includes(',') && !ln.startsWith(FENCE) && i + 2 < n) {
+        const commaCount = (ln.match(/,/g) || new Array()).length
+        if (commaCount >= 2) {
+          let j = i + 1
+          while (j < n) {
+            const row = lines.at(j).trim()
+            if (!row || (row.match(/,/g) || new Array()).length !== commaCount) break
+            j += 1
+          }
+          if (j - i >= 3) {
+            out.push(SHIELD_OPEN)
+            let k = i
+            while (k < j) {
+              out.push(lines.at(k))
+              k++
+            }
+            out.push(FENCE)
+            i = j
+            continue
+          }
+        }
+      }
+      if (ln.startsWith(LCURLY) && ln.endsWith(RCURLY) && !ln.startsWith(FENCE) && i + 2 < n) {
+        let j = i + 1
+        while (j < n) {
+          const row = lines.at(j).trim()
+          if (!row.startsWith(LCURLY) || !row.endsWith(RCURLY)) break
+          j += 1
+        }
+        if (j - i >= 3) {
+          out.push(SHIELD_OPEN)
+          let k = i
+          while (k < j) {
+            out.push(lines.at(k))
+            k++
+          }
+          out.push(FENCE)
+          i = j
+          continue
+        }
+      }
+      out.push(lines.at(i))
+      i += 1
+    }
+    return out.join('\n')
+  }
+
   function partitionAndShield(normText, includeStructured) {
     const router = root.Waterbrr && root.Waterbrr.router
     if (!router) return { text: normText, hasLogsBlock: false }
     if (normText.length > 32000 && !normText.includes(FENCE)) {
       return { text: normText, hasLogsBlock: false }
     }
-    const baseText = includeStructured ? shieldUnfencedToonBlocks(normText) : normText
+    const baseText = includeStructured ? shieldStructuredDataSpans(shieldUnfencedToonBlocks(normText)) : normText
     const blocks = router.partitionPrompt(baseText)
     if (blocks.length === 0) return { text: baseText, hasLogsBlock: false }
     let hasLogsBlock = false
