@@ -871,21 +871,77 @@ void function initSubModOperon(root) {
     return TASK_INTENT_GUARD_RE.test(head) || TASK_INTENT_GUARD_RE.test(tail)
   }
 
-  function partitionAndShield(normText) {
+  function shieldUnfencedToonBlocks(text) {
+    const parts = text.split(FENCE_SPLIT_RE)
+    let pIdx = 0
+    while (pIdx < parts.length) {
+      const chunk = parts.at(pIdx)
+      if (!chunk.startsWith(FENCE)) {
+        const lines = chunk.split('\n')
+        const n = lines.length
+        const out = new Array()
+        let i = 0
+        while (i < n) {
+          const ti = lines.at(i).trim()
+          if (/^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^\x7d\n]+\}:$/.test(ti)) {
+            let j = i + 1
+            let lastJ = i
+            while (j < n) {
+              const tj = lines.at(j).trim()
+              if (!tj) {
+                if (j + 1 < n && lines.at(j + 1).trim().startsWith('\x5bExact dataset stats')) {
+                  j += 1
+                  continue
+                }
+                break
+              }
+              if (tj.startsWith('\x5bExact dataset stats')) {
+                lastJ = j
+                j += 1
+                break
+              }
+              if (!tj.endsWith('?') && (tj.includes(',') || /^\S+$/.test(tj))) {
+                lastJ = j
+                j += 1
+              } else {
+                break
+              }
+            }
+            out.push(SHIELD_OPEN)
+            let k = i
+            while (k <= lastJ) {
+              out.push(lines.at(k))
+              k += 1
+            }
+            out.push(FENCE)
+            i = lastJ + 1
+            continue
+          }
+          out.push(lines.at(i))
+          i += 1
+        }
+        parts.splice(pIdx, 1, out.join('\n'))
+      }
+      pIdx += 1
+    }
+    return parts.join('')
+  }
+
+  function partitionAndShield(normText, includeStructured) {
     const router = root.Waterbrr && root.Waterbrr.router
     if (!router) return { text: normText, hasLogsBlock: false }
     if (normText.length > 32000 && !normText.includes(FENCE)) {
       return { text: normText, hasLogsBlock: false }
     }
-    const blocks = router.partitionPrompt(normText)
-    if (blocks.length === 0) return { text: normText, hasLogsBlock: false }
+    const baseText = includeStructured ? shieldUnfencedToonBlocks(normText) : normText
+    const blocks = router.partitionPrompt(baseText)
+    if (blocks.length === 0) return { text: baseText, hasLogsBlock: false }
     let hasLogsBlock = false
-    const out = []
+    const out = new Array()
     for (const b of blocks) {
       if (b.type === 'logs') hasLogsBlock = true
-      if (b.type === 'prose') {
-        out.push(b.text)
-      } else if (b.text.startsWith(FENCE)) {
+      const keepOpen = b.type === 'prose' || (!includeStructured && b.type === 'structured')
+      if (keepOpen || b.text.startsWith(FENCE)) {
         out.push(b.text)
       } else {
         out.push(SHIELD_OPEN + '\n' + b.text + '\n' + FENCE)
@@ -893,7 +949,6 @@ void function initSubModOperon(root) {
     }
     return { text: out.join('\n'), hasLogsBlock }
   }
-
   function unwrapShields(text) {
     if (!text || typeof text !== 'string') return text
     let res = text.replace(DOT_RESTORE_RE, '.')
@@ -923,7 +978,7 @@ void function initSubModOperon(root) {
 
     const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
     const wb = root.Waterbrr
-    const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw)
+    const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw, false)
     let working = routedText
     let cmChanged = false
     if (wb && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
@@ -933,6 +988,7 @@ void function initSubModOperon(root) {
         cmChanged = true
       }
     }
+    working = partitionAndShield(working, true).text
 
     const trimmedRaw = normRaw.trim()
     const isWholeJson = !cmChanged && ((trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']')) || (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')))
