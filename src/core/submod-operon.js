@@ -18,22 +18,38 @@ void function initSubModOperon(root) {
   const DOT_RESTORE_RE = /\uE000/g
 
   const UNICODE_WORD_RE = /[\p{L}\p{N}]{2,48}/gu
+  const CJK_TEST_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+  const CJK_COUNT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu
+  const HAN_RUN_RE = /\p{Script=Han}{2,96}/gu
+  const KATA_RUN_RE = /[\p{Script=Katakana}\u30FC]{2,64}/gu
+  const HIRA_RUN_RE = /\p{Script=Hiragana}{2,32}/gu
+  const CJK_STOP_BIGRAMS = new Set(Array.of('\u6211\u4EEC', '\u4ED6\u4EEC', '\u53EF\u4EE5', '\u8FDB\u884C', '\u5982\u4F55', '\u4EC0\u4E48', '\u591A\u5C11'))
+
+  const STACK_FOLD_MARKER = 'vendor stack frames / passing tests habituated'
+  const JS_FRAME_RE = /^\s*at\s+(?:async\s+)?(?:[^\n]+\x28[^\x28\x29\n]+:\d+:\d+\x29|(?:\/|[A-Za-z]:\\|file:\/\/|https?:\/\/|node:|webpack)[^\s\x28\x29]+:\d+(?::\d+)?)$/
+  const PY_FILE_FRAME_RE = /^\s*File\s+"[^"]+",\s+line\s+\d+/
+  const JVM_FRAME_RE = /^\s*at\s+[A-Za-z0-9_$.]+\x28[A-Za-z0-9_]+\.(?:java|kt|scala|groovy):\d+\x29(?:\s*~?\x5b[^\x5d]+\x5d)?$/
+  const TEST_PASS_LINE_RE = /^\s*(?:PASS\s+\S+|PASSED\s+\x5b|\u2713\s+\S+|\u2714\s+\S+|ok\s+\d+\s+-\s+\S+)/
+  const VENDOR_PATH_RE = /(?:node_modules|site-packages|dist-packages|node:internal|internal\/modules|internal\/process|<anonymous>|<frozen|\/usr\/(?:local\/)?lib\/python|java\.base\/|jdk\.internal\.|sun\.reflect\.|org\.springframework\.|org\.apache\.|org\.junit\.|org\.gradle\.|webpack-internal:)/i
+  const ERROR_HEADER_RE = /(?:Traceback\s+\x28most recent call last\x29|\b(?:[A-Za-z_]*Error|[A-Za-z_]*Exception|Panic|Fatal|FAIL|FAILED|AssertionError)\b|Caused\s+by:|\u2715\s+|\u2716\s+)/
+  const TOON_ANY_RE = /(?:^|\n)(?:\x5bEnvelope meta:|[A-Za-z_]\w*\x5b\d+(?:\/\d+)?\x5d\x7b[^\x7d\n]+\x7d:)/
+  const TOON_HDR_LINE_RE = /^[A-Za-z_]\w*\x5b\d+(?:\/\d+)?\x5d\x7b[^\x7d\n]+\x7d:$/
+
   const WIKI_LEAD_PREFIX_RE = /^from\s+wikipedia,\s+the\s+free\s+encyclopedia\s*/i
-  const CITE_INLINE_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|edit)\]/gi
-  const BIBLIO_HEAD_RE = /^(?:#{1,6}\s*)?(?:references|external\s+links|see\s+also|further\s+reading|bibliography|citations|notes\s+and\s+references|categories)(?:\s*\[edit\])?\s*:?$/i
+  const CITE_INLINE_RE = /\x5b(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|edit|\u7DE8\u96C6|\u7F16\u8F91)\x5d/gi
+  const BIBLIO_HEAD_RE = /^(?:#{1,6}\s*)?(?:references|external\s+links|see\s+also|further\s+reading|bibliography|citations|notes\s+and\s+references|categories|\u53C2\u8003\u6587\u732E|\u5916\u90E8\u30EA\u30F3\u30AF|\u5916\u90E8\u94FE\u63A5|\u811A\u6CE8|\u95A2\u9023\u9805\u76EE|\u53C2\u89C1)(?:\s*\x5b(?:edit|\u7DE8\u96C6|\u7F16\u8F91)\x5d)?\s*[:\uFF1A]?$/i
   const WEB_FOOTER_EXACT_RE = /^(?:privacy\s*policy\s*about\s*wikipedia$|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/[^"]+"$)/i
   const CITATION_RETRIEVED_RE = /\b(?:retrieved|archived\s+from\s+the\s+original\s+on)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
 
   const TASK_INTENT_GUARD_RE = /\b(?:translate|translation|proofread|proofreading|rewrite|rephrase|paraphrase|fix\s+(?:the\s+)?(?:grammar|spelling|typos|punctuation)|check\s+(?:the\s+)?grammar|polish\s+(?:the\s+)?(?:tone|writing)|copyedit|reformat\s+all|sort\s+(?:all|these)|transcribe|verbatim)\b/i
   const QUERY_LEAD_RE = /^(?:what|when|where|which|who|whom|whose|why|how|under\s+what|in\s+what|summarize|explain|describe|list|extract|identify|compare|calculate|determine|review|audit|tell\s+me|give\s+me|can\s+a|does\s+|is\s+|are\s+)\b/i
 
-  const NEGATION_RE = /\b(?:never|not|no|none|neither|nor|cannot|can't|won't|shouldn't|mustn't|unless|except|without|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|deny|denied|zero)\b/i
-  const STRICT_MODAL_RE = /\b(?:must|shall|mandatory|require|requires|required|strictly|only|always)\b|[<>!=]=/i
-  const NORMATIVE_RULE_RE = /\b(?:must|never|shall|cannot|can't|won't|shouldn't|mustn't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|mandatory|strictly|requires|require|unless)\b|[<>!=]=/i
-  const CONDITIONAL_GUARD_RE = /\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b/i
-  const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
+  const NEGATION_RE = /(?:\b(?:never|not|no|none|neither|nor|cannot|can't|won't|shouldn't|mustn't|unless|except|without|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|deny|denied|zero)\b|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
+  const STRICT_MODAL_RE = /(?:\b(?:must|shall|mandatory|require|requires|required|strictly|only|always)\b|[<>!=]=|\u5FC5\u987B|\u5FC5\u9808|\u4E25\u7981|\u7981\u6B62|\u3066\u306F\u306A\u3089\u306A\u3044)/i
+  const NORMATIVE_RULE_RE = /(?:\b(?:must|never|shall|cannot|can't|won't|shouldn't|mustn't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|mandatory|strictly|requires|require|unless)\b|[<>!=]=|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u5FC5\u987B|\u5FC5\u9808|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
+  const CONDITIONAL_GUARD_RE = /(?:\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b|\u9664\u975E|\u306A\u3044\u9650\u308A)/i  const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
   const ANAPHORA_START_RE = /^(?:He|She|They|It|This|These|That|Those|Such|His|Her|Their|Its|However)\b/
-  const NUMBER_ATOM_RE = /\$\d+(?:\.\d+)?|\b\d+(?:\.\d+)?%?(?=[a-z]{0,4}\b)/gi
+  const NUMBER_ATOM_RE = /[$\u00A5\uFFE5]\d+(?:\.\d+)?|\b\d+(?:\.\d+)?%?(?=[a-z]{0,4}\b)|\d+(?:\.\d+)?%?(?=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\u3002\uFF0C\uFF01\uFF1F]|$)/giu
   const CODE_ATOM_RE = /`[^`]+`|_[a-z]\d+\b|\b[a-z]+_[a-z0-9_]+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/g
 
   const APPOSITIVE_RE = new RegExp(',\\s*(?:who|which|where)\\s+([^,.\\x3b!?]{10,130}),', 'g')
@@ -141,22 +157,158 @@ void function initSubModOperon(root) {
     return (2 * inter) / (lenA + lenB)
   }
 
+  function effectiveWordCount(text) {
+    if (!text) return 0
+    if (text.length > 4096) return 2
+    const sw = text.split(/\s+/).filter(Boolean).length
+    if (!CJK_TEST_RE.test(text)) return sw
+    return sw + Math.ceil((text.match(CJK_COUNT_RE) || new Array()).length * 0.5)
+  }
+
+  function isQuestionMarkEnd(str) {
+    return Boolean(str && (str.endsWith('?') || str.endsWith('\uFF1F')))
+  }
+
+  function pushCjkRunBigrams(runs, out) {
+    for (const run of runs) {
+      if (run.length === 2 && !CJK_STOP_BIGRAMS.has(run)) {
+        out.push({ raw: run, stem: run, canon: run })
+      } else if (run.length >= 3) {
+        let k = 0
+        while (k < run.length - 1) {
+          const bg = run.slice(k, k + 2)
+          if (!CJK_STOP_BIGRAMS.has(bg)) out.push({ raw: bg, stem: bg, canon: bg })
+          k += 1
+        }
+      }
+    }
+  }
+
   function tokenizeStems(text, stemCache) {
     const str = String(text || '')
     const safeStr = str.length > 120 ? str.replace(/\S{65,}/g, ' ') : str
-    const raw = safeStr.toLowerCase().match(UNICODE_WORD_RE) || []
-    const out = []
-    for (const r of raw) {
+    if (!CJK_TEST_RE.test(safeStr)) {
+      const raw = safeStr.toLowerCase().match(UNICODE_WORD_RE) || new Array()
+      const out = new Array()
+      for (const r of raw) {
+        if (!STOPWORDS.has(r)) {
+          const st = stemWordCached(r, stemCache)
+          const canonBase = CANON_SYNONYMS.get(r) || r
+          const canon = canonBase === r ? st : stemWordCached(canonBase, stemCache)
+          out.push({ raw: r, stem: st, canon })
+        }
+      }
+      return out
+    }
+    const out = new Array()
+    const nonCjk = safeStr.replace(CJK_COUNT_RE, ' ').toLowerCase().match(UNICODE_WORD_RE) || new Array()
+    for (const r of nonCjk) {
       if (!STOPWORDS.has(r)) {
         const st = stemWordCached(r, stemCache)
-        const canonBase = CANON_SYNONYMS.get(r) || r
-        const canon = canonBase === r ? st : stemWordCached(canonBase, stemCache)
-        out.push({ raw: r, stem: st, canon })
+        out.push({ raw: r, stem: st, canon: st })
       }
     }
+    pushCjkRunBigrams(safeStr.match(HAN_RUN_RE) || new Array(), out)
+    pushCjkRunBigrams(safeStr.match(KATA_RUN_RE) || new Array(), out)
+    if (out.length === 0) pushCjkRunBigrams(safeStr.match(HIRA_RUN_RE) || new Array(), out)
     return out
   }
 
+  function foldStackChunkLines(chunkText) {
+    const lines = chunkText.split('\n')
+    const len = lines.length
+    if (len < 7) return chunkText
+    let frameCnt = 0
+    let vendorCnt = 0
+    let idx = 0
+    while (idx < len) {
+      const ln = lines.at(idx)
+      if (TEST_PASS_LINE_RE.test(ln)) {
+        frameCnt += 1
+        vendorCnt += 1
+      } else if (JS_FRAME_RE.test(ln) || PY_FILE_FRAME_RE.test(ln) || JVM_FRAME_RE.test(ln)) {
+        frameCnt += 1
+        if (VENDOR_PATH_RE.test(ln)) vendorCnt += 1
+      }
+      idx += 1
+    }
+    if (frameCnt < 6 || vendorCnt < 4) return chunkText
+    const foldable = new Uint8Array(len)
+    let i = 0
+    while (i < len) {
+      const ln = lines.at(i)
+      const tr = ln.trim()
+      if (!tr || ERROR_HEADER_RE.test(tr) || isQuestionMarkEnd(tr)) {
+        i += 1
+        continue
+      }
+      if (TEST_PASS_LINE_RE.test(ln) || ((JS_FRAME_RE.test(ln) || JVM_FRAME_RE.test(ln)) && VENDOR_PATH_RE.test(ln))) {
+        foldable[i] = 1
+        i += 1
+        continue
+      }
+      if (PY_FILE_FRAME_RE.test(ln) && VENDOR_PATH_RE.test(ln)) {
+        foldable[i] = 1
+        if (i + 1 < len && /^\s{4,}\S/.test(lines.at(i + 1)) && !PY_FILE_FRAME_RE.test(lines.at(i + 1)) && !ERROR_HEADER_RE.test(lines.at(i + 1).trim())) {
+          foldable[i + 1] = 1
+          i += 2
+          continue
+        }
+      }
+      i += 1
+    }
+    const LBRK = String.fromCharCode(91)
+    const RBRK = String.fromCharCode(93)
+    const out = new Array()
+    let cur = 0
+    while (cur < len) {
+      if (!foldable[cur]) {
+        out.push(lines.at(cur))
+        cur += 1
+        continue
+      }
+      let end = cur
+      while (end < len && foldable[end]) end += 1
+      if (end - cur >= 3) {
+        out.push(LBRK + '... ' + (end - cur) + ' ' + STACK_FOLD_MARKER + ' ...' + RBRK)
+      } else {
+        let k = cur
+        while (k < end) {
+          out.push(lines.at(k))
+          k += 1
+        }
+      }
+      cur = end
+    }
+    return out.join('\n')
+  }
+
+  function foldStackAndRunnerFlood(text) {
+    if (!text || text.length < 180 || text.includes(STACK_FOLD_MARKER)) return text
+    const parts = text.split(FENCE_SPLIT_RE)
+    let changed = false
+    let p = 0
+    while (p < parts.length) {
+      const ch = parts.at(p)
+      if (!ch.startsWith(FENCE)) {
+        const f = foldStackChunkLines(ch)
+        if (f !== ch) {
+          parts.splice(p, 1, f)
+          changed = true
+        }
+      } else if (!ch.startsWith(SHIELD_OPEN) && ch.endsWith(FENCE) && ch.indexOf('\n') > 2) {
+        const nl = ch.indexOf('\n')
+        const inner = ch.slice(nl + 1, ch.length - 3).replace(/\r?\n$/, '')
+        const fIn = foldStackChunkLines(inner)
+        if (fIn !== inner) {
+          parts.splice(p, 1, ch.slice(0, nl) + '\n' + fIn + '\n' + FENCE)
+          changed = true
+        }
+      }
+      p += 1
+    }
+    return changed ? parts.join('') : text
+  }
   function analyzeInvariants(text) {
     const str = String(text || '')
     const safeStr = str.length > 120 ? str.replace(/\S{65,}/g, ' ') : str
@@ -254,7 +406,7 @@ void function initSubModOperon(root) {
   }
 
   function exciseInternalIES(sentText, origInv, isLocked, queryItems) {
-    if (!sentText || sentText.length < 30 || sentText.length > 2000 || /^[\p{L}\p{N} _-]{2,32}:\s+\S/u.test(sentText)) {
+    if (!sentText || sentText.length < 30 || sentText.length > 2000 || CJK_TEST_RE.test(sentText) || /^[\p{L}\p{N} _-]{2,32}:\s+\S/u.test(sentText)) {
       return sentText
     }
     let s = sentText
@@ -296,7 +448,7 @@ void function initSubModOperon(root) {
   }
 
   function findConservedMotif(sA, sB, queryItems) {
-    if (!sA || !sB) return null
+    if (!sA || !sB || CJK_TEST_RE.test(sA) || CJK_TEST_RE.test(sB)) return null
     if (sA.endsWith('?') || sB.endsWith('?') || sA.includes(':') || sB.includes(':')) return null
     if (/^(?:[-*+#`\[]|_[a-z]\d+)/.test(sA) || /^(?:[-*+#`\[]|_[a-z]\d+)/.test(sB)) return null
     if (/,\s+(?:and|but|or)\s+/i.test(sA) || /,\s+(?:and|but|or)\s+/i.test(sB)) return null
@@ -472,6 +624,7 @@ void function initSubModOperon(root) {
   }
 
   function tightenQuerySentence(qText) {
+    if (CJK_TEST_RE.test(qText)) return qText.trim()
     let q = qText
     for (const pair of BPE_PHRASE_CONTRACTIONS) {
       q = q.replace(pair.at(0), pair.at(1))
@@ -534,7 +687,7 @@ void function initSubModOperon(root) {
           continue
         }
         if (inBiblio) {
-          const isTrailingQ = lIdx >= lines.length - 2 && line.length <= 420 && (line.endsWith('?') || QUERY_LEAD_RE.test(line))
+          const isTrailingQ = lIdx >= lines.length - 2 && line.length <= 420 && (isQuestionMarkEnd(line) || QUERY_LEAD_RE.test(line))
           if (isTrailingQ) records.push({ type: 'sent', text: line, heading: '' })
           continue
         }
@@ -554,7 +707,7 @@ void function initSubModOperon(root) {
           .replace(ABBR_PROTECT_RE, '$1' + DOT_SENTINEL)
           .replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2')
           .replace(DOT_PROTECT_RE, '$1' + DOT_SENTINEL + '$2')
-        const parts = dotSafe.split(/(?<=[.!?])\s+/)
+        const parts = dotSafe.split(/(?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*/)
         for (const p of parts) {
           const restored = p.replace(DOT_RESTORE_RE, '.').trim()
           if (restored) records.push({ type: 'sent', text: restored, heading: currentHeading })
@@ -563,35 +716,35 @@ void function initSubModOperon(root) {
     }
 
     const sents = records.filter((r) => r.type === 'sent')
-    const totalWords = sents.reduce((acc, s) => acc + (s.text.length > 4096 ? 2 : s.text.split(/\s+/).length), 0)
-    if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 55)) {
+    const totalWords = sents.reduce((acc, s) => acc + effectiveWordCount(s.text), 0)
+    const cjkCharsInDoc = CJK_TEST_RE.test(cleanedInput) ? (cleanedInput.match(CJK_COUNT_RE) || new Array()).length : 0
+    if (!strippedChrome && !hasHugeBlob && (sents.length < 5 || totalWords < 55 || (cjkCharsInDoc > 0 && cjkCharsInDoc < 240))) {
       return null
     }
     if (sents.length < 2) return null
 
-    const queryRecords = []
+    const queryRecords = new Array()
     const lastIdx = sents.length - 1
-    const sLast = sents[lastIdx]
-    if (sLast.text.length <= 500 && (sLast.text.endsWith('?') || (sLast.text.split(/\s+/).length <= 42 && QUERY_LEAD_RE.test(sLast.text)))) {
+    const sLast = sents.at(lastIdx)
+    if (sLast.text.length <= 500 && (isQuestionMarkEnd(sLast.text) || (effectiveWordCount(sLast.text) <= 42 && QUERY_LEAD_RE.test(sLast.text)))) {
       sLast.isQuery = true
       queryRecords.push(sLast)
     }
     if (lastIdx >= 1) {
-      const sPrev = sents[lastIdx - 1]
-      if (sPrev.text.length <= 500 && sPrev.text.endsWith('?') && sPrev.text.split(/\s+/).length <= 40) {
+      const sPrev = sents.at(lastIdx - 1)
+      if (sPrev.text.length <= 500 && isQuestionMarkEnd(sPrev.text) && effectiveWordCount(sPrev.text) <= 40) {
         sPrev.isQuery = true
         queryRecords.push(sPrev)
       }
     }
     const sFirst = sents.at(0)
-    if (queryRecords.length === 0 && !sFirst.isQuery && sFirst.text.length <= 500 && (sFirst.text.endsWith('?') || (sFirst.text.split(/\s+/).length <= 35 && QUERY_LEAD_RE.test(sFirst.text)))) {
+    if (queryRecords.length === 0 && !sFirst.isQuery && sFirst.text.length <= 500 && (isQuestionMarkEnd(sFirst.text) || (effectiveWordCount(sFirst.text) <= 35 && QUERY_LEAD_RE.test(sFirst.text)))) {
       sFirst.isQuery = true
       queryRecords.push(sFirst)
     }
     if (queryHint) {
       queryRecords.push({ text: queryHint })
     }
-
     const bodySents = sents.filter((s) => !s.isQuery)
     const nBody = bodySents.length
     if (nBody === 0) return null
@@ -872,6 +1025,7 @@ void function initSubModOperon(root) {
   }
 
   function shieldUnfencedToonBlocks(text) {
+    const LBRK = String.fromCharCode(91)
     const parts = text.split(FENCE_SPLIT_RE)
     let pIdx = 0
     while (pIdx < parts.length) {
@@ -883,24 +1037,25 @@ void function initSubModOperon(root) {
         let i = 0
         while (i < n) {
           const ti = lines.at(i).trim()
-          if (/^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^\x7d\n]+\}:$/.test(ti)) {
+          if (ti.startsWith(LBRK + 'Envelope meta:') || TOON_HDR_LINE_RE.test(ti)) {
             let j = i + 1
             let lastJ = i
             while (j < n) {
               const tj = lines.at(j).trim()
               if (!tj) {
-                if (j + 1 < n && lines.at(j + 1).trim().startsWith('\x5bExact dataset stats')) {
+                if (j + 1 < n && (lines.at(j + 1).trim().startsWith(LBRK + 'Exact dataset stats') || TOON_HDR_LINE_RE.test(lines.at(j + 1).trim()))) {
                   j += 1
                   continue
                 }
                 break
               }
-              if (tj.startsWith('\x5bExact dataset stats')) {
+              if (tj.startsWith(LBRK + 'Exact dataset stats')) {
                 lastJ = j
                 j += 1
+                if (j < n && TOON_HDR_LINE_RE.test(lines.at(j).trim())) continue
                 break
               }
-              if (!tj.endsWith('?') && (tj.includes(',') || /^\S+$/.test(tj))) {
+              if (TOON_HDR_LINE_RE.test(tj) || (!isQuestionMarkEnd(tj) && (tj.includes(',') || /^\S+$/.test(tj)))) {
                 lastJ = j
                 j += 1
               } else {
@@ -926,7 +1081,6 @@ void function initSubModOperon(root) {
     }
     return parts.join('')
   }
-
   function partitionAndShield(normText, includeStructured) {
     const router = root.Waterbrr && root.Waterbrr.router
     if (!router) return { text: normText, hasLogsBlock: false }
@@ -966,8 +1120,13 @@ void function initSubModOperon(root) {
     }
     const normRaw = rawInput.replace(/\r\n/g, '\n')
     const beforeTok = estimateTok(normRaw)
-    if (normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')) {
+    if (normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"') || normRaw.includes(STACK_FOLD_MARKER)) {
       return { text: rawInput, savedTokens: 0 }
+    }
+    const stackFolded = foldStackAndRunnerFlood(normRaw)
+    if (stackFolded !== normRaw) {
+      const stSaved = Math.max(0, beforeTok - estimateTok(stackFolded))
+      if (stSaved >= 5) return { text: stackFolded, savedTokens: stSaved }
     }
 
     if (hasTransformativeIntent(normRaw)) {
@@ -976,10 +1135,9 @@ void function initSubModOperon(root) {
       return saved >= 8 ? { text: clean, savedTokens: saved } : { text: rawInput, savedTokens: 0 }
     }
 
-    const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
+    const alreadyHasToon = TOON_ANY_RE.test(normRaw)
     const wb = root.Waterbrr
-    const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw, false)
-    let working = routedText
+    let working = normRaw
     let cmChanged = false
     if (wb && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
       const cmRes = wb.chromamorph.transcodeInPrompt(working, { shieldTag: SHIELD_TAG })
@@ -988,7 +1146,9 @@ void function initSubModOperon(root) {
         cmChanged = true
       }
     }
-    working = partitionAndShield(working, true).text
+    const postRoute = partitionAndShield(working, true)
+    working = postRoute.text
+    const hasLogsBlock = postRoute.hasLogsBlock
 
     const trimmedRaw = normRaw.trim()
     const isWholeJson = !cmChanged && ((trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']')) || (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')))
@@ -1004,7 +1164,8 @@ void function initSubModOperon(root) {
     }
 
     const router = wb && wb.router
-    if (!cmChanged && router && router.shouldShortCircuitCap(normRaw)) {
+    const hasSubstantialCjk = CJK_TEST_RE.test(normRaw) && (normRaw.match(CJK_COUNT_RE) || new Array()).length >= 240
+    if (!cmChanged && !hasSubstantialCjk && router && router.shouldShortCircuitCap(normRaw)) {
       return { text: rawInput, savedTokens: 0 }
     }
 
