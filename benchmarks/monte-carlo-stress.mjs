@@ -173,13 +173,59 @@ function createCoreRuntime() {
   return sb
 }
 
+const imgSandboxCache = new Map()
+
+function getHostImageSandbox(host) {
+  if (imgSandboxCache.has(host)) return imgSandboxCache.get(host)
+  const state = { width: 0, height: 0, rgba: null, canvases: [] }
+  const makeCanvas = () => {
+    const c = {
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        set fillStyle(_v) {},
+        fillRect: () => {},
+        drawImage: () => {},
+        getImageData: () => ({ data: state.rgba })
+      }),
+      toBlob: (cb) => cb({ size: Math.max(64, c.width * c.height), type: 'image/png' })
+    }
+    state.canvases.push(c)
+    return c
+  }
+  const sb = {
+    Math,
+    Date,
+    Promise,
+    Uint8Array,
+    Uint8ClampedArray,
+    location: { hostname: host },
+    document: { createElement: (t) => (String(t).toLowerCase() === 'canvas' ? makeCanvas() : {}) },
+    createImageBitmap: async () => ({ width: state.width, height: state.height, close: () => {} }),
+    File: class SimFile {
+      constructor(parts, name, opts) {
+        this.parts = parts
+        this.name = name
+        this.type = opts ? opts.type : ''
+      }
+    },
+    Waterbrr: {}
+  }
+  sb.globalThis = sb
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, 'src/engines/imagepack.js'), 'utf8'), sb)
+  const entry = { sb, state }
+  imgSandboxCache.set(host, entry)
+  return entry
+}
+
 async function runProceduralImageTrial(rng) {
   const width = rng.int(20, 42) * 32
   const height = rng.int(16, 30) * 32
   const hosts = Array.of('chatgpt.com', 'gemini.google.com', 'claude.ai')
   const host = rng.pick(hosts)
   const expectedTile = host === 'claude.ai' ? 28 : 32
-  const rgba = new Uint8ClampedArray(width * height * 4)
+  const { sb, state } = getHostImageSandbox(host)
+  const rgba = vm.runInContext('new Uint8ClampedArray(' + (width * height * 4) + ')', sb)
   let p = 0
   while (p < rgba.length) {
     rgba[p] = 250
@@ -206,47 +252,15 @@ async function runProceduralImageTrial(rng) {
   paintIsland(rng.int(24, 64), rng.int(24, 56), rng.int(64, 112), rng.int(48, 84))
   paintIsland(width - rng.int(160, 220), height - rng.int(150, 200), rng.int(64, 112), rng.int(48, 84))
 
-  const canvases = []
-  const makeCanvas = () => {
-    const c = {
-      width: 0,
-      height: 0,
-      getContext: () => ({
-        set fillStyle(_v) {},
-        fillRect: () => {},
-        drawImage: () => {},
-        getImageData: () => ({ data: rgba })
-      }),
-      toBlob: (cb) => cb({ size: Math.max(64, c.width * c.height), type: 'image/png' })
-    }
-    canvases.push(c)
-    return c
-  }
-
-  const sb = {
-    Math,
-    Date,
-    Promise,
-    Uint8Array,
-    location: { hostname: host },
-    document: { createElement: (t) => (String(t).toLowerCase() === 'canvas' ? makeCanvas() : {}) },
-    createImageBitmap: async () => ({ width, height, close: () => {} }),
-    File: class SimFile {
-      constructor(parts, name, opts) {
-        this.parts = parts
-        this.name = name
-        this.type = opts ? opts.type : ''
-      }
-    },
-    Waterbrr: {}
-  }
-  sb.globalThis = sb
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, 'src/engines/imagepack.js'), 'utf8'), sb)
+  state.width = width
+  state.height = height
+  state.rgba = rgba
+  state.canvases = []
 
   const t0 = performance.now()
   const res = await sb.Waterbrr.imagepack.optimizeImageFile({ name: 'sim.png', type: 'image/png' })
   const dt = performance.now() - t0
-  const outC = canvases.at(1)
+  const outC = state.canvases.at(1)
   const rawPatches = Math.ceil(width / expectedTile) * Math.ceil(height / expectedTile)
   const outPatches = outC ? Math.ceil(outC.width / expectedTile) * Math.ceil(outC.height / expectedTile) : rawPatches
   const validGrid = Boolean(res.changed && outC && outC.width % expectedTile === 0 && outC.height % expectedTile === 0)
@@ -475,7 +489,7 @@ async function main() {
     // --- Archetype 4: Padded Markdown Pipe & TSV Sheets ---
     {
       const bucket = results.get('table-pipe-tsv')
-      const rowCnt = rng.int(12, 28)
+      const rowCnt = rng.int(15, 36)
       const useTsv = tIdx % 2 === 1
       const colMetric = 'qty_' + synthWord(rng, SIGNAL_LATIN, 2, 2)
       let expectedSum = 0
