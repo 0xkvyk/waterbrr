@@ -920,6 +920,7 @@ void function initSubModOperon(root) {
 
     const alreadyHasToon = /(?:^|\n)(?:rows|table)\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(normRaw)
     const alreadyHabituated = normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')
+    const alreadyHabituated = normRaw.includes('routine log lines habituated') || normRaw.includes('"_habituated_routine_items"')
     const wb = root.Waterbrr
     const { text: routedText, hasLogsBlock } = partitionAndShield(normRaw)
     let working = routedText
