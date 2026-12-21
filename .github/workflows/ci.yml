@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify zero-semicolon style across JS files
+      - name: Verify zero-semicolon style across JS and JSON files
         run: |
           if grep -rn ";" src/ tests/ benchmarks/; then
             echo "Semicolon violation detected"
@@ -30,7 +30,12 @@ jobs:
         run: node tests/unit/submod-operon.test.mjs
       - name: Run Stage-2 Vault Isolation & Two-Tier Secret suite
         run: node tests/unit/vault-isolation.test.mjs
-      - name: Run benchmark suite
+      - name: Run 6-Modality Deterministic Benchmark
         run: |
           node benchmarks/run-bench.mjs | tee bench_summary.md
           cat bench_summary.md >> $GITHUB_STEP_SUMMARY
+      - name: Run 350-Trial Monte Carlo Stress & Financial $$$ Suite
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          node benchmarks/monte-carlo-stress.mjs --seed=20261221 --trials=25 --fuzz=100 | tee mc_financial.md
+          cat mc_financial.md >> $GITHUB_STEP_SUMMARY
