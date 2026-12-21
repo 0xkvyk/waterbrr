@@ -36,9 +36,9 @@ jobs:
           set -o pipefail
           node benchmarks/run-bench.mjs | tee bench_summary.md
           cat bench_summary.md >> $GITHUB_STEP_SUMMARY
-      - name: Run 350-Trial Monte Carlo Stress & Financial $$$ Suite
+      - name: Run 10-Seed SHA-256 Soak (3,750 Unseen Runs) & Financial $$$ Suite
         run: |
           set -o pipefail
           echo "" >> $GITHUB_STEP_SUMMARY
-          node benchmarks/monte-carlo-stress.mjs --seed=20261221 --trials=25 --fuzz=100 | tee mc_financial.md
+          node benchmarks/monte-carlo-stress.mjs --seed=20261221 --soak-seeds=10 --trials=25 --fuzz=100 | tee mc_financial.md
           cat mc_financial.md >> $GITHUB_STEP_SUMMARY
