@@ -4,7 +4,6 @@ globalThis.Waterbrr = globalThis.Waterbrr || {}
 void function initWbRouter(root) {
   if (!root) return
   root.Waterbrr = root.Waterbrr || {}
-  if (root.Waterbrr.router && root.Waterbrr.router._v080) return
 
   const FENCE = String.fromCharCode(96, 96, 96)
   const FENCE_SPLIT_RE = new RegExp('(' + FENCE + '[\\s\\S]*?' + FENCE + ')', 'g')
@@ -83,6 +82,7 @@ void function initWbRouter(root) {
             const tj = lines[j].trim()
             if (!tj) {
               if (j + 1 < n && lines[j + 1].trim().startsWith('[Exact dataset stats')) {
+                buf.push(lines[j])
                 j += 1
                 continue
               }
@@ -165,26 +165,36 @@ void function initWbRouter(root) {
 
   function sanitizeAttentionSinks(text) {
     if (!text || typeof text !== 'string') return text
-    const lines = text.split('\n')
-    if (lines.length < 8) return text
+    const chunks = text.split(FENCE_SPLIT_RE)
     const counts = new Map()
-    for (const l of lines) {
-      const k = l.trim()
-      if (k.length >= 16 && k.length <= 160 && !CONSTRAINT_GUARD_RE.test(k) && !isCodeLine(l)) {
-        counts.set(k, (counts.get(k) || 0) + 1)
+    for (const ch of chunks) {
+      if (ch.startsWith(FENCE)) continue
+      for (const l of ch.split('\n')) {
+        const k = l.trim()
+        if (k.length >= 16 && k.length <= 160 && !CONSTRAINT_GUARD_RE.test(k) && !isCodeLine(l)) {
+          counts.set(k, (counts.get(k) || 0) + 1)
+        }
       }
     }
     const seenSinks = new Set()
-    const out = []
-    for (const l of lines) {
-      const k = l.trim()
-      if ((counts.get(k) || 0) >= 3) {
-        if (seenSinks.has(k)) continue
-        seenSinks.add(k)
+    const outChunks = []
+    for (const ch of chunks) {
+      if (ch.startsWith(FENCE)) {
+        outChunks.push(ch)
+        continue
       }
-      out.push(l)
+      const outLines = []
+      for (const l of ch.split('\n')) {
+        const k = l.trim()
+        if ((counts.get(k) || 0) >= 3) {
+          if (seenSinks.has(k)) continue
+          seenSinks.add(k)
+        }
+        outLines.push(l)
+      }
+      outChunks.push(outLines.join('\n'))
     }
-    return out.join('\n').replace(/\n{3,}/g, '\n\n')
+    return outChunks.join('').replace(/\n{3,}/g, '\n\n')
   }
 
   function shouldShortCircuitCap(text) {
