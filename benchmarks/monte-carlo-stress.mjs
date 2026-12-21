@@ -143,7 +143,7 @@ function getSharedLivePasteRuntime() {
   const ta = new PasteEl('TEXTAREA')
   body.appendChild(ta)
   const sb = {
-    Math, Date, JSON, Map, Set, Array, Object, String, Number, Boolean, RegExp, Promise,
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, Uint8ClampedArray, Uint32Array, BigInt, Error, parseInt, parseFloat, isNaN, isFinite, Math, Date, JSON, Map, Set, Array, Object, String, Number, Boolean, RegExp, Promise,
     NodeFilter: { SHOW_TEXT: 4 },
     Element: PasteEl,
     HTMLInputElement: PasteEl,
