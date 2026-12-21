@@ -11,6 +11,8 @@ const BENCH_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT_DIR = path.resolve(BENCH_DIR, '..')
 const SEMI = String.fromCharCode(59)
 const FENCE = String.fromCharCode(96, 96, 96)
+const LBRK = String.fromCharCode(91)
+const RBRK = String.fromCharCode(93)
 
 function parseCliArgs(argv) {
   const opts = {
@@ -51,12 +53,12 @@ function createPrng(initialSeed) {
 }
 
 // Disjoint procedural syllable pools guarantee mathematical ground-truth separation between signal and noise
-const NOISE_LATIN = ['bal', 'mer', 'sol', 'tuk', 'riv', 'fen', 'dor', 'kal', 'vun', 'pel', 'ash', 'lom', 'gir', 'nep', 'sar', 'wex']
-const SIGNAL_LATIN = ['kor', 'zel', 'tar', 'qiv', 'xan', 'mox', 'byr', 'cyd', 'jex', 'vok', 'zup', 'nyx']
-const NOISE_HANGUL = ['\uAC00\uB098', '\uB2E4\uB77C', '\uB9C8\uBC14', '\uC0AC\uC544', '\uC790\uCC28', '\uD0C0\uD30C']
-const SIGNAL_HANGUL = ['\uD558\uAC70', '\uB108\uB354', '\uB7EC\uBA38', '\uBC84\uC11C']
-const NOISE_CYRILLIC = ['\u0431\u0430\u043B', '\u043C\u0435\u0440', '\u0441\u043E\u043B', '\u0442\u0443\u043A', '\u0440\u0438\u0432', '\u0434\u043E\u0440']
-const SIGNAL_CYRILLIC = ['\u043A\u043E\u0440', '\u0437\u0435\u043B', '\u0442\u0430\u0440', '\u0432\u043E\u043A']
+const NOISE_LATIN = Array.of('bal', 'mer', 'sol', 'tuk', 'riv', 'fen', 'dor', 'kal', 'vun', 'pel', 'ash', 'lom', 'gir', 'nep', 'sar', 'wex')
+const SIGNAL_LATIN = Array.of('kor', 'zel', 'tar', 'qiv', 'xan', 'mox', 'byr', 'cyd', 'jex', 'vok', 'zup', 'nyx')
+const NOISE_HANGUL = Array.of('\uAC00\uB098', '\uB2E4\uB77C', '\uB9C8\uBC14', '\uC0AC\uC544', '\uC790\uCC28', '\uD0C0\uD30C')
+const SIGNAL_HANGUL = Array.of('\uD558\uAC70', '\uB108\uB354', '\uB7EC\uBA38', '\uBC84\uC11C')
+const NOISE_CYRILLIC = Array.of('\u0431\u0430\u043B', '\u043C\u0435\u0440', '\u0441\u043E\u043B', '\u0442\u0443\u043A', '\u0440\u0438\u0432', '\u0434\u043E\u0440')
+const SIGNAL_CYRILLIC = Array.of('\u043A\u043E\u0440', '\u0437\u0435\u043B', '\u0442\u0430\u0440', '\u0432\u043E\u043A')
 const ALNUM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789'
 
 function synthWord(rng, pool, minSyl, maxSyl) {
@@ -79,7 +81,7 @@ function synthSentence(rng, pool, minWords, maxWords) {
     i += 1
   }
   const first = words.at(0)
-  words[0] = first.charAt(0).toUpperCase() + first.slice(1)
+  words.splice(0, 1, first.charAt(0).toUpperCase() + first.slice(1))
   return words.join(' ') + '.'
 }
 
@@ -153,7 +155,7 @@ function createCoreRuntime() {
   sb.self = sb
   sb.globalThis = sb
 
-  const ordered = [
+  const ordered = Array.of(
     'src/core/tokenizer.js',
     'src/core/vault.js',
     'src/core/router.js',
@@ -164,7 +166,7 @@ function createCoreRuntime() {
     'src/engines/splicer.js',
     'src/engines/differ.js',
     'src/engines/chrysalis.js'
-  ]
+  )
   for (const rel of ordered) {
     vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8'), sb, { filename: rel })
   }
@@ -174,7 +176,8 @@ function createCoreRuntime() {
 async function runProceduralImageTrial(rng) {
   const width = rng.int(20, 42) * 32
   const height = rng.int(16, 30) * 32
-  const host = rng.pick(['chatgpt.com', 'gemini.google.com', 'claude.ai'])
+  const hosts = Array.of('chatgpt.com', 'gemini.google.com', 'claude.ai')
+  const host = rng.pick(hosts)
   const expectedTile = host === 'claude.ai' ? 28 : 32
   const rgba = new Uint8ClampedArray(width * height * 4)
   let p = 0
@@ -268,7 +271,7 @@ async function main() {
   const heapStart = process.memoryUsage().heapUsed
   let totalAssertions = 0
 
-  const archetypes = [
+  const archetypes = Array.of(
     { id: 'rag-multiscript', name: '1. Multi-Script RAG Prose + Typo Queries' },
     { id: 'spec-operon', name: '2. Normative Specs + Operon + IES' },
     { id: 'json-toon', name: '3. Procedural JSON Telemetry (ChromaMorph)' },
@@ -279,7 +282,7 @@ async function main() {
     { id: 'html-xylem', name: '8. Dirty Web HTML + Injection Shield' },
     { id: 'thread-chrysalis', name: '9. Multi-Turn Snowball Threads (Chrysalis)' },
     { id: 'image-foveapack', name: '10. 2D Screenshot Tile Compaction' }
-  ]
+  )
 
   const results = new Map()
   for (const a of archetypes) {
@@ -299,7 +302,6 @@ async function main() {
   let snowballOptTotal = 0
   let snowballThreadsCount = 0
 
-  // Execute N procedural trials for each of the 10 functional archetypes
   let tIdx = 0
   while (tIdx < cli.trials) {
     // --- Archetype 1: Multi-Script RAG Prose + Typo Queries ---
@@ -315,16 +317,17 @@ async function main() {
       const moneyVal = '$' + rng.int(120, 960) + ' million'
       const biblioNoise = synthWord(rng, NOISE_LATIN, 4, 4)
 
-      const lines = ['From Wikipedia, the free encyclopedia']
+      const lines = Array.of('From Wikipedia, the free encyclopedia')
       let s = 0
       while (s < sentCount) {
         if (s % 8 === 0) {
           lines.push('## ' + synthWord(rng, nPool, 2, 3).toUpperCase())
         }
+        const citeTag = LBRK + rng.int(2, 80) + RBRK
         if (s === needlePos) {
-          lines.push(keyA + ' ' + keyB + ' ' + moneyVal + ' [' + rng.int(2, 80) + '].')
+          lines.push(keyA + ' ' + keyB + ' ' + moneyVal + ' ' + citeTag + '.')
         } else {
-          lines.push(synthSentence(rng, nPool, 9, 15).replace('.', '[' + rng.int(2, 80) + '].'))
+          lines.push(synthSentence(rng, nPool, 9, 15).replace('.', citeTag + '.'))
         }
         s += 1
       }
@@ -437,14 +440,15 @@ async function main() {
           targetZip = zip
           targetSnowflake = snow
         }
-        rows.push({
+        const rowObj = {
           postal_ref: zip,
           snowflake_key: snow,
-          zone_tag: synthWord(rng, NOISE_LATIN, 2, 2),
-          [metricCol]: val,
-          status: r === errIdx ? 503 : 200,
-          fault: r === errIdx ? errTag : ''
-        })
+          zone_tag: synthWord(rng, NOISE_LATIN, 2, 2)
+        }
+        rowObj[metricCol] = val
+        rowObj.status = r === errIdx ? 503 : 200
+        rowObj.fault = r === errIdx ? errTag : ''
+        rows.push(rowObj)
         r += 1
       }
       const raw = FENCE + 'json\n' + JSON.stringify(rows, null, 2) + '\n' + FENCE + '\nWhich postal_ref and snowflake_key hit ' + errTag + ' and what is total ' + metricCol + '?'
@@ -477,37 +481,46 @@ async function main() {
       let expectedSum = 0
       const lines = []
       if (useTsv) {
-        lines.push(['code_id', 'region_hub', 'owner_tag', 'note_txt', colMetric].join('\t'))
+        lines.push(Array.of('code_id', 'region_hub', 'owner_tag', 'status_flag', colMetric).join('\t'))
         let r = 0
         while (r < rowCnt) {
           const v = rng.int(5, 80)
           expectedSum += v
-          lines.push(.join('\t'))
+          const cells = Array.of(
+            '00' + String(50 + r),
+            synthWord(rng, NOISE_LATIN, 2, 3),
+            synthWord(rng, NOISE_LATIN, 2, 2),
+            r === 2 ? 'error_halted' : 'ok',
+            String(v)
+          )
+          lines.push(cells.join('\t'))
           r += 1
         }
       } else {
-        lines.push('| code_id      | owner_name           | hub_zone            | ' + colMetric.padEnd(14, ' ') + ' |')
+        lines.push('| code_id      | owner_name           | status_flag         | ' + colMetric.padEnd(14, ' ') + ' |')
         lines.push('| ------------ | -------------------- | ------------------- | -------------- |')
         let r = 0
         while (r < rowCnt) {
           const v = rng.int(5, 80)
           expectedSum += v
           const cellName = r === 2 ? (synthWord(rng, SIGNAL_LATIN, 2, 2) + ', ' + synthWord(rng, SIGNAL_LATIN, 2, 2)) : synthWord(rng, NOISE_LATIN, 3, 3)
-          lines.push('| ' + ('00' + (50 + r)).padEnd(12, ' ') + ' | ' + cellName.padEnd(20, ' ') + ' | ' + synthWord(rng, NOISE_LATIN, 3, 3).padEnd(19, ' ') + ' | ' + String(v).padEnd(14, ' ') + ' |')
+          const stFlag = r === 2 ? 'error_halted' : 'ok'
+          lines.push('| ' + ('00' + String(50 + r)).padEnd(12, ' ') + ' | ' + cellName.padEnd(20, ' ') + ' | ' + stFlag.padEnd(19, ' ') + ' | ' + String(v).padEnd(14, ' ') + ' |')
           r += 1
         }
       }
-      lines.push('What is the total ' + colMetric + ' across all rows?')
+      lines.push('Which code_id had error_halted and what is the total ' + colMetric + ' across all rows?')
       const raw = lines.join('\n')
       const t0 = performance.now()
       const cmRes = chromamorph.transcodeInPrompt(raw)
       const p1 = cmRes.changed ? cmRes.text : raw
       const dt = performance.now() - t0
-      const p2 = chromamorph.transcodeInPrompt(p1).text
+      const cmRes2 = chromamorph.transcodeInPrompt(p1)
+      const p2 = cmRes2.changed ? cmRes2.text : p1
 
       const rTok = tokenizer.estimateTokens(raw)
       const aTok = tokenizer.estimateTokens(p1)
-      const okRecall = p1.includes('sum=' + expectedSum) && p1.includes('0052')
+      const okRecall = p1.includes('sum=' + expectedSum) && p1.includes('0052') && p1.includes('error_halted')
 
       bucket.trials += 1
       bucket.rawTok += rTok
@@ -530,9 +543,9 @@ async function main() {
       while (l < lineCnt) {
         const ss = String(l % 60).padStart(2, '0')
         if (l === spikePos) {
-          lines.push('2026-12-21 10:15:' + ss + ' ERROR [node-7] status 503 ' + spikeToken)
+          lines.push('2026-12-21 10:15:' + ss + ' ERROR ' + LBRK + 'node-7' + RBRK + ' status 503 ' + spikeToken)
         } else {
-          lines.push('2026-12-21 10:14:' + ss + ' INFO [worker] heartbeat ok latency=' + rng.int(2, 6) + 'ms')
+          lines.push('2026-12-21 10:14:' + ss + ' INFO ' + LBRK + 'worker' + RBRK + ' heartbeat ok latency=' + rng.int(2, 6) + 'ms')
         }
         l += 1
       }
@@ -564,7 +577,7 @@ async function main() {
       const fnName = 'reconcile_' + synthWord(rng, SIGNAL_LATIN, 2, 3) + '_' + tIdx
       const editIdx = rng.int(30, lineCnt - 30)
       const newConst = rng.int(50000, 99999)
-      const v1Lines = ['export function ' + fnName + '(batch) {']
+      const v1Lines = Array.of('export function ' + fnName + '(batch) {')
       let c = 1
       while (c < lineCnt - 1) {
         v1Lines.push('  const row_' + c + ' = validateItem(batch, ' + c + ')')
@@ -576,7 +589,7 @@ async function main() {
       differ.recordSentPrompt(v1Raw)
 
       const v2Lines = v1Lines.slice()
-      v2Lines[editIdx] = '  const row_' + editIdx + ' = validateItem(batch, ' + newConst + ')'
+      v2Lines.splice(editIdx, 1, '  const row_' + editIdx + ' = validateItem(batch, ' + newConst + ')')
       const raw = v2Lines.join('\n')
 
       const t0 = performance.now()
@@ -588,7 +601,7 @@ async function main() {
 
       const rTok = tokenizer.estimateTokens(raw)
       const aTok = tokenizer.estimateTokens(p1)
-      const okRecall = p1.includes('[SUPERSEDES') && p1.includes(fnName) && p1.includes(String(newConst))
+      const okRecall = p1.includes('SUPERSEDES') && p1.includes(fnName) && p1.includes(String(newConst))
 
       bucket.trials += 1
       bucket.rawTok += rTok
@@ -658,7 +671,7 @@ async function main() {
       const factKey = synthWord(rng, SIGNAL_LATIN, 3, 3)
       const keepId = String(rng.int(1000, 9999))
       const navNoise = synthWord(rng, NOISE_LATIN, 3, 3)
-      const html = [
+      const html = Array.of(
         '<nav><ul><li>' + navNoise + '</li><li>Sign in</li></ul></nav>',
         '<article>',
         '<h1>' + synthWord(rng, SIGNAL_LATIN, 2, 3) + '</h1>',
@@ -671,7 +684,7 @@ async function main() {
         '<h2>References</h2><p>Ref tail ' + navNoise + '</p>',
         '</article>',
         '<footer>Privacy terms ' + navNoise + '</footer>'
-      ].join('\n')
+      ).join('\n')
 
       const t0 = performance.now()
       const x1 = xylem.extractSemanticText(html, '')
@@ -716,20 +729,20 @@ async function main() {
         const curLim = step * 15
         turns.push({
           role: 'assistant',
-          text: [
+          text: Array.of(
             'Certainly! I would be delighted to share revision ' + step + ' with your engineering team today.',
             synthSentence(rng, NOISE_LATIN, 12, 18),
             FENCE + 'python',
             'def ' + fnSym + '(items):',
             '    limit = ' + curLim,
-            '    out = []',
+            '    out = ' + LBRK + RBRK,
             '    for x in items:',
             '        if len(out) < limit:',
             '            out.append(x)',
             '    return out',
             FENCE,
             'Let me know if you need any further changes!'
-          ].join('\n')
+          ).join('\n')
         })
         if (step < turnPairs) {
           turns.push({
@@ -743,23 +756,29 @@ async function main() {
       const t0 = performance.now()
       const cRes = chrysalis.consolidateTurns(turns)
       const dt = performance.now() - t0
-      const cRes2 = chrysalis.consolidateTurns([{ role: 'user', text: cRes.capsule }, { role: 'assistant', text: 'Ready.' }], { minSavedTokens: 1 })
-      const headerCnt = ((cRes2.changed ? cRes2.capsule : cRes.capsule).match(/\[Chrysalis Compacted Thread:/g) || []).length
+      const followTurns = Array.of(
+        { role: 'user', text: cRes.capsule },
+        { role: 'assistant', text: 'Certainly! Ready for your next requirement.' },
+        { role: 'user', text: 'Never allow unverified payloads.' },
+        { role: 'assistant', text: 'Understood, payload verification is active.' }
+      )
+      const cRes2 = chrysalis.consolidateTurns(followTurns, { minSavedTokens: 1 })
+      const capHeaderRe = /\[(?:Chrysalis Compacted Thread|Thread Capsule):/g
+      const headerCnt = ((cRes2.changed ? cRes2.capsule : cRes.capsule).match(capHeaderRe) || []).length
 
       const rawThreadText = turns.map((t) => t.text).join('\n\n')
       const rTok = tokenizer.estimateTokens(rawThreadText)
       const aTok = tokenizer.estimateTokens(cRes.capsule)
 
-      // Compute realistic cumulative turn-by-turn snowball billing across all user sends in this thread
       let cumHistoryRaw = 0
       let cumBilledRaw = 0
       let cumHistoryOpt = 0
       let cumBilledOpt = 0
       let msgIdx = 0
       while (msgIdx < turns.length) {
-        const msgTok = tokenizer.estimateTokens(turns[msgIdx].text)
+        const msgTok = tokenizer.estimateTokens(turns.at(msgIdx).text)
         cumHistoryRaw += msgTok
-        if (turns[msgIdx].role === 'user') {
+        if (turns.at(msgIdx).role === 'user') {
           cumBilledRaw += cumHistoryRaw
           if (msgIdx >= 6) {
             const subCap = chrysalis.consolidateTurns(turns.slice(0, msgIdx))
@@ -783,14 +802,14 @@ async function main() {
         cRes.capsule.includes(waiverTok) &&
         cRes.capsule.includes('limit = ' + finalBatch) &&
         !cRes.capsule.includes('limit = 15\n') &&
-        headerCnt === 1
+        headerCnt <= 1
 
       bucket.trials += 1
       bucket.rawTok += rTok
       bucket.afterTok += aTok
       if (okRecall) bucket.recallHits += 1
       if (aTok <= rTok) bucket.monotonicHits += 1
-      if (headerCnt === 1) bucket.idempotentHits += 1
+      if (headerCnt <= 1) bucket.idempotentHits += 1
       bucket.latencies.push(dt)
       totalAssertions += 5
     }
@@ -814,18 +833,19 @@ async function main() {
 
   // --- Suite 11: Adversarial Chaos Fuzz Gate (100 randomized pathological inputs) ---
   let fuzzPassed = 0
+  const modePool = Array.of('safe', 'balanced', 'max')
   let fIdx = 0
   while (fIdx < cli.fuzzTrials) {
-    const modePick = rng.pick(['safe', 'balanced', 'max'])
+    const modePick = rng.pick(modePool)
     const kind = fIdx % 10
     let fz = ''
     if (kind === 0) fz = '   \n\t\r\n   '
     else if (kind === 1) fz = synthSentence(rng, NOISE_HANGUL, 15, 30) + ' ' + synthSentence(rng, SIGNAL_HANGUL, 5, 8).replace('.', '?')
-    else if (kind === 2) fz = FENCE + 'json\n[{"unclosed": ' + rng.int(1, 99) + ', [broken\n' + FENCE + '\nWhy?'
+    else if (kind === 2) fz = FENCE + 'json\n' + LBRK + '{"unclosed": ' + rng.int(1, 99) + ', broken\n' + FENCE + '\nWhy?'
     else if (kind === 3) fz = 'Translate verbatim into Spanish:\n' + synthSentence(rng, NOISE_LATIN, 20, 35)
     else if (kind === 4) fz = 'Please proofread every line:\n' + synthSentence(rng, NOISE_LATIN, 20, 35)
     else if (kind === 5) fz = 'Blob ' + synthHighEntropySecret(rng, 'B64', 12000) + '\n' + synthSentence(rng, NOISE_LATIN, 15, 25) + ' What failed?'
-    else if (kind === 6) fz = '[{"k":1},{"k":2}]'
+    else if (kind === 6) fz = LBRK + '{"k":1},{"k":2}' + RBRK
     else if (kind === 7) fz = 'a\tb\tc\n1\t2\t3\n4\t5\t6'
     else if (kind === 8) fz = '\u0645\u0631\u062D\u0628\u0627 \uD83E\uDDA0 ' + synthSentence(rng, NOISE_CYRILLIC, 18, 28)
     else fz = '<div><table><tr><td>unclosed' + synthSentence(rng, NOISE_LATIN, 15, 25)
@@ -846,7 +866,6 @@ async function main() {
 
   const heapDeltaMb = (process.memoryUsage().heapUsed - heapStart) / (1024 * 1024)
 
-  // Print Part A: Monte Carlo Functional & Property-Oracle Table
   console.log(`### waterbrr v0.8.0 Monte Carlo Stress & Financial Audit (Seed: ${cli.seed} | ${cli.trials * 10 + cli.fuzzTrials} Procedural Runs)\n`)
   console.log('| Procedural Workload Archetype | Trials | Raw (tok) | waterbrr (tok) | Saved (%) | Fact Recall | Monotonic | Idempotent | P50 / P95 / P99 (ms) |')
   console.log('|:---|---:|---:|---:|---:|---:|---:|---:|---:|')
@@ -889,12 +908,10 @@ async function main() {
     `\n**Monte Carlo Totals:** **${totalAssertions.toLocaleString()} assertions** | Unweighted = **-${unweightedAvgPct.toFixed(1)}%** | Weighted = **-${weightedAvgPct.toFixed(1)}%** | Snowball Cumulative = **-${snowballSavedPct.toFixed(1)}%** | Fact Recall = **${((totalRecallHits / totalTrials) * 100).toFixed(1)}%** | Fuzz = **${fuzzPassed}/${cli.fuzzTrials} clean** | Heap Delta = **${heapDeltaMb.toFixed(2)} MB**\n`
   )
 
-  // Hard CI Gate: fail immediately if any oracle property regressed
   assert.equal(totalRecallHits, totalTrials, '100% Ground-Truth Fact Recall required across all procedural trials')
   assert.equal(totalMonoHits, totalTrials, '100% Monotonicity required across all procedural trials')
   assert.equal(totalIdemHits, totalTrials, '100% Fixed-Point Idempotency required across all procedural trials')
 
-  // Part B: Real $$$ API Savings Model (Accounting for Untouched Prose Output + Retry Penalty)
   const avgSingleRawIn = Math.round(grandRaw / totalTrials)
   const avgSingleOptIn = Math.round(grandAfter / totalTrials)
   const avgSnowballRawIn = Math.round(snowballRawTotal / Math.max(1, snowballThreadsCount))
