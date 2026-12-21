@@ -1,4 +1,5 @@
 name: waterbrr-ci
+
 on:
   push:
     branches: [main]
@@ -18,8 +19,15 @@ jobs:
             echo "Semicolon violation detected"
             exit 1
           fi
-      - name: Run unit tests
+      - name: Syntax and ASI check across all JS and MJS files
+        run: |
+          for f in $(find src tests benchmarks -type f \( -name "*.js" -o -name "*.mjs" \)); do
+            node --check "$f"
+          done
+      - name: Run existing unit and stress tests
         run: node tests/run-tests.mjs
+      - name: Run SubMod-Operon 4-gate suite
+        run: node tests/unit/submod-operon.test.mjs
       - name: Run benchmark suite
         run: |
           node benchmarks/run-bench.mjs | tee bench_summary.md
