@@ -891,7 +891,8 @@ function mountPill() {
         }
       }, 1200)
     }
-  })  state.pill = pill
+  })
+  state.pill = pill
   state.undoBtn = undoBtn
   state.compactBtn = compactBtn
 
