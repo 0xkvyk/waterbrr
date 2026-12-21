@@ -114,6 +114,17 @@ const state = {
 }
 
 const DOT = ' \u00B7 '
+const FENCE_SIG = String.fromCharCode(96, 96, 96)
+const WEB_DOM_SIGNAL_RE = /<(?:table|nav|footer|aside|header|article|main|th|td|h[1-6])\b|aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|em|rem|%|\b)|utm_(?:source|medium|campaign)=/i
+const HIDDEN_CSS_THREAT_RE = /aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|em|rem|%|\b)/i
+const IDE_CLIPBOARD_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
+
+function shouldInterceptHtmlClipboard(htmlClip, plainClip) {
+  if (!htmlClip || htmlClip.length < 80 || IDE_CLIPBOARD_RE.test(htmlClip)) return false
+  const pt = String(plainClip || '').trim()
+  if (pt.startsWith(FENCE_SIG) || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
+  return WEB_DOM_SIGNAL_RE.test(htmlClip)
+}
 
 function normComposerText(s) {
   return String(s || '').replace(/[\u200B-\u200F\uFEFF\u00A0\s]+/g, ' ').trim()
@@ -582,6 +593,50 @@ function installInterceptors() {
           })
           return
         }
+
+        if (
+          targetEl &&
+          typeof e.clipboardData.getData === 'function' &&
+          globalThis.Waterbrr.xylem &&
+          typeof globalThis.Waterbrr.xylem.extractSemanticText === 'function'
+        ) {
+          const htmlClip = e.clipboardData.getData('text/html') || ''
+          const plainClip = e.clipboardData.getData('text/plain') || ''
+          if (shouldInterceptHtmlClipboard(htmlClip, plainClip)) {
+            const cleanedDom = globalThis.Waterbrr.xylem.extractSemanticText(htmlClip, plainClip)
+            const tokApi = globalThis.Waterbrr.tokenizer
+            const baseTok = plainClip.trim() ? tokApi.estimateTokens(plainClip) : tokApi.estimateTokens(htmlClip)
+            const cleanTok = tokApi.estimateTokens(cleanedDom)
+            const hasThreat = HIDDEN_CSS_THREAT_RE.test(htmlClip) && cleanedDom.trim() !== plainClip.trim()
+            const netDomSaved = Math.max(0, baseTok - cleanTok)
+            if (cleanedDom && cleanedDom.trim() && (netDomSaved >= 6 || hasThreat)) {
+              e.preventDefault()
+              e.stopImmediatePropagation()
+              const adapters = globalThis.Waterbrr.adapters
+              const prev = adapters.readComposerText(targetEl)
+              const merged = prev && prev.trim() ? prev.trimEnd() + '\n\n' + cleanedDom : cleanedDom
+              const rawFallback = prev && prev.trim() ? prev.trimEnd() + '\n\n' + (plainClip || cleanedDom) : (plainClip || htmlClip)
+              const credited = Math.max(hasThreat ? 1 : 0, netDomSaved)
+              state.isInternalWrite = true
+              state.imageNoteUntil = Date.now() + 1200
+              Promise.resolve(adapters.writeComposerText(targetEl, merged))
+                .then(() => {
+                  state.undoRaw = rawFallback
+                  state.undoSaved = credited
+                  state.undoReturnHref = null
+                  state.lastOptimizedSnapshot = ''
+                  state.savedTotal += credited
+                  state.lastActionNote = hasThreat && netDomSaved < 6 ? 'shielded -' + credited + ' dom' : '-' + credited + ' dom cleaned'
+                  globalThis.wbSafeStorageLocal.set({ savedTokens: state.savedTotal })
+                  refreshStats()
+                })
+                .finally(() => {
+                  setTimeout(() => { state.isInternalWrite = false }, 80)
+                })
+              return
+            }
+          }
+        }
       }
 
       state.lastOptimizedSnapshot = ''
@@ -773,7 +828,7 @@ function mountPill() {
 
   const pill = document.createElement('button')
   pill.type = 'button'
-  pill.title = 'waterbrr v0.8.0 \u00B7 Click to preview trim \u00B7 Shift+Click to toggle on/off'
+  pill.title = 'waterbrr v0.8.5 \u00B7 Click to preview trim \u00B7 Shift+Click to toggle on/off'
   Object.assign(pill.style, {
     padding: '5px 11px',
     borderRadius: '999px',
