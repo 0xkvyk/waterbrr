@@ -453,7 +453,7 @@ void function initWaterbrrChromaMorph(root) {
     return null
   }
 
-  function transcodePipeAndTsvTables(text, queryText) {
+  function transcodePipeAndTsvTables(text, queryText, openTag, closeTag) {
     const lines = text.split('\n')
     const n = lines.length
     const out = []
@@ -489,7 +489,7 @@ void function initWaterbrrChromaMorph(root) {
           const outsideQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
           const morphed = transcodeObjectArray(objs, 'table', outsideQ || queryText)
           if (morphed && estimateTok(rawTbl) - estimateTok(morphed) >= 8) {
-            out.push(morphed)
+            out.push(openTag ? (openTag + morphed + closeTag) : morphed)
             i = j
             continue
           }
@@ -522,7 +522,7 @@ void function initWaterbrrChromaMorph(root) {
           const outsideTsvQ = lines.slice(0, i).concat(lines.slice(j)).join('\n')
           const morphed = transcodeObjectArray(objs, 'table', outsideTsvQ || queryText)
           if (morphed && estimateTok(rawTsv) - estimateTok(morphed) >= 8) {
-            out.push(morphed)
+            out.push(openTag ? (openTag + morphed + closeTag) : morphed)
             i = j
             continue
           }
@@ -576,12 +576,7 @@ void function initWaterbrrChromaMorph(root) {
     let pIdx = 0
     while (pIdx < parts.length) {
       if (!parts[pIdx].startsWith(FENCE)) {
-        const tblRes = transcodePipeAndTsvTables(parts[pIdx], strippedForQuery)
-        if (tblRes !== parts[pIdx] && wrapShield) {
-          parts[pIdx] = tblRes.replace(/(^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^\n]+\}:(?:\n(?![\n])[^\n]+)+)/gm, openTag + '$1' + closeTag)
-        } else {
-          parts[pIdx] = tblRes
-        }
+        parts.splice(pIdx, 1, transcodePipeAndTsvTables(parts.at(pIdx), strippedForQuery, openTag, closeTag))
       }
       pIdx += 1
     }
