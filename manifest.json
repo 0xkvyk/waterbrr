@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Zero-network biomimetic token optimizer for ChatGPT, Claude, and Gemini.",
   "permissions": [
     "storage"
@@ -23,6 +23,8 @@
       "js": [
         "src/core/tokenizer.js",
         "src/core/vault.js",
+        "src/core/router.js",
+        "src/core/submod-operon.js",
         "src/engines/xylem.js",
         "src/engines/chromamorph.js",
         "src/engines/pruner.js",
