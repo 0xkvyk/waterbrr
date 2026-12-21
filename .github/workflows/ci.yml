@@ -36,7 +36,7 @@ jobs:
           set -o pipefail
           node benchmarks/run-bench.mjs | tee bench_summary.md
           cat bench_summary.md >> $GITHUB_STEP_SUMMARY
-      - name: Run 10-Seed SHA-256 Soak (3,750 Unseen Runs) & Financial $$$ Suite
+      - name: Run 10-Seed SHA-256 Soak (5,000 Unseen Runs) & Financial $$$ Suite
         run: |
           set -o pipefail
           echo "" >> $GITHUB_STEP_SUMMARY
