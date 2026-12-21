@@ -92,14 +92,79 @@ void function initWbSafeStorage(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
-// Local AES-GCM encrypted IndexedDB vault for spliced token handles
+// Local AES-GCM encrypted IndexedDB vault with conversation isolation and Turn-1 SPA promotion
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const DB_NAME = 'waterbrr_vault'
 const STORE_NAME = 'handles'
+
 let dbPromise = null
 let keyPromise = null
 const memoryCache = new Map()
+const scopeMap = new Map()
+const pendingByHost = new Map()
+
+function readLiveLocation() {
+  if (typeof globalThis !== 'undefined' && globalThis.location && globalThis.location.hostname) {
+    return globalThis.location
+  }
+  return null
+}
+
+function getActiveScopeKey() {
+  const loc = readLiveLocation()
+  if (!loc) return 'global'
+  const host = String(loc.hostname)
+  const rawPath = String(loc.pathname || '/')
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/'
+  if (path === '/' || path === '/app' || path === '/new' || path === '/chat') {
+    return 'pending::' + host
+  }
+  return host + '::' + path
+}
+
+function recordScope(handle, explicitScope) {
+  const scope = explicitScope || getActiveScopeKey()
+  scopeMap.set(handle, scope)
+  if (scope.startsWith('pending::')) {
+    const host = scope.slice(9)
+    if (!pendingByHost.has(host)) {
+      pendingByHost.set(host, [])
+    }
+    const list = pendingByHost.get(host)
+    if (!list.includes(handle)) {
+      list.push(handle)
+    }
+  }
+}
+
+function promotePendingScope() {
+  const active = getActiveScopeKey()
+  if (active === 'global' || active.startsWith('pending::')) return 0
+  const loc = readLiveLocation()
+  if (!loc) return 0
+  const host = String(loc.hostname)
+  const pendingList = pendingByHost.get(host)
+  if (!pendingList || pendingList.length === 0) return 0
+  let count = 0
+  for (const h of pendingList) {
+    scopeMap.set(h, active)
+    count += 1
+  }
+  pendingByHost.set(host, [])
+  return count
+}
+
+function isHandleAccessible(handle) {
+  if (!scopeMap.has(handle)) return true
+  const recorded = scopeMap.get(handle)
+  if (!recorded || recorded === 'global') return true
+  const active = getActiveScopeKey()
+  if (active === 'global' || recorded === active) return true
+  const loc = readLiveLocation()
+  if (loc && recorded === 'pending::' + String(loc.hostname)) return true
+  return false
+}
 
 function openDb() {
   if (dbPromise) return dbPromise
@@ -141,8 +206,10 @@ async function getVaultKey() {
   return keyPromise
 }
 
-async function saveMapping(handle, plainValue) {
+async function saveMapping(handle, plainValue, explicitScope) {
+  const scope = explicitScope || getActiveScopeKey()
   memoryCache.set(handle, plainValue)
+  recordScope(handle, scope)
   try {
     const key = await getVaultKey()
     const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -152,6 +219,7 @@ async function saveMapping(handle, plainValue) {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     tx.objectStore(STORE_NAME).put({
       handle,
+      scope,
       iv: Array.from(iv),
       cipher: Array.from(new Uint8Array(cipherBuf)),
       updatedAt: Date.now()
@@ -180,20 +248,21 @@ async function hydrateFromVault() {
           new Uint8Array(row.cipher)
         )
         memoryCache.set(row.handle, new TextDecoder().decode(plainBuf))
-      } catch (e) {
-      }
+        recordScope(row.handle, row.scope || 'global')
+      } catch (e) {}
     }
-  } catch (err) {
-  }
+  } catch (err) {}
 }
 
 function lookupSync(handle) {
+  if (!memoryCache.has(handle)) return null
+  if (!isHandleAccessible(handle)) return null
   return memoryCache.get(handle) || null
 }
 
 function findExistingHandle(plainValue) {
   for (const [handle, val] of memoryCache.entries()) {
-    if (val === plainValue) return handle
+    if (val === plainValue && isHandleAccessible(handle)) return handle
   }
   return null
 }
@@ -204,11 +273,17 @@ function nextIndex(prefix) {
   for (const key of memoryCache.keys()) {
     const m = key.match(re)
     if (m) {
-      const n = parseInt(m[1], 10)
+      const n = parseInt(m.at(1), 10)
       if (n > max) max = n
     }
   }
   return max + 1
+}
+
+function resetForTests() {
+  memoryCache.clear()
+  scopeMap.clear()
+  pendingByHost.clear()
 }
 
 globalThis.Waterbrr.vault = {
@@ -216,5 +291,8 @@ globalThis.Waterbrr.vault = {
   hydrateFromVault,
   lookupSync,
   findExistingHandle,
-  nextIndex
+  nextIndex,
+  getActiveScopeKey,
+  promotePendingScope,
+  resetForTests
 }
