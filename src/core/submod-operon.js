@@ -18,9 +18,10 @@ void function initSubModOperon(root) {
   const DOT_RESTORE_RE = /\uE000/g
 
   const UNICODE_WORD_RE = /[\p{L}\p{N}]{2,48}/gu
+  const WIKI_LEAD_PREFIX_RE = /^from\s+wikipedia,\s+the\s+free\s+encyclopedia\s*/i
   const CITE_INLINE_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|edit)\]/gi
   const BIBLIO_HEAD_RE = /^(?:#{1,6}\s*)?(?:references|external\s+links|see\s+also|further\s+reading|bibliography|citations|notes\s+and\s+references|categories)(?:\s*\[edit\])?\s*:?$/i
-  const WEB_CHROME_RE = /^(?:from\s+wikipedia,\s+the\s+free\s+encyclopedia|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+  const WEB_FOOTER_EXACT_RE = /^(?:privacy\s*policy\s*about\s*wikipedia$|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/[^"]+"$)/i
   const CITATION_RETRIEVED_RE = /\b(?:retrieved|archived\s+from\s+the\s+original\s+on)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
 
   const TASK_INTENT_GUARD_RE = /\b(?:translate|translation|proofread|proofreading|rewrite|rephrase|paraphrase|fix\s+(?:the\s+)?(?:grammar|spelling|typos|punctuation)|check\s+(?:the\s+)?grammar|polish\s+(?:the\s+)?(?:tone|writing)|copyedit|reformat\s+all|sort\s+(?:all|these)|transcribe|verbatim)\b/i
@@ -38,16 +39,15 @@ void function initSubModOperon(root) {
   const APPOSITIVE_RE = new RegExp(',\\s*(?:who|which|where)\\s+([^,.\\x3b!?]{10,130}),', 'g')
   const PUNCT_SPACE_RE = new RegExp('\\s+([,.\\x3b!?])', 'g')
 
-  // Multi-word BPE contractions required for lossless token fertility & E2E parity
   const BPE_PHRASE_CONTRACTIONS = [
-    [/\bdue\s+to\s+the\s+fact\s+that\b/gi, 'because'],
-    [/\bin\s+spite\s+of\s+the\s+fact\s+that\b/gi, 'although'],
+    [/\bdue\s+to\s+the\s+fact\s+that\b/gi, 'because'], [/\bin\s+spite\s+of\s+the\s+fact\s+that\b/gi, 'although'],
     [/\bin\s+the\s+event\s+that\b/gi, 'if'],
     [/\bin\s+order\s+to\b/gi, 'to'],
     [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'],
     [/\bat\s+this\s+point\s+in\s+time\b/gi, 'now'],
     [/\bwith\s+regard\s+to\b/gi, 'regarding'],
-    [/\bin\s+accordance\s+with\b/gi, 'per'], [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
+    [/\bin\s+accordance\s+with\b/gi, 'per'],
+ [/\bhas\s+the\s+ability\s+to\b/gi, 'can'],
     [/\bis\s+able\s+to\b/gi, 'can']
   ]
 
@@ -182,7 +182,6 @@ void function initSubModOperon(root) {
     return false
   }
 
-  // Strip a pre-comma 5'-UTR clause only if it contains zero invariants, zero proper nouns after pos 0, and zero technical symbols
   function stripZeroInfoPreCommaUtr(text, queryItems) {
     const commaIdx = text.indexOf(',')
     if (commaIdx <= 2 || commaIdx > 48) return text
@@ -281,6 +280,8 @@ void function initSubModOperon(root) {
   function isSafe5PrimeUtr(utrWords, queryItems) {
     if (utrWords.length === 0) return true
     if (utrWords.length > 7) return false
+    const lastUtr = utrWords.at(-1)
+    if (!lastUtr.endsWith(',') && !/^(?:that|que|dass)$/i.test(lastUtr)) return false
     const utrStr = utrWords.join(' ')
     if (/[-_/:]/.test(utrStr)) return false
     if (hasProtectedSpanContent(utrStr, queryItems)) return false
@@ -293,7 +294,6 @@ void function initSubModOperon(root) {
     return true
   }
 
-  // Conserved 5'-Motif Alignment: language-agnostic subject factoring across adjacent sentences
   function findConservedMotif(sA, sB, queryItems) {
     if (!sA || !sB) return null
     if (sA.endsWith('?') || sB.endsWith('?') || sA.includes(':') || sB.includes(':')) return null
@@ -517,12 +517,13 @@ void function initSubModOperon(root) {
           continue
         }
 
-        const withoutCites = rawLine.replace(CITE_INLINE_RE, '')
+        const withoutWikiLead = rawLine.replace(WIKI_LEAD_PREFIX_RE, '')
+        const withoutCites = withoutWikiLead.replace(CITE_INLINE_RE, '')
         if (withoutCites !== rawLine) strippedChrome = true
         const line = withoutCites.replace(/[ \t]+/g, ' ').trim()
         if (!line) continue
 
-        if (WEB_CHROME_RE.test(line) || CITATION_RETRIEVED_RE.test(line)) {
+        if (WEB_FOOTER_EXACT_RE.test(line) || CITATION_RETRIEVED_RE.test(line)) {
           strippedChrome = true
           continue
         }
@@ -624,7 +625,6 @@ void function initSubModOperon(root) {
       }
     }
 
-    // Pure corpus-driven query filtering: retain only query stems verified in body/headings (1 <= df <= 0.85 * N)
     const candQMap = new Map()
     for (const qr of queryRecords) {
       for (const tok of tokenizeStems(qr.text, stemCache)) {
@@ -660,7 +660,6 @@ void function initSubModOperon(root) {
       }
     }
 
-    // Precompute O(1) query hits per sentence outside the greedy loop
     for (const bs of bodySents) {
       const bSet = new Set()
       for (const bt of bs.tokens) {
@@ -920,9 +919,8 @@ void function initSubModOperon(root) {
     const trimmedRaw = normRaw.trim()
     const isWholeJson = !cmChanged && ((trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']')) || (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')))
 
-    // Only invoke legacy habituation when input actually contains server logs or raw JSON
     if ((hasLogsBlock || isWholeJson) && typeof legacyPruneFn === 'function') {
-      const probe = legacyPruneFn(isWholeJson ? normRaw : working, extraOpts)
+      const probe = legacyPruneFn(normRaw, extraOpts)
       const probeText = typeof probe === 'string' ? probe : (probe && (probe.text || probe.pruned || ''))
       if (probeText && (probeText.includes('_habituated_routine_items') || probeText.includes('routine log lines habituated'))) {
         const cleanHab = unwrapShields(probeText)
@@ -957,11 +955,13 @@ void function initSubModOperon(root) {
       return { text: rawInput, savedTokens: 0 }
     }
 
-    // Fallback to short-text phrase cleaner only on small prompts (< 400 chars)
     if (normRaw.length < 400 && typeof legacyPruneFn === 'function') {
-      const fallback = legacyPruneFn(rawInput, extraOpts)
-      if (fallback && typeof fallback === 'object' && (fallback.savedTokens || 0) > 0) {
-        return fallback
+      const fallback = legacyPruneFn(working, extraOpts)
+      const fbText = typeof fallback === 'string' ? fallback : (fallback && fallback.text)
+      if (fbText) {
+        const cleanFb = unwrapShields(fbText)
+        const fbSaved = beforeTok - estimateTok(cleanFb)
+        if (fbSaved > 0) return { text: cleanFb, savedTokens: fbSaved }
       }
     }
 
