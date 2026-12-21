@@ -120,13 +120,12 @@ const HIDDEN_CSS_THREAT_RE = /aria-hidden\s*=\s*["']?true|display\s*:\s*none|vis
 const IDE_CLIPBOARD_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
 function shouldInterceptHtmlClipboard(htmlClip, plainClip) {
-  if (!htmlClip || htmlClip.length < 80 || IDE_CLIPBOARD_RE.test(htmlClip)) return false
   const pt = String(plainClip || '').trim()
   if (pt.startsWith(FENCE_SIG) || /^[\x5b\x7b][\s\S]*[\x5d\x7d]$/.test(pt)) return false
+  if (/^data:text\/html/i.test(pt) || /<(?:nav|article|footer|table|div\s+style=)/i.test(pt)) return true
+  if (!htmlClip || htmlClip.length < 80 || IDE_CLIPBOARD_RE.test(htmlClip)) return false
   return WEB_DOM_SIGNAL_RE.test(htmlClip)
-}
-
-function normComposerText(s) {
+}function normComposerText(s) {
   return String(s || '').replace(/[\u200B-\u200F\uFEFF\u00A0\s]+/g, ' ').trim()
 }
 
@@ -852,24 +851,47 @@ function mountPill() {
   })
 
   pill.addEventListener('click', async (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+
     if (e.shiftKey) {
       state.enabled = !state.enabled
       globalThis.wbSafeStorageLocal.set({ enabled: state.enabled })
       refreshStats()
       return
     }
-    if (state.lastOptimizedSnapshot) {
+
+    if (!state.enabled) {
+      state.enabled = true
+      globalThis.wbSafeStorageLocal.set({ enabled: true })
+      refreshStats()
       return
     }
-    const didOptimize = await optimizeComposerNow(false)
-    if (!didOptimize) {
-      state.enabled = !state.enabled
-      globalThis.wbSafeStorageLocal.set({ enabled: state.enabled })
-      refreshStats()
-    }
-  })
 
-  state.pill = pill
+    if (state.lastOptimizedSnapshot) {
+      state.lastActionNote = 'already trimmed'
+      renderPill(state.lastOptimizedSnapshot, 0)
+      return
+    }
+
+    const adapters = globalThis.Waterbrr.adapters
+    const el = adapters.findComposer()
+    const raw = adapters.readComposerText(el).trimEnd()
+    const trimmable = computeCombinedTrimmable(raw)
+
+    if (trimmable > 0) {
+      await optimizeComposerNow(false)
+    } else {
+      state.lastActionNote = 'optimal'
+      renderPill(raw, 0)
+      setTimeout(() => {
+        if (state.lastActionNote === 'optimal') {
+          state.lastActionNote = ''
+          refreshStats()
+        }
+      }, 1200)
+    }
+  })  state.pill = pill
   state.undoBtn = undoBtn
   state.compactBtn = compactBtn
 
