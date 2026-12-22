@@ -1,13 +1,18 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "0.7.5",
-  "description": "Zero-network biomimetic token optimizer for ChatGPT, Claude, and Gemini.",
+  "version": "1.0.0",
+  "description": "Local-first zero-network token optimizer and private paste shield for ChatGPT, Claude, and Gemini.",
   "permissions": [
     "storage"
   ],
+  "action": {
+    "default_title": "waterbrr v1.0 - Private Paste & Workbench",
+    "default_popup": "src/extension/private.html"
+  },
+  "options_page": "src/extension/workbench.html",
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; connect-src 'none'"
   },
   "background": {
     "service_worker": "src/extension/background.js",
@@ -23,13 +28,17 @@
       "js": [
         "src/core/tokenizer.js",
         "src/core/vault.js",
+        "src/core/router.js",
+        "src/core/submod-operon.js",
         "src/engines/xylem.js",
         "src/engines/chromamorph.js",
+        "src/core/lossless-pack.js",
         "src/engines/pruner.js",
         "src/engines/splicer.js",
         "src/engines/differ.js",
         "src/engines/chrysalis.js",
         "src/engines/imagepack.js",
+        "src/core/private-redact.js",
         "src/extension/adapters.js",
         "src/extension/content.js"
       ],

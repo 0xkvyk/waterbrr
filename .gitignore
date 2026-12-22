@@ -1,10 +1,12 @@
 node_modules/
 dist/
+build/
 coverage/
-*.crx
-*.pem
+playwright-report/
+test-results/
 *.zip
-.env
-.env.*
+*.bak
+*.tmp
+*.log
 .DS_Store
 Thumbs.db

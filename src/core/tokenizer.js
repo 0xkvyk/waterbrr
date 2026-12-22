@@ -1,21 +1,37 @@
-void function hookEarlyShadowDom(root) {
-  if (!root || typeof Element === 'undefined' || !Element.prototype || !Element.prototype.attachShadow || Element.prototype._wbHookedShadowEarly) {
-    return
-  }
-  root._wbShadowRoots = root._wbShadowRoots || []
-  const orig = Element.prototype.attachShadow
-  Element.prototype.attachShadow = function wbEarlyShadow(init) {
-    const sr = orig.call(this, init)
-    root._wbShadowRoots.push({ host: this, root: sr })
-    return sr
-  }
-  Element.prototype._wbHookedShadowEarly = true
-}(typeof globalThis !== 'undefined' ? globalThis : window)
 void function initWbSafeStorage(root) {
   if (!root || root.wbSafeStorageLocalV8) {
     return
   }
   root.wbSafeStorageLocalV8 = true
+  const memItems = new Map()
+  const memFallback = {
+    get length() {
+      return memItems.size
+    },
+    key(i) {
+      return Array.from(memItems.keys()).at(i) || null
+    },
+    getItem(k) {
+      return memItems.has(k) ? memItems.get(k) : null
+    },
+    setItem(k, v) {
+      memItems.set(k, String(v))
+    },
+    removeItem(k) {
+      memItems.delete(k)
+    }
+  }
+  function getBackingStore() {
+    try {
+      if (root && root.localStorage && typeof root.localStorage.getItem === 'function') {
+        return root.localStorage
+      }
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        return localStorage
+      }
+    } catch (e) {}
+    return memFallback
+  }
   root.wbSafeStorageLocal = {
     get(keys, cb) {
       try {
@@ -29,21 +45,20 @@ void function initWbSafeStorage(root) {
       } catch (e) {}
       const out = {}
       try {
+        const store = getBackingStore()
         if (keys === null || typeof keys === 'undefined') {
-          if (typeof localStorage !== 'undefined') {
-            let idx = 0
-            while (idx < localStorage.length) {
-              const lk = localStorage.key(idx)
-              if (lk && lk.startsWith('wb_')) {
-                out[lk.slice(3)] = JSON.parse(localStorage.getItem(lk))
-              }
-              idx += 1
+          let idx = 0
+          while (idx < store.length) {
+            const lk = store.key(idx)
+            if (lk && lk.startsWith('wb_')) {
+              out[lk.slice(3)] = JSON.parse(store.getItem(lk))
             }
+            idx += 1
           }
         } else {
           const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}))
           for (const k of list) {
-            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('wb_' + k) : null
+            const raw = store.getItem('wb_' + k)
             if (raw !== null) {
               out[k] = JSON.parse(raw)
             } else if (keys && typeof keys === 'object' && !Array.isArray(keys) && k in keys) {
@@ -68,9 +83,10 @@ void function initWbSafeStorage(root) {
         }
       } catch (e) {}
       try {
-        if (obj && typeof obj === 'object' && typeof localStorage !== 'undefined') {
+        if (obj && typeof obj === 'object') {
+          const store = getBackingStore()
           for (const k of Object.keys(obj)) {
-            localStorage.setItem('wb_' + k, JSON.stringify(obj[k]))
+            store.setItem('wb_' + k, JSON.stringify(obj[k]))
           }
         }
       } catch (e) {}
@@ -90,11 +106,10 @@ void function initWbSafeStorage(root) {
         }
       } catch (e) {}
       try {
+        const store = getBackingStore()
         const list = Array.isArray(keys) ? keys : [keys]
-        if (typeof localStorage !== 'undefined') {
-          for (const k of list) {
-            localStorage.removeItem('wb_' + k)
-          }
+        for (const k of list) {
+          store.removeItem('wb_' + k)
         }
       } catch (e) {}
       if (typeof cb === 'function') {
@@ -109,10 +124,13 @@ void function initWbSafeStorage(root) {
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const BPE_PIECE_REGEX = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+|[^A-Za-z0-9\s]/g
-const HANDLE_TOKEN_REGEX = /^_[tuapihe]\d+$/
+const HANDLE_TOKEN_REGEX = /^_[tuapihek]\d+$/
+const CAMEL_IDENTIFIER_RE = /^(?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z]{2,})+$/
 
 const STRUCTURED_SPLICE_RULES = [
   { prefix: 't', regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
+  { prefix: 'k', regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { prefix: 'k', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^\s"'`<>\x5d)]+:[^\s"'`<>\x5d)@]+@[^\s"'`<>\x5d)]+/gi },
   { prefix: 'u', regex: /https?:\/\/[^\s)>\]"'`]{18,}/g },
   { prefix: 'a', regex: /\b(?:arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:[^\s"'`)\]]+|sha256:[0-9a-f]{32,64})\b/gi },
   { prefix: 'p', regex: /\b[A-Za-z]:\\(?:[^\s\\/:*?"<>|"'`)\]\x3b]+\\){2,}[^\s\\/:*?"<>|"'`)\]:\x3b]+/g },
@@ -179,8 +197,9 @@ function estimateTokens(text) {
 
 function isHighEntropyMachineToken(token) {
   if (!token || token.length < 22) return false
-  if (/^_[tuapihe]\d+$/.test(token) || /_[tuapihe]\d+/.test(token)) return false
+  if (/^_[tuapihek]\d+$/.test(token) || /_[tuapihek]\d+/.test(token)) return false
   if (/^[a-z_]+$/.test(token) || /^[A-Z_]+$/.test(token)) return false
+  if (CAMEL_IDENTIFIER_RE.test(token)) return false
   const hasDigitOrPad = /[0-9+/=]/.test(token)
   const hasMixedCase = /[a-z]/.test(token) && /[A-Z]/.test(token)
   if (!hasDigitOrPad && !hasMixedCase) return false
@@ -253,7 +272,7 @@ void function calibrateWaterbrrTokenizer(root) {
     let total = 0
     for (const part of parts) {
       const c0 = part.charCodeAt(0)
-      if (c0 === 95 && part.length <= 5) {
+      if (c0 === 95 && part.length >= 3 && part.length <= 5) {
         total += 2
       } else if (part.startsWith('http://') || part.startsWith('https://')) {
         total += 2
@@ -279,6 +298,18 @@ void function calibrateWaterbrrTokenizer(root) {
         total += Math.ceil(part.length / 3)
       } else {
         total += 1
+      }
+    }
+    const indentRuns = text.match(/\n[ \t\u00A0]*/g)
+    if (indentRuns) {
+      for (const run of indentRuns) {
+        total += 1 + Math.floor((run.length - 1) / 4)
+      }
+    }
+    const padRuns = text.match(/(?<=\S)[ \t]{3,}/g)
+    if (padRuns) {
+      for (const pad of padRuns) {
+        total += Math.floor(pad.length / 3)
       }
     }
     return total

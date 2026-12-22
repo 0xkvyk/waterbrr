@@ -12,7 +12,8 @@ function isRootChatPath(path) {
 function syncRouteLifecycle() {
   const nowPath = location.pathname
   if (nowPath !== lastSeenPath) {
-    if (!isRootChatPath(lastSeenPath) && isRootChatPath(nowPath)) {
+    const promotedFromRoot = isRootChatPath(lastSeenPath) && !isRootChatPath(nowPath)
+    if (!promotedFromRoot) {
       sentHistory.length = 0
     }
     lastSeenPath = nowPath
@@ -169,7 +170,7 @@ function findUniqueAnchors(oldLines, oldStart, oldEnd, newLines, newStart, newEn
   const oldPos = new Map()
   let i = oldStart
   while (i < oldEnd) {
-    const s = oldLines[i].trim()
+    const s = oldLines[i]
     if (s.length >= 4) {
       oldFreq.set(s, (oldFreq.get(s) || 0) + 1)
       oldPos.set(s, i)
@@ -180,7 +181,7 @@ function findUniqueAnchors(oldLines, oldStart, oldEnd, newLines, newStart, newEn
   const newFreq = new Map()
   let j = newStart
   while (j < newEnd) {
-    const s = newLines[j].trim()
+    const s = newLines[j]
     if (oldFreq.get(s) === 1) {
       newFreq.set(s, (newFreq.get(s) || 0) + 1)
     }
@@ -190,7 +191,7 @@ function findUniqueAnchors(oldLines, oldStart, oldEnd, newLines, newStart, newEn
   const pairs = []
   let k = newStart
   while (k < newEnd) {
-    const s = newLines[k].trim()
+    const s = newLines[k]
     if (oldFreq.get(s) === 1 && newFreq.get(s) === 1) {
       pairs.push({ oldIdx: oldPos.get(s), newIdx: k })
     }
@@ -292,7 +293,7 @@ function buildUnifiedDiff(oldLines, newLines, refId) {
     return `[SUPERSEDES ${refId}: identical block with 0 line changes]`
   }
 
-  const out = [`[SUPERSEDES ${refId} - apply unified diff]:`]
+  const out = [`[SUPERSEDES ${refId} (your earlier code paste in this chat) - apply unified diff]:`]
   let inHunk = false
   let p = 0
   while (p < ops.length) {
@@ -382,7 +383,42 @@ function recordSentPrompt(rawText) {
   }
 }
 
+// Exact, explicit baseline path. Uses the original anchored diff, never chat history.
+function diffAgainst(base, next) {
+  if (!base || base === next || base.length + next.length > 200000) return null
+  const oldLines = base.split('\n')
+  const newLines = next.split('\n')
+  if (oldLines.length + newLines.length > 12000) return null
+  const ops = buildAnchoredOps(oldLines, newLines)
+  const edits = []
+  let index = 0
+  let run = null
+  for (const op of ops) {
+    if (op.type === ' ') {
+      index += 1
+      run = null
+      continue
+    }
+    if (!run) {
+      run = [index, 0, []]
+      edits.push(run)
+    }
+    if (op.type === '-') {
+      index += 1
+      run.splice(1, 1, run.at(1) + 1)
+    }
+    else if (op.type === '+') run[2].push(op.text)
+    else return null
+  }
+  const restored = oldLines.slice()
+  for (const [at, count, lines] of edits.slice().reverse()) restored.splice(at, count, ...lines)
+  if (!edits.length || restored.join('\n') !== next) return null
+  const text = 'Apply these edits to the exact earlier baseline, from last to first. Each edit is [zero-based line index, delete count, inserted lines]. Split and join on LF, preserving empty lines: ' + JSON.stringify(edits)
+  return { text, edits }
+}
+
 globalThis.Waterbrr.differ = {
+  diffAgainst,
   computeSimHash64,
   simHashDistance,
   previewDiff,

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>waterbrr | Engine Workbench</title>
+<link rel="stylesheet" href="workbench.css">
+</head>
+<body>
+<main>
+  <header><span>WATERBRR / LOCAL WORKBENCH</span><h1>Make the prompt smaller. Keep control.</h1><p>Choose the engine that fits your input. Review the result before copying it into a chat.</p></header>
+  <section class="card" aria-label="Engine controls">
+    <label for="engine">Engine</label>
+    <select id="engine">
+      <option value="chroma">ChromaMorph · Structure a dataset</option>
+      <option value="pruner">Pruner + SubMod-Operon · Condense prose</option>
+      <option value="splice">SpliceBPE · Alias and redact</option>
+      <option value="delta">DeltaSpike · Send only changes</option>
+      <option value="chrysalis">Chrysalis · Build a context capsule</option>
+      <option value="xylem">Xylem · Extract text from HTML</option>
+      <option value="image">ImagePack · Compact a screenshot</option>
+    </select>
+    <p id="hint"></p>
+    <div id="extra-wrap" hidden><label for="extra" id="extra-label">Additional input</label><textarea id="extra" rows="4" maxlength="100000" spellcheck="false" autocomplete="off"></textarea></div>
+    <div id="source-wrap"><label for="source" id="source-label">Input</label><textarea id="source" rows="8" maxlength="100000" spellcheck="false" autocomplete="off"></textarea></div>
+    <div id="file-wrap" hidden><label for="file">Static PNG screenshot</label><input id="file" type="file" accept="image/png"></div>
+    <label id="confirm-wrap" hidden><input id="confirm" type="checkbox"> The exact baseline is already available in the destination chat.</label>
+    <div class="actions"><button id="run" type="button">Generate preview</button><button id="clear" type="button">Clear</button></div>
+    <p id="status" role="status">Nothing has been sent.</p>
+  </section>
+  <section id="result-wrap" class="card" aria-label="Engine result" hidden>
+    <div id="text-result"><label for="result">Review output</label><textarea id="result" rows="9" readonly spellcheck="false"></textarea>
+    <div class="actions"><button id="copy" type="button">Copy result</button><button id="restore" type="button" hidden>Restore non-secret aliases</button></div></div>
+    <div id="image-result" hidden><div class="images"><figure><img id="original" alt="Original screenshot"><figcaption>Original</figcaption></figure><figure><img id="optimized" alt="Compacted screenshot"><figcaption>ImagePack preview</figcaption></figure></div><a id="download" download="waterbrr-imagepack.png">Download PNG</a></div>
+  </section>
+</main>
+<script src="../core/tokenizer.js"></script>
+<script src="../core/router.js"></script>
+<script src="../core/submod-operon.js"></script>
+<script src="../engines/pruner.js"></script>
+<script src="../engines/chromamorph.js"></script>
+<script src="../engines/splicer.js"></script>
+<script src="../engines/differ.js"></script>
+<script src="../engines/chrysalis.js"></script>
+<script src="../engines/xylem.js"></script>
+<script src="../engines/imagepack.js"></script>
+<script src="../core/private-redact.js"></script>
+<script src="../core/engine-workbench.js"></script>
+<script src="workbench.js"></script>
+</body>
+</html>

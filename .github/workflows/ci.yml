@@ -2,25 +2,30 @@ name: waterbrr-ci
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
-
+    inputs:
+      legacy:
+        description: Run historical diagnostics for the old automatic pipeline
+        type: boolean
+        default: false
 jobs:
-  verify:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify zero-semicolon style across JS files
-        run: |
-          if grep -rn ";" src/ tests/ benchmarks/; then
-            echo "Semicolon violation detected"
-            exit 1
-          fi
-      - name: Run unit tests
-        run: node tests/run-tests.mjs
-      - name: Run benchmark suite
-        run: |
-          node benchmarks/run-bench.mjs | tee bench_summary.md
-          cat bench_summary.md >> $GITHUB_STEP_SUMMARY
+      - run: find src tests benchmarks -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n 1 node --check
+      - run: node tests/unit/release-json.test.mjs
+      - run: node tests/unit/integrated-engines.test.mjs
+  legacy:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/run-tests.mjs

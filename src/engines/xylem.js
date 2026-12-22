@@ -331,12 +331,12 @@ void function initWaterbrrXylem(root) {
         bIdx += 1
         continue
       }
-      if (/^H[1-6]$/.test(tag)) {
+      if (tag === 'PRE') {
+        const code = blk.textContent || ''
+        if (code) outLines.push(code)
+      } else if (/^H[1-6]$/.test(tag)) {
         const hText = cleanInlineText(blk.textContent || '')
         if (hText) {
-          if (FOOTER_HEADING_RE.test(hText)) {
-            break
-          }
           outLines.push('## ' + hText)
         }
       } else {
@@ -352,69 +352,6 @@ void function initWaterbrrXylem(root) {
       return cleanInlineText(scope.textContent || plainFallback || '')
     }
     return outLines.join('\n')
-  }
-
-  if (typeof document !== 'undefined' && !root._wbXylemPasteBound) {
-    root._wbXylemPasteBound = true
-    document.addEventListener('paste', (e) => {
-      try {
-        const wb = root.Waterbrr || {}
-        const cd = e.clipboardData
-        if (!cd) {
-          return
-        }
-        if (cd.files && cd.files.length > 0) {
-          return
-        }
-        if (cd.items) {
-          let idx = 0
-          while (idx < cd.items.length) {
-            const it = cd.items[idx]
-            if (it && typeof it.type === 'string' && it.type.startsWith('image/')) {
-              return
-            }
-            idx += 1
-          }
-        }
-        const target = e.target && e.target.closest ? e.target.closest('textarea, [contenteditable="true"]') : null
-        if (!target) {
-          return
-        }
-        const html = cd.getData('text/html')
-        const plain = cd.getData('text/plain')
-        if (!isWebDocumentHtml(html, plain)) {
-          return
-        }
-        const cleaned = extractSemanticText(html, plain)
-        if (!cleaned || cleaned.length < 40) {
-          return
-        }
-        const tok = wb.tokenizer
-        const beforeTok = tok && tok.estimateTokens ? tok.estimateTokens(plain || html) : Math.ceil((plain || html).length / 4)
-        const afterTok = tok && tok.estimateTokens ? tok.estimateTokens(cleaned) : Math.ceil(cleaned.length / 4)
-        if (beforeTok - afterTok < 10) {
-          return
-        }
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        let inserted = false
-        try {
-          inserted = document.execCommand('insertText', false, cleaned)
-        } catch (err) {}
-        if (!inserted) {
-          if (target.tagName === 'TEXTAREA') {
-            const start = target.selectionStart || 0
-            const end = target.selectionEnd || 0
-            const val = target.value || ''
-            target.value = val.slice(0, start) + cleaned + val.slice(end)
-            target.dispatchEvent(new Event('input', { bubbles: true }))
-          } else {
-            target.textContent = cleaned
-            target.dispatchEvent(new InputEvent('input', { bubbles: true, data: cleaned, inputType: 'insertText' }))
-          }
-        }
-      } catch (err) {}
-    }, true)
   }
 
   root.Waterbrr.xylem = {

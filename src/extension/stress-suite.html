@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>waterbrr | 1,000-Test Live Monte Carlo Audit</title>
+<link rel="stylesheet" href="stress-suite.css">
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <span class="eyebrow">WATERBRR v1.0 &middot; LIVE V8 MONTE CARLO HARNESS</span>
+      <h1>1,000-Test Randomized Engine Audit</h1>
+      <p>Zero hardcoded numbers. Procedurally generates 1,000 fresh randomized inputs across all 7 live engines + 60 adversarial hands-off safety guards in real Chrome V8 and verifies mathematical, factual, and zero-leak invariants.</p>
+    </div>
+  </header>
+
+  <section class="toolbar card">
+    <div class="ctrl-group">
+      <label for="mode-select">Tier</label>
+      <select id="mode-select">
+        <option value="balanced" selected>Balanced (Default)</option>
+        <option value="max">Max Cut</option>
+        <option value="safe">Safe (JSON Only)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label for="seed-input">PRNG Seed</label>
+      <input id="seed-input" type="number" value="20261223">
+    </div>
+    <div class="btn-group">
+      <button id="run-random" class="btn-primary" type="button">Run New Random 1,000</button>
+      <button id="run-seeded" class="btn-secondary" type="button">Re-Run Current Seed</button>
+      <button id="copy-report" class="btn-secondary" type="button" disabled>Copy Markdown Audit Report</button>
+    </div>
+  </section>
+
+  <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+  <div id="status-banner" class="banner" role="status">Initializing live engines...</div>
+
+  <section id="summary-grid" class="kpi-grid" hidden>
+    <div class="kpi-card">
+      <div class="kpi-label">INVARIANT PASS RATE</div>
+      <div id="m-pass" class="kpi-val">-</div>
+      <div class="kpi-sub">Monotonicity + Recall + Zero-Leak</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">NET TOKENS SAVED</div>
+      <div id="m-saved" class="kpi-val accent-cyan">-</div>
+      <div class="kpi-sub">Live measured across 1,000 runs</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">TOKEN REDUCTION %</div>
+      <div id="m-pct" class="kpi-val accent-mint">-</div>
+      <div class="kpi-sub">940 compressible + 60 negative guards</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">EXECUTION LATENCY</div>
+      <div id="m-lat" class="kpi-val">-</div>
+      <div id="m-lat-sub" class="kpi-sub">-</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Per-Engine Breakdown (Live Computed)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Engine Suite</th>
+            <th>Passed</th>
+            <th>Input Tokens</th>
+            <th>Output Tokens</th>
+            <th>Tokens Saved (%)</th>
+            <th>Latency (P50 / P95)</th>
+          </tr>
+        </thead>
+        <tbody id="suite-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="failure-wrap" class="card fail-section" hidden>
+    <h2>Detected Invariant Failures</h2>
+    <div id="failure-list"></div>
+  </section>
+
+  <section class="card">
+    <h2>Raw Markdown Audit Report (Copy &amp; Paste into Chat to Critique)</h2>
+    <textarea id="report-markdown" rows="15" readonly spellcheck="false"></textarea>
+  </section>
+</main>
+
+<script src="../core/tokenizer.js"></script>
+<script src="../core/vault.js"></script>
+<script src="../core/router.js"></script>
+<script src="../core/submod-operon.js"></script>
+<script src="../engines/xylem.js"></script>
+<script src="../engines/chromamorph.js"></script>
+<script src="../core/lossless-pack.js"></script>
+<script src="../engines/pruner.js"></script>
+<script src="../engines/splicer.js"></script>
+<script src="../engines/differ.js"></script>
+<script src="../engines/chrysalis.js"></script>
+<script src="../engines/imagepack.js"></script>
+<script src="../core/private-redact.js"></script>
+<script src="stress-suite.js"></script>
+</body>
+</html>

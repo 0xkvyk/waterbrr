@@ -1,0 +1,97 @@
+{
+  "verifiedAsOf": "2026-12",
+  "multiTurnCacheHitRate": 0.90,
+  "retryPenaltyMultiplier": 2.5,
+  "echoedLiteralHandlesPerTechnicalTurn": 1.0,
+  "avgRawMachineLiteralTokens": 34,
+  "subscriptions": {
+    "standardProMonthlyUsd": 20,
+    "heavyMaxMonthlyUsd": 100,
+    "ultraProMonthlyUsd": 200
+  },
+  "models": [
+    {
+      "id": "gpt-63-astra",
+      "label": "GPT-6.3 Astra",
+      "inputPer1M": 8.00,
+      "cachedInputPer1M": 0.40,
+      "cacheWritePer1M": 8.00,
+      "outputPer1M": 40.00
+    },
+    {
+      "id": "claude-fable-52",
+      "label": "Claude Fable 5.2",
+      "inputPer1M": 8.00,
+      "cachedInputPer1M": 0.20,
+      "cacheWritePer1M": 10.00,
+      "outputPer1M": 40.00
+    },
+    {
+      "id": "opus-carbon",
+      "label": "Claude Opus 5.5 / Gemini 4 Carbon",
+      "inputPer1M": 4.00,
+      "cachedInputPer1M": 0.20,
+      "cacheWritePer1M": 5.00,
+      "outputPer1M": 20.00
+    },
+    {
+      "id": "sol-sonnet",
+      "label": "GPT-6.2 Sol / Claude Sonnet 5.5",
+      "inputPer1M": 2.00,
+      "cachedInputPer1M": 0.10,
+      "cacheWritePer1M": 2.50,
+      "outputPer1M": 10.00
+    },
+    {
+      "id": "gemini-31-pro",
+      "label": "Gemini 3.1 Pro",
+      "inputPer1M": 2.00,
+      "cachedInputPer1M": 0.20,
+      "cacheWritePer1M": 2.00,
+      "outputPer1M": 12.00
+    },
+    {
+      "id": "gemini-38-flash",
+      "label": "Gemini 3.8 Flash",
+      "inputPer1M": 0.75,
+      "cachedInputPer1M": 0.075,
+      "cacheWritePer1M": 0.75,
+      "outputPer1M": 3.75
+    }
+  ],
+  "profiles": [
+    {
+      "id": "interactive-dev-1",
+      "label": "1 Interactive Dev (~2K fresh paste, 90% cache)",
+      "seats": 1,
+      "workdaysPerMonth": 22,
+      "freshPastesPerDay": 25,
+      "freshPasteScale": 1.0,
+      "cachedThreadsPerDay": 4,
+      "avgVisibleOutTokens": 500,
+      "avgReasoningOutTokens": 450
+    },
+    {
+      "id": "heavy-ingestion-1",
+      "label": "1 Heavy RAG/Log/Repo Dev (~18K uncached paste)",
+      "seats": 1,
+      "workdaysPerMonth": 22,
+      "freshPastesPerDay": 35,
+      "freshPasteScale": 10.5,
+      "cachedThreadsPerDay": 4,
+      "avgVisibleOutTokens": 500,
+      "avgReasoningOutTokens": 450
+    },
+    {
+      "id": "heavy-team-10",
+      "label": "10-Eng Heavy Ingestion Team (~18K uncached)",
+      "seats": 10,
+      "workdaysPerMonth": 22,
+      "freshPastesPerDay": 35,
+      "freshPasteScale": 10.5,
+      "cachedThreadsPerDay": 4,
+      "avgVisibleOutTokens": 500,
+      "avgReasoningOutTokens": 450
+    }
+  ]
+}

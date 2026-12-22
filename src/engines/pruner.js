@@ -1,3 +1,45 @@
+function isCompleteValidJSON(str) {
+  if (typeof str !== 'string') return false
+  const trimmed = str.replace(/\u00A0/g, ' ').trim()
+  if (!((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']')))) {
+    return false
+  }
+  try {
+    JSON.parse(trimmed)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+function minifyJSONLexically(jsonStr) {
+  const out = []
+  let inString = false
+  let escape = false
+  let i = 0
+  const n = jsonStr.length
+  while (i < n) {
+    const ch = jsonStr[i]
+    if (inString) {
+      out.push(ch)
+      if (escape) {
+        escape = false
+      } else if (ch === '\\') {
+        escape = true
+      } else if (ch === '"') {
+        inString = false
+      }
+    } else if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r' && ch !== '\u00A0') {
+      out.push(ch)
+      if (ch === '"') {
+        inString = true
+        escape = false
+      }
+    }
+    i += 1
+  }
+  return out.join('')
+}
 // LevyPrune: Boundary-scoped BM25 + Dice k-mer homology foraging and sensory habituation
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
@@ -33,7 +75,7 @@ const PHRASE_RULES = [
   [/\bthanks\s+in\s+advance[.!]*/gi, '']
 ]
 
-const WEB_FOOTER_LINE_REGEX = /^(?:\^\s*|v\s*·\s*t\s*·\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
+const WEB_FOOTER_LINE_REGEX = /^(?:\^\s*|v\s*\u00B7\s*t\s*\u00B7\s*e\b|categories\s*:|hidden\s+categories\s*:|privacy\s*policy\s*about\s*wikipedia|wikimedia\s+foundation$|powered\s+by\s+mediawiki$|retrieved\s+from\s+"https?:\/\/)/i
 const CITATION_RETRIEVED_REGEX = /\b(?:retrieved|archived\s+from\s+the\s+original\s+on)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}\s+[a-z]+)\s+\d{4}\b/i
 const BIBLIO_SECTION_HEADER_REGEX = /^(?:references|notes|external\s+links|further\s+reading|see\s+also)(?:\s*\[edit\])?$/i
 
@@ -128,18 +170,10 @@ function habituateJsonNode(node, depth) {
 }
 
 function tryCompactJson(block) {
-  const trimmed = block.trim()
-  if (
-    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-    (trimmed.startsWith('[') && trimmed.endsWith(']'))
-  ) {
-    try {
-      const parsed = JSON.parse(trimmed)
-      const habituated = habituateJsonNode(parsed, 0)
-      return JSON.stringify(habituated)
-    } catch {
-      return null
-    }
+  const lp = globalThis.Waterbrr && globalThis.Waterbrr.losslessPack
+  if (lp && typeof lp.optimizeStructuredOrLogs === 'function') {
+    const r = lp.optimizeStructuredOrLogs(block, { mode: 'balanced' })
+    if (r && r.savedTokens > 0) return r.text
   }
   return null
 }
@@ -1241,5 +1275,316 @@ void function upgradePrunerWithOccamTriad(root) {
       }
       return applyResultShape(sampleOrig, raw0, 0)
     }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function upgradePrunerWithSubModOperon(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  const api = wb && wb.pruner ? wb.pruner : null
+  if (!api || api._hasSubModOperonV080) return
+  api._hasSubModOperonV080 = true
+
+  if ((!wb.router || !wb.submodOperon) && typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+    try {
+      const fsMod = process.getBuiltinModule('node:fs')
+      const vmMod = process.getBuiltinModule('node:vm')
+      if (fsMod && vmMod) {
+        if (!wb.router && fsMod.existsSync('src/core/router.js')) {
+          vmMod.runInThisContext(fsMod.readFileSync('src/core/router.js', 'utf8'), { filename: 'src/core/router.js' })
+        }
+        if (!wb.submodOperon && fsMod.existsSync('src/core/submod-operon.js')) {
+          vmMod.runInThisContext(fsMod.readFileSync('src/core/submod-operon.js', 'utf8'), { filename: 'src/core/submod-operon.js' })
+        }
+      }
+    } catch (e) {}
+  }
+
+  function splitTableJson(text, separator) {
+    const parts = []
+    let depth = 0
+    let quoted = false
+    let start = 0
+    let i = -1
+    while ((i += 1) < text.length) {
+      const c = text[i]
+      if (quoted && c === '\\') {
+        i += 1
+        continue
+      }
+      if (c === '"') {
+        quoted = !quoted
+        continue
+      }
+      if (quoted) continue
+      if (c === '[' || c === '{') depth += 1
+      if (c === ']' || c === '}') depth -= 1
+      if (c === separator && depth === 0) {
+        parts.push(text.slice(start, i))
+        start = i + 1
+      }
+    }
+    if (text.length) parts.push(text.slice(start))
+    return parts
+  }
+
+  api.factorJsonTable = function factorJsonTable(raw) {
+    const compact = tryCompactJson(raw)
+    if (!compact || compact[0] !== '[') return null
+    const objects = splitTableJson(compact.slice(1, -1), ',')
+    if (objects.length < 2) return null
+    let keys = null
+    const rows = []
+    for (const object of objects) {
+      if (object[0] !== '{' || object.at(-1) !== '}') return null
+      const fields = splitTableJson(object.slice(1, -1), ',')
+      if (!fields.length) return null
+      const pairs = fields.map(field => splitTableJson(field, ':'))
+      const current = pairs.map(pair => pair[0])
+      if (!keys) {
+        if (new Set(current.map(key => JSON.parse(key))).size !== current.length) return null
+        keys = current
+      } else if (current.length !== keys.length || current.some((key, i) => key !== keys[i])) {
+        return null
+      }
+      rows.push('[' + pairs.map(pair => pair[1]).join(',') + ']')
+    }
+    const payload = '[[' + keys.join(',') + '],[' + rows.join(',') + ']]'
+    const [header, body] = splitTableJson(payload.slice(1, -1), ',')
+    const columns = splitTableJson(header.slice(1, -1), ',')
+    const rebuilt = splitTableJson(body.slice(1, -1), ',').map(row => {
+      const values = splitTableJson(row.slice(1, -1), ',')
+      return '{' + columns.map((key, i) => key + ':' + values[i]).join(',') + '}'
+    })
+    if ('[' + rebuilt.join(',') + ']' !== compact) return null
+    const text = 'JSON table [columns, rows]. Values follow column order.\n' + payload
+    const estimate = wb.tokenizer.estimateTokens
+    const savedTokens = estimate(raw) - estimate(text)
+    return savedTokens > 0 ? { text, savedTokens } : null
+  }
+
+  api.foldExactProseRepeats = function foldExactProseRepeats(raw) {
+    const seen = new Set()
+    return raw.split(/(?<=[.!?])(?=\s)|(?<=\n)/).filter(part => {
+      const key = part.trim()
+      if (!key || !/[.!?]$/.test(key) || /\d|\b(?:must|shall|never|not|cannot|should|required|prohibited|only|no)\b/i.test(key)) return true
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }).join('')
+  }
+  api.compactJsonExact = tryCompactJson
+  const prevPruneText = api.pruneText.bind(api)
+  api.pruneText = function subModPruneText(raw, extraOpts) {
+    const compact = tryCompactJson(raw)
+    if (compact !== null) {
+      const estimate = wb.tokenizer.estimateTokens
+      const savedTokens = estimate(raw) - estimate(compact)
+      return savedTokens > 0 ? { text: compact, savedTokens } : { text: raw, savedTokens: 0 }
+    }
+    const cleanInput = typeof raw === 'string' ? raw.replace(/\u00A0/g, ' ') : raw
+    if (typeof cleanInput === 'string' && isCompleteValidJSON(cleanInput)) {
+      if (wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
+        const cmTry = wb.chromamorph.transcodeInPrompt(cleanInput, extraOpts)
+        if (cmTry && cmTry.changed && cmTry.savedTokens > 0) {
+          return { text: cmTry.text, savedTokens: cmTry.savedTokens }
+        }
+      }
+      const lexMin = minifyJSONLexically(cleanInput.trim())
+      const tokApi = wb.tokenizer
+      const lexSaved = tokApi && typeof tokApi.estimateTokens === 'function'
+        ? Math.max(0, tokApi.estimateTokens(cleanInput) - tokApi.estimateTokens(lexMin))
+        : 0
+      if (lexMin !== cleanInput.trim() && lexSaved > 0) {
+        return { text: lexMin, savedTokens: lexSaved }
+      }
+      return { text: raw, savedTokens: 0 }
+    }
+    if (wb.submodOperon && typeof wb.submodOperon.compressPrompt === 'function') {
+      return wb.submodOperon.compressPrompt(cleanInput, extraOpts, prevPruneText)
+    }
+    return prevPruneText(cleanInput, extraOpts)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachLosslessV1ToPruner(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.pruner || wb.pruner.wbLosslessV1Hook) return
+  wb.pruner.wbLosslessV1Hook = true
+  const basePrune = wb.pruner.pruneText.bind(wb.pruner)
+  wb.pruner.pruneText = function v1PruneText(raw, opts) {
+    if (typeof raw !== 'string' || !raw.trim()) return { text: raw || '', savedTokens: 0 }
+    const lp = wb.losslessPack
+    if (lp && typeof lp.optimizeStructuredOrLogs === 'function') {
+      const fast = lp.optimizeStructuredOrLogs(raw, opts)
+      if (fast !== null) {
+        return { text: fast.text, savedTokens: fast.savedTokens, kind: fast.kind }
+      }
+    }
+    return basePrune(raw, opts)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachRecallSafeV102ToPruner(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.pruner || wb.pruner.wbRecallSafeV102) return
+  wb.pruner.wbRecallSafeV102 = true
+
+  const WB_IRREGULAR_STEMS = {
+    sent: 'send', built: 'build', ran: 'run', paid: 'pay', kept: 'keep',
+    lost: 'lose', held: 'hold', wrote: 'write', written: 'write', took: 'take',
+    taken: 'take', went: 'go', gone: 'go', broke: 'break', broken: 'break',
+    fell: 'fall', fallen: 'fall', sold: 'sell', told: 'tell', found: 'find',
+    made: 'make', said: 'say', left: 'leave', caught: 'catch', chosen: 'choos',
+    chose: 'choos', spoke: 'speak', spoken: 'speak', driven: 'drive', drove: 'drive'
+  }
+
+  const WB_QUERY_STOPS = new Set([
+    'the', 'and', 'for', 'with', 'from', 'that', 'this', 'these', 'those',
+    'what', 'where', 'when', 'which', 'who', 'whom', 'whose', 'why', 'how',
+    'are', 'was', 'were', 'been', 'being', 'have', 'has', 'had', 'having',
+    'does', 'did', 'doing', 'can', 'could', 'should', 'would', 'will', 'shall',
+    'may', 'might', 'must', 'into', 'onto', 'upon', 'about', 'above', 'below',
+    'under', 'over', 'across', 'through', 'during', 'before', 'after', 'between',
+    'among', 'exact', 'exactly', 'condition', 'conditions', 'all', 'any', 'some',
+    'each', 'every', 'both', 'either', 'neither', 'not', 'only', 'just', 'also',
+    'than', 'then', 'there', 'here', 'their', 'your', 'our', 'its', 'his', 'her'
+  ])
+
+  function stemQueryWord(word, porterFn) {
+    const low = word.toLowerCase()
+    const mapped = WB_IRREGULAR_STEMS[low] || low
+    if (typeof porterFn === 'function') {
+      return porterFn(mapped)
+    }
+    if (mapped.endsWith('ing') && mapped.length > 5) return mapped.slice(0, -3)
+    if (mapped.endsWith('ies') && mapped.length > 5) return mapped.slice(0, -3) + 'y'
+    if (mapped.endsWith('ed') && mapped.length > 4) return mapped.slice(0, -2)
+    if (mapped.endsWith('es') && mapped.length > 4) return mapped.slice(0, -2)
+    if (mapped.endsWith('s') && mapped.length > 3) return mapped.slice(0, -1)
+    return mapped
+  }
+
+  function extractContentStems(text, porterFn) {
+    const out = new Set()
+    const words = String(text || '').toLowerCase().match(/[a-z0-9]+/g) || []
+    for (const w of words) {
+      if (w.length < 3 && !/^\d+$/.test(w)) continue
+      if (WB_QUERY_STOPS.has(w)) continue
+      if (/^[tuapihek]\d+$/.test(w)) continue
+      out.add(stemQueryWord(w, porterFn))
+    }
+    return out
+  }
+
+  function repairUncoveredQueryConcepts(rawInput, prunedText, porterFn) {
+    if (!rawInput || !prunedText || prunedText === rawInput) return prunedText
+    const fenceSig = String.fromCharCode(96, 96, 96)
+    if (rawInput.includes(fenceSig) || /(?:^|\n)[A-Za-z_]\w*\[\d+\]\{/.test(prunedText)) {
+      return prunedText
+    }
+
+    const trimmedRaw = rawInput.trim()
+    const lines = trimmedRaw.split(/\n+/).map((l) => l.trim()).filter(Boolean)
+    if (lines.length === 0) return prunedText
+
+    let questionStr = ''
+    let bodyText = trimmedRaw
+    const lastLine = lines.at(-1)
+    if (lastLine && lastLine.includes('?')) {
+      const qMatch = lastLine.match(/[^.!?\n]*\?\s*$/)
+      questionStr = qMatch ? qMatch.at(0).trim() : lastLine
+      const qPos = trimmedRaw.lastIndexOf(questionStr)
+      if (qPos > 0) {
+        bodyText = trimmedRaw.slice(0, qPos).trim()
+      }
+    }
+    if (!questionStr) return prunedText
+
+    const qStems = extractContentStems(questionStr, porterFn)
+    if (qStems.size === 0) return prunedText
+
+    const rawSents = bodyText
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s !== questionStr)
+    if (rawSents.length <= 1) return prunedText
+
+    const sentStemsList = rawSents.map((s) => extractContentStems(s, porterFn))
+    const answerable = new Set()
+    for (const stSet of sentStemsList) {
+      for (const st of stSet) {
+        if (qStems.has(st)) answerable.add(st)
+      }
+    }
+    if (answerable.size === 0) return prunedText
+
+    const qPosInPruned = prunedText.lastIndexOf(questionStr)
+    const rawBeforeQ = qPosInPruned > 0 ? prunedText.slice(0, qPosInPruned) : prunedText
+    const trimmedBeforeQ = rawBeforeQ.trimEnd()
+    const covered = extractContentStems(trimmedBeforeQ, porterFn)
+
+    const uncovered = new Set()
+    for (const st of answerable) {
+      if (!covered.has(st)) uncovered.add(st)
+    }
+    if (uncovered.size === 0) return prunedText
+
+    const rescuedIndices = []
+    while (uncovered.size > 0) {
+      let bestIdx = -1
+      let bestUncovHits = 0
+      let bestTotalQHits = 0
+      let idx = -1
+      while ((idx += 1) < rawSents.length) {
+        if (rescuedIndices.includes(idx)) continue
+        const candidateSent = rawSents.at(idx)
+        if (trimmedBeforeQ.includes(candidateSent)) continue
+        const stSet = sentStemsList.at(idx)
+        let uncovHits = 0
+        let totalQHits = 0
+        for (const st of stSet) {
+          if (uncovered.has(st)) uncovHits += 1
+          if (answerable.has(st)) totalQHits += 1
+        }
+        if (uncovHits > bestUncovHits || (uncovHits === bestUncovHits && uncovHits > 0 && totalQHits > bestTotalQHits)) {
+          bestUncovHits = uncovHits
+          bestTotalQHits = totalQHits
+          bestIdx = idx
+        }
+      }
+      if (bestIdx === -1) break
+      rescuedIndices.push(bestIdx)
+      for (const st of sentStemsList.at(bestIdx)) {
+        uncovered.delete(st)
+      }
+    }
+
+    if (rescuedIndices.length === 0) return prunedText
+    rescuedIndices.sort((a, b) => a - b)
+    const rescuedText = rescuedIndices.map((i) => rawSents.at(i)).join(' ')
+
+    if (qPosInPruned > 0) {
+      const separator = rawBeforeQ.slice(trimmedBeforeQ.length) || '\n\n'
+      return (trimmedBeforeQ ? (trimmedBeforeQ + ' ' + rescuedText) : rescuedText) + separator + prunedText.slice(qPosInPruned)
+    }
+    return prunedText.trimEnd() + ' ' + rescuedText
+  }
+
+  const prevFn = wb.pruner.pruneText.bind(wb.pruner)
+  const porterFn = typeof wb.pruner.porterStem === 'function' ? wb.pruner.porterStem.bind(wb.pruner) : null
+
+  wb.pruner.pruneText = function recallSafePruneText(raw, opts) {
+    const res = prevFn(raw, opts)
+    const reqMode = opts && typeof opts.mode === 'string' ? opts.mode.toLowerCase() : 'balanced'
+    if (reqMode === 'safe' || !res || typeof res.text !== 'string' || res.text === raw) {
+      return res
+    }
+    const repaired = repairUncoveredQueryConcepts(raw, res.text, porterFn)
+    if (repaired === res.text) return res
+    const tok = wb.tokenizer
+    const saved = tok && typeof tok.estimateTokens === 'function'
+      ? Math.max(0, tok.estimateTokens(raw) - tok.estimateTokens(repaired))
+      : res.savedTokens
+    return Object.assign({}, res, { text: repaired, savedTokens: saved })
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

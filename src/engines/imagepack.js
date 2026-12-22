@@ -1,5 +1,10 @@
-// FoveaPack: 2D foveal contrast cropper with interior dead-band seam compaction
+// FoveaPack: 2D foveal contrast cropper with 1px stroke preservation and zero-trap integer scan
 globalThis.Waterbrr = globalThis.Waterbrr || {}
+
+const wbMin = Math.min
+const wbMax = Math.max
+const wbCeil = Math.ceil
+const wbRound = Math.round
 
 function getHostTileSpecs() {
   if (location.hostname === 'claude.ai') {
@@ -9,40 +14,92 @@ function getHostTileSpecs() {
 }
 
 function estimatePatchTokens(w, h, tile) {
-  const cols = Math.ceil(w / tile)
-  const rows = Math.ceil(h / tile)
-  return Math.max(1, Math.round(cols * rows * 0.52))
-}
-
-function maxRgbDiff(data, idxA, idxB) {
-  const dr = Math.abs(data[idxA] - data[idxB])
-  const dg = Math.abs(data[idxA + 1] - data[idxB + 1])
-  const db = Math.abs(data[idxA + 2] - data[idxB + 2])
-  return Math.max(dr, dg, db)
+  const cols = wbCeil(w / tile)
+  const rows = wbCeil(h / tile)
+  return wbMax(1, wbRound(cols * rows * 0.52))
 }
 
 function isTileFoveal(data, width, height, bx, by, blockSize) {
-  const endX = Math.min(width - 2, bx + blockSize)
-  const endY = Math.min(height - 2, by + blockSize)
+  const endX = wbMin(width - 2, bx + blockSize)
+  const endY = wbMin(height - 2, by + blockSize)
+  if (bx >= endX || by >= endY) return false
+
+  const gOff = 1
+  const bOff = 2
+  const baseIdx = (by * width + bx) * 4
+  const r0 = data[baseIdx]
+  const g0 = data[baseIdx + gOff]
+  const b0 = data[baseIdx + bOff]
+
+  // Fast local-register uniformity check across the 8x8 tile (zero missed 1px strokes)
+  let uniform = true
+  let uy = by
+  const uEndY = wbMin(height, by + blockSize)
+  const uEndX = wbMin(width, bx + blockSize)
+  while (uy < uEndY && uniform) {
+    let p = (uy * width + bx) * 4
+    const pEnd = (uy * width + uEndX) * 4
+    while (p < pEnd) {
+      const dr = data[p] - r0
+      const dg = data[p + gOff] - g0
+      const db = data[p + bOff] - b0
+      if (dr > 10 || dr < -10 || dg > 10 || dg < -10 || db > 10 || db < -10) {
+        uniform = false
+        break
+      }
+      p += 4
+    }
+    uy += 1
+  }
+  if (uniform) return false
+
   let dxHits = 0
   let dyHits = 0
   const edgeTol = 15
-
+  const negTol = -15
   let y = by
   while (y < endY) {
+    const rowOff = y * width
+    const nextRowOff = (y + 1) * width
+    const twoRowOff = (y + 2) * width
     let x = bx
     while (x < endX) {
-      const idx = (y * width + x) * 4
-      const rightIdx = (y * width + (x + 2)) * 4
-      const downIdx = ((y + 2) * width + x) * 4
+      const idx = (rowOff + x) * 4
+      const r = data[idx]
+      const g = data[idx + gOff]
+      const b = data[idx + bOff]
 
-      if (maxRgbDiff(data, idx, rightIdx) > edgeTol) {
+      const r1 = idx + 4
+      const r2 = idx + 8
+      const dr1 = r - data[r1]
+      const dg1 = g - data[r1 + gOff]
+      const db1 = b - data[r1 + bOff]
+      const dr2 = r - data[r2]
+      const dg2 = g - data[r2 + gOff]
+      const db2 = b - data[r2 + bOff]
+      if (
+        dr1 > edgeTol || dr1 < negTol || dg1 > edgeTol || dg1 < negTol || db1 > edgeTol || db1 < negTol ||
+        dr2 > edgeTol || dr2 < negTol || dg2 > edgeTol || dg2 < negTol || db2 > edgeTol || db2 < negTol
+      ) {
         dxHits += 1
       }
-      if (maxRgbDiff(data, idx, downIdx) > edgeTol) {
+
+      const d1 = (nextRowOff + x) * 4
+      const d2 = (twoRowOff + x) * 4
+      const vr1 = r - data[d1]
+      const vg1 = g - data[d1 + gOff]
+      const vb1 = b - data[d1 + bOff]
+      const vr2 = r - data[d2]
+      const vg2 = g - data[d2 + gOff]
+      const vb2 = b - data[d2 + bOff]
+      if (
+        vr1 > edgeTol || vr1 < negTol || vg1 > edgeTol || vg1 < negTol || vb1 > edgeTol || vb1 < negTol ||
+        vr2 > edgeTol || vr2 < negTol || vg2 > edgeTol || vg2 < negTol || vb2 > edgeTol || vb2 < negTol
+      ) {
         dyHits += 1
       }
-      if (dxHits >= 2 && dyHits >= 2) {
+
+      if (dxHits >= 3 || dyHits >= 3) {
         return true
       }
       x += 1
@@ -63,11 +120,11 @@ function buildActiveSpans(flags, blockSize, totalLimit, pad, minDeadBand) {
     }
     i += 1
   }
-  if (first === -1) return []
+  if (first === -1) return new Array()
 
-  const rawSpans = []
-  const curEnd = Math.min(totalLimit, (last + 1) * blockSize + pad)
-  let segStart = Math.max(0, first * blockSize - pad)
+  const rawSpans = new Array()
+  const curEnd = wbMin(totalLimit, (last + 1) * blockSize + pad)
+  let segStart = wbMax(0, first * blockSize - pad)
   let idx = first
 
   while (idx <= last) {
@@ -81,11 +138,11 @@ function buildActiveSpans(flags, blockSize, totalLimit, pad, minDeadBand) {
     }
     const emptyPx = (gapEnd - idx) * blockSize
     if (emptyPx >= minDeadBand) {
-      const segEnd = Math.min(totalLimit, idx * blockSize + 4)
+      const segEnd = wbMin(totalLimit, idx * blockSize + 4)
       if (segEnd > segStart) {
         rawSpans.push({ start: segStart, len: segEnd - segStart })
       }
-      segStart = Math.max(segEnd, gapEnd * blockSize - 4)
+      segStart = wbMax(segEnd, gapEnd * blockSize - 4)
     }
     idx = gapEnd
   }
@@ -97,14 +154,15 @@ function buildActiveSpans(flags, blockSize, totalLimit, pad, minDeadBand) {
 }
 
 function snapToTile(val, tile, limit) {
-  const snapped = Math.max(tile, Math.ceil(val / tile) * tile)
-  return Math.min(snapped, limit)
+  const snapped = wbMax(tile, wbCeil(val / tile) * tile)
+  return wbMin(snapped, limit)
 }
 
-async function optimizeImageFile(file) {
+async function optimizeImageFile(file, opts = {}) {
   if (!file || typeof createImageBitmap !== 'function') {
     return { file, savedTokens: 0, changed: false }
   }
+
   const { tile, maxSide } = getHostTileSpecs()
   let bitmap = null
   try {
@@ -115,15 +173,20 @@ async function optimizeImageFile(file) {
   if (!bitmap || !bitmap.width || !bitmap.height) {
     return { file, savedTokens: 0, changed: false }
   }
+
   const origW = bitmap.width
   const origH = bitmap.height
 
+  if (opts.noResize && (origW > maxSide || origH > maxSide || origW < tile || origH < tile)) {
+    bitmap.close()
+    return { file, savedTokens: 0, changed: false }
+  }
   let scale = 1
   if (origW > maxSide || origH > maxSide) {
-    scale = maxSide / Math.max(origW, origH)
+    scale = maxSide / wbMax(origW, origH)
   }
-  const workW = Math.max(tile, Math.round(origW * scale))
-  const workH = Math.max(tile, Math.round(origH * scale))
+  const workW = wbMax(tile, wbRound(origW * scale))
+  const workH = wbMax(tile, wbRound(origH * scale))
 
   const srcCanvas = document.createElement('canvas')
   srcCanvas.width = workW
@@ -134,8 +197,8 @@ async function optimizeImageFile(file) {
 
   const pixels = ctx.getImageData(0, 0, workW, workH).data
   const blockSize = 8
-  const gridCols = Math.ceil(workW / blockSize)
-  const gridRows = Math.ceil(workH / blockSize)
+  const gridCols = wbCeil(workW / blockSize)
+  const gridRows = wbCeil(workH / blockSize)
   const colActive = new Uint8Array(gridCols)
   const rowActive = new Uint8Array(gridRows)
 
@@ -188,10 +251,14 @@ async function optimizeImageFile(file) {
   outCanvas.height = finalH
   const outCtx = outCanvas.getContext('2d')
 
-  const lastY = Math.min(workH - 1, ySpans[ySpans.length - 1].start + ySpans[ySpans.length - 1].len - 1)
-  const lastX = Math.min(workW - 1, xSpans[xSpans.length - 1].start + xSpans[xSpans.length - 1].len - 1)
+  const lastYSpan = ySpans.at(-1)
+  const lastXSpan = xSpans.at(-1)
+  const lastY = wbMin(workH - 1, lastYSpan.start + lastYSpan.len - 1)
+  const lastX = wbMin(workW - 1, lastXSpan.start + lastXSpan.len - 1)
   const sampleIdx = (lastY * workW + lastX) * 4
-  outCtx.fillStyle = `rgb(${pixels[sampleIdx]}, ${pixels[sampleIdx + 1]}, ${pixels[sampleIdx + 2]})`
+  const gOff = 1
+  const bOff = 2
+  outCtx.fillStyle = `rgb(${pixels[sampleIdx]}, ${pixels[sampleIdx + gOff]}, ${pixels[sampleIdx + bOff]})`
   outCtx.fillRect(0, 0, finalW, finalH)
 
   let destY = 0
@@ -209,7 +276,7 @@ async function optimizeImageFile(file) {
     return { file, savedTokens: 0, changed: false }
   }
 
-  const trimmedFile = new File([blob], file.name || 'screenshot.png', {
+  const trimmedFile = new File(Array.of(blob), file.name || 'screenshot.png', {
     type: 'image/png',
     lastModified: Date.now()
   })

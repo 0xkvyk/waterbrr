@@ -433,7 +433,7 @@ void function initWaterbrrChrysalis(root) {
     let tIdx = 0
     while (tIdx < validTurns.length) {
       let work = validTurns[tIdx].text
-      if (wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
+      if (!opts?.preserveStructured && wb.chromamorph && typeof wb.chromamorph.transcodeInPrompt === 'function') {
         const cm = wb.chromamorph.transcodeInPrompt(work)
         if (cm && cm.changed) {
           work = cm.text
@@ -447,7 +447,7 @@ void function initWaterbrrChrysalis(root) {
       })
 
       const proseOnly = work.replace(CODE_BLOCK_RE, (full, lang, inner) => {
-        const trimmedCode = String(inner || '').trim()
+        const trimmedCode = String(inner || '').replace(/\n$/, '')
         if (!trimmedCode) {
           return ''
         }
@@ -477,11 +477,7 @@ void function initWaterbrrChrysalis(root) {
       let laterIdx = cIdx + 1
       while (laterIdx < codeEntries.length) {
         const nxt = codeEntries[laterIdx]
-        if (cur.body === nxt.body || (cur.sig && nxt.sig && cur.sig === nxt.sig)) {
-          superseded = true
-          break
-        }
-        if (cur.idents.size >= 5 && nxt.idents.size >= 5 && setOverlapCoeff(cur.idents, nxt.idents) >= 0.68) {
+        if (cur.lang === nxt.lang && cur.body === nxt.body) {
           superseded = true
           break
         }
@@ -500,7 +496,7 @@ void function initWaterbrrChrysalis(root) {
       let dupLater = false
       let k = dIdx + 1
       while (k < dataBlocks.length) {
-        if (dataBlocks[k].sig === curD.sig || dataBlocks[k].body === curD.body) {
+        if (dataBlocks[k].body === curD.body) {
           dupLater = true
           break
         }

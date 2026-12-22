@@ -3,6 +3,35 @@ void function initWbSafeStorage(root) {
     return
   }
   root.wbSafeStorageLocalV8 = true
+  const memItems = new Map()
+  const memFallback = {
+    get length() {
+      return memItems.size
+    },
+    key(i) {
+      return Array.from(memItems.keys()).at(i) || null
+    },
+    getItem(k) {
+      return memItems.has(k) ? memItems.get(k) : null
+    },
+    setItem(k, v) {
+      memItems.set(k, String(v))
+    },
+    removeItem(k) {
+      memItems.delete(k)
+    }
+  }
+  function getBackingStore() {
+    try {
+      if (root && root.localStorage && typeof root.localStorage.getItem === 'function') {
+        return root.localStorage
+      }
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        return localStorage
+      }
+    } catch (e) {}
+    return memFallback
+  }
   root.wbSafeStorageLocal = {
     get(keys, cb) {
       try {
@@ -16,21 +45,20 @@ void function initWbSafeStorage(root) {
       } catch (e) {}
       const out = {}
       try {
+        const store = getBackingStore()
         if (keys === null || typeof keys === 'undefined') {
-          if (typeof localStorage !== 'undefined') {
-            let idx = 0
-            while (idx < localStorage.length) {
-              const lk = localStorage.key(idx)
-              if (lk && lk.startsWith('wb_')) {
-                out[lk.slice(3)] = JSON.parse(localStorage.getItem(lk))
-              }
-              idx += 1
+          let idx = 0
+          while (idx < store.length) {
+            const lk = store.key(idx)
+            if (lk && lk.startsWith('wb_')) {
+              out[lk.slice(3)] = JSON.parse(store.getItem(lk))
             }
+            idx += 1
           }
         } else {
           const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}))
           for (const k of list) {
-            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('wb_' + k) : null
+            const raw = store.getItem('wb_' + k)
             if (raw !== null) {
               out[k] = JSON.parse(raw)
             } else if (keys && typeof keys === 'object' && !Array.isArray(keys) && k in keys) {
@@ -55,9 +83,10 @@ void function initWbSafeStorage(root) {
         }
       } catch (e) {}
       try {
-        if (obj && typeof obj === 'object' && typeof localStorage !== 'undefined') {
+        if (obj && typeof obj === 'object') {
+          const store = getBackingStore()
           for (const k of Object.keys(obj)) {
-            localStorage.setItem('wb_' + k, JSON.stringify(obj[k]))
+            store.setItem('wb_' + k, JSON.stringify(obj[k]))
           }
         }
       } catch (e) {}
@@ -77,11 +106,10 @@ void function initWbSafeStorage(root) {
         }
       } catch (e) {}
       try {
+        const store = getBackingStore()
         const list = Array.isArray(keys) ? keys : [keys]
-        if (typeof localStorage !== 'undefined') {
-          for (const k of list) {
-            localStorage.removeItem('wb_' + k)
-          }
+        for (const k of list) {
+          store.removeItem('wb_' + k)
         }
       } catch (e) {}
       if (typeof cb === 'function') {
@@ -92,7 +120,29 @@ void function initWbSafeStorage(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
-// Set initial local state when the extension is first installed
-chrome.runtime.onInstalled.addListener(() => {
-  globalThis.wbSafeStorageLocal.set({ enabled: true, savedTokens: 0 })
+// Initialize defaults on install (defaulting to Safe mode) and backfill missing keys on update
+chrome.runtime.onInstalled.addListener((details) => {
+  const defaults = {
+    enabled: true,
+    savedTokens: 0,
+    compressionMode: 'balanced',
+    maskSecretsInDom: true
+  }
+  if (!details || details.reason === 'install') {
+    globalThis.wbSafeStorageLocal.set(defaults)
+    return
+  }
+  if (details.reason === 'update') {
+    globalThis.wbSafeStorageLocal.get(Object.keys(defaults), (existing) => {
+      const patch = {}
+      for (const k of Object.keys(defaults)) {
+        if (typeof existing[k] === 'undefined') {
+          patch[k] = defaults[k]
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        globalThis.wbSafeStorageLocal.set(patch)
+      }
+    })
+  }
 })

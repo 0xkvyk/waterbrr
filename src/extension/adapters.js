@@ -1,11 +1,10 @@
-// Host DOM adapters with async leaf selection so Quill updates savedRange before delete
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
   'chatgpt.com': [
     'div#prompt-textarea[contenteditable="true"]',
+    'textarea#prompt-textarea',
     'div.ProseMirror[contenteditable="true"]',
-    '#prompt-textarea',
     'textarea'
   ],
   'claude.ai': [
@@ -14,6 +13,7 @@ const HOST_SELECTORS = {
     'fieldset [contenteditable="true"]'
   ],
   'gemini.google.com': [
+    'rich-textarea .ql-editor[contenteditable="true"]',
     'div.ql-editor[contenteditable="true"]',
     'rich-textarea [contenteditable="true"]',
     '[contenteditable="true"][role="textbox"]'
@@ -34,6 +34,7 @@ function isVisibleEditable(el) {
 function trackEditableTarget(node) {
   const base = node instanceof Element ? node : (node && node.parentElement ? node.parentElement : null)
   if (!base) return null
+  if (base.closest && base.closest('#waterbrr-host')) return null
   const candidate = base.closest('[contenteditable="true"], textarea')
   if (candidate && isVisibleEditable(candidate)) {
     activeComposer = candidate
@@ -67,96 +68,102 @@ function findComposer() {
   return null
 }
 
+function normalizeEditorString(s) {
+  return String(s || '').replace(/[\u200B\uFEFF]/g, '').replace(/\u00A0/g, ' ').replace(/\r\n/g, '\n')
+}
+
 function readComposerText(el) {
   if (!el) return ''
   if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-    return (el.value || '').replace(/\u200B/g, '')
+    return normalizeEditorString(el.value || '')
   }
-  return (el.innerText || el.textContent || '').replace(/\u200B/g, '')
-}
 
-function selectAllLeafText(el) {
-  el.focus()
-  const sel = window.getSelection()
-  if (sel && typeof document.createTreeWalker === 'function') {
-    const walker = document.createTreeWalker(el, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4)
-    const first = walker.nextNode()
-    let last = first
-    let cur = first
-    while (cur) {
-      last = cur
-      cur = walker.nextNode()
+  const kids = el.children
+  if (kids && kids.length > 0) {
+    let allSimpleBlocks = true
+    let idx = -1
+    while ((idx += 1) < kids.length) {
+      const blkEl = kids.item ? kids.item(idx) : kids[idx]
+      const tag = blkEl ? blkEl.tagName : ''
+      if (tag !== 'P' && tag !== 'DIV') {
+        allSimpleBlocks = false
+        break
+      }
     }
-    if (first && last) {
-      const range = document.createRange()
-      range.setStart(first, 0)
-      range.setEnd(last, last.nodeValue ? last.nodeValue.length : 0)
-      sel.removeAllRanges()
-      sel.addRange(range)
-      return
+    if (allSimpleBlocks) {
+      const lines = []
+      let k = -1
+      while ((k += 1) < kids.length) {
+        const blk = kids.item ? kids.item(k) : kids[k]
+        const rawLine = normalizeEditorString(blk.innerText || blk.textContent || '').replace(/\n$/, '')
+        lines.push(rawLine)
+      }
+      return lines.join('\n')
     }
   }
-  document.execCommand('selectAll', false, null)
+
+  return normalizeEditorString(el.innerText || el.textContent || '')
 }
 
 function waitTick(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function collapseCaretToEnd(el) {
+  try {
+    const sel = window.getSelection ? window.getSelection() : null
+    if (!sel) return
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+    sel.removeAllRanges()
+    sel.addRange(range)
+  } catch (e) {}
+}
+
 async function writeComposerText(el, nextText) {
-  if (!el) return false
+  if (!el || !el.isConnected) return false
+  const target = normalizeEditorString(nextText)
   el.focus()
+
   if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
     const proto = Object.getPrototypeOf(el)
-    const desc = Object.getOwnPropertyDescriptor(proto, 'value')
+    const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null
     if (desc && desc.set) {
-      desc.set.call(el, nextText)
+      desc.set.call(el, target)
     } else {
-      el.value = nextText
+      el.value = target
     }
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return true
   }
 
-  selectAllLeafText(el)
-  await waitTick(25)
-
-  document.execCommand('delete', false, null)
-  await waitTick(15)
-
-  if (readComposerText(el).trim().length > 0) {
-    el.replaceChildren()
-    await waitTick(10)
-  }
-
-  document.execCommand('insertText', false, nextText)
-  await waitTick(10)
-
-  if (readComposerText(el).trim() !== nextText.trim()) {
-    const lines = String(nextText).split('\n')
-    const nodes = lines.map((ln) => {
-      const p = document.createElement('p')
-      if (ln) {
-        p.textContent = ln
-      } else {
-        p.appendChild(document.createElement('br'))
-      }
-      return p
-    })
-    el.replaceChildren(...nodes)
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }))
-  }
   try {
-    const sel = window.getSelection()
-    if (sel) {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      range.collapse(false)
-      sel.removeAllRanges()
-      sel.addRange(range)
+    document.execCommand('selectAll', false, null)
+    await waitTick(10)
+    const ok = document.execCommand('insertText', false, target)
+    await waitTick(15)
+    if (ok && readComposerText(el).trim() === target.trim()) {
+      collapseCaretToEnd(el)
+      return true
     }
   } catch (e) {}
-  return true
+
+  const lines = target.split('\n')
+  const nodes = lines.map((ln) => {
+    const p = document.createElement('p')
+    if (ln) {
+      p.textContent = ln
+    } else {
+      p.appendChild(document.createElement('br'))
+    }
+    return p
+  })
+  el.replaceChildren(...nodes)
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: target }))
+  await waitTick(10)
+  collapseCaretToEnd(el)
+  return readComposerText(el).trim() === target.trim()
 }
 
 function resetComposerCache() {
