@@ -1588,3 +1588,318 @@ void function attachRecallSafeV102ToPruner(root) {
     return Object.assign({}, res, { text: repaired, savedTokens: saved })
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachTelegraphicEngineV1(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.pruner || wb.pruner.wbTelegraphicV1) return
+  wb.pruner.wbTelegraphicV1 = true
+
+  const FENCE = String.fromCharCode(96, 96, 96)
+  const FENCE_BLOCK_RE = new RegExp(FENCE + '[\\s\\S]*?' + FENCE, 'g')
+  const INLINE_CODE_RE = /`[^`\n]+`/g
+  const QUOTED_SPECIMEN_RE = /"[^"\n]+\s+[^"\n]+\s+[^"\n]+"/g
+  const URL_OR_HANDLE_RE = /https?:\/\/[^\s)>\]"']+|(?:\b_[tuapihek]\d+\b)/gi
+  const CONTRACT_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/
+
+  const VERBATIM_INTENT_RE = /\b(?:proofread|grammar|spellcheck|spelling|fix\s+typos?|translate|translation|rewrite|rephrase|paraphrase|polite|politely|formal|empathetic|tone|email\s+to|letter\s+to|reply\s+to|message\s+to|verbatim|exact\s+wording|validate\s+json|pretty-print|prettify|format\s+json)\b/i
+  const STRUCTURED_SKIP_RE = /(?:^|\n)(?:[A-Za-z_]\w*\[\d+\]\{|\[SUPERSEDES|\[THREAD CAPSULE|log_date:\s*\d{4}|\s*\|.*\|.*\|)/
+  const LOG_LINE_CHECK_RE = /^(?:\d{4}-\d{2}-\d{2}[T ]|\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\[\d{2}:\d{2}:\d{2})/m
+
+  const LOCK_CLAUSE_RE = /\b(?:not|never|no|none|nobody|nothing|neither|nor|without|unless|except|only|instead|however|but|although|though|yet|otherwise|if|whether|until|before|after|must|cannot|can't|won't|shouldn't|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|forbid|forbidden|prohibit|prohibited)\b|\d|\?|\x02S\d+\x03/i
+
+  const CLAUSE_STOPWORDS = new Set([
+    'a','an','the','and','or','so','for','to','of','in','on','at','by','with','from','into','about',
+    'i','me','my','mine','myself','we','us','our','you','your','it','its','this','that','these','those',
+    'am','is','are','was','were','be','been','being','do','does','did','have','has','had','will','would',
+    'can','could','shall','should','may','might','want','wanted','wants','need','needed','wish','like',
+    'love','truly','really','very','just','quite','super','extremely','totally','completely','basically',
+    'essentially','actually','honestly','literally','simply','hence','therefore','thus','there','here'
+  ])
+
+  const PHATIC_ONLY_WORDS = new Set([
+    'happy','glad','pleased','delighted','excited','thrilled','grateful','thankful','wonderful','awesome',
+    'great','nice','good','fine','well','hope','hoping','find','found','see','saw','hear','heard','know',
+    'say','said','share','today','morning','afternoon','evening','day','week','advance','help','time'
+  ])
+
+  const PHRASE_RULES = [
+    [/^\s*(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))(?:\s+(?:there|team|everyone|folks|all|chatgpt|claude|gemini|assistant))?[\s,!.]*/i, ''],
+    [/^\s*(?:i\s+)?hope\s+(?:you(?:'re|\s+are)\s+(?:doing\s+well|having\s+a\s+\w+\s+(?:day|week))|this\s+(?:message\s+)?finds\s+you\s+well)[.!,\s]*/i, ''],
+    [/\bmy\s+name\s+is\s+([A-Za-z][A-Za-z0-9_-]*)\s*(?:,\s*(?:and\s+)?|\s+and\s+)/gi, "I'm $1, "],
+    [/\b(?:i\s+was\s+wondering\s+if\s+you\s+(?:could|would|can)|i\s+would\s+(?:really\s+|greatly\s+)?appreciate\s+(?:it\s+)?if\s+you\s+(?:could|would|can)|could\s+you\s+(?:please\s+|kindly\s+)?(?:help\s+me\s+(?:to\s+|with\s+)?)?|can\s+you\s+(?:please\s+|kindly\s+)?(?:help\s+me\s+(?:to\s+|with\s+)?)?|would\s+you\s+(?:please\s+|kindly\s+)(?:help\s+me\s+(?:to\s+|with\s+)?)?)\s*/gi, ''],
+    [/\bplease\s+(?:help\s+me\s+(?:to\s+)?|kindly\s+)/gi, ''],
+    [/\b(?:what\s+i\s+(?:am|'m)\s+trying\s+to\s+(?:say|do|ask|explain)\s+is\s+(?:that\s+)?|the\s+thing\s+is\s+that\s+|as\s+a\s+matter\s+of\s+fact[,\s]*|to\s+be\s+(?:completely\s+|totally\s+|entirely\s+)?honest(?:\s+with\s+you)?[,\s]*|to\s+tell\s+(?:you\s+)?the\s+truth[,\s]*)/gi, ''],
+    [/\bi\s+would\s+(?:really\s+|truly\s+|just\s+|very\s+much\s+)?(?:love|like)\s+to\b/gi, 'want to'],
+    [/\bi\s+(?:just\s+|really\s+|truly\s+)?wanted\s+to\s+(?:ask|know|check|see)\s+if\b/gi, 'if'],
+    [/\b(?:due\s+to\s+the\s+fact\s+that|owing\s+to\s+the\s+fact\s+that|for\s+the\s+reason\s+that|on\s+account\s+of\s+the\s+fact\s+that|in\s+light\s+of\s+the\s+fact\s+that)\b/gi, 'because'],
+    [/\bin\s+order\s+to\b/gi, 'to'],
+    [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'],
+    [/\b(?:at\s+this\s+point\s+in\s+time|at\s+the\s+present\s+time|at\s+this\s+moment\s+in\s+time)\b/gi, 'now'],
+    [/\bin\s+the\s+event\s+that\b/gi, 'if'],
+    [/\b(?:with\s+regard\s+to|with\s+respect\s+to|in\s+reference\s+to|pertaining\s+to)\b/gi, 'regarding'],
+    [/\b(?:is|are)\s+able\s+to\b/gi, 'can'],
+    [/\b(?:was|were)\s+able\s+to\b/gi, 'could'],
+    [/\b(?:has|have)\s+the\s+ability\s+to\b/gi, 'can'],
+    [/\ba\s+(?:large|wide|vast)\s+(?:number|variety|array|majority)\s+of\b/gi, 'many'],
+    [/\bmake\s+sure\s+that\b/gi, 'ensure'],
+    [/\b(?:basically|essentially|literally)\s+(?=[a-z])/gi, ''],
+    [/[\s,.!]*(?:thank\s+you(?:\s+very\s+much|\s+so\s+much)?(?:\s+in\s+advance|\s+for\s+your\s+(?:help|time|assistance))?|thanks(?:\s+a\s+lot|\s+so\s+much)?(?:\s+in\s+advance)?|much\s+appreciated|many\s+thanks)[.!\s]*$/i, '']
+  ]
+
+  function estTok(s) {
+    const t = wb.tokenizer
+    return t && typeof t.estimateTokens === 'function' ? t.estimateTokens(s || '') : Math.ceil(String(s || '').length / 4)
+  }
+
+  function normStem(word) {
+    const porter = typeof wb.pruner.porterStem === 'function' ? wb.pruner.porterStem : null
+    const low = word.toLowerCase()
+    if (porter) return porter(low)
+    if (low.endsWith('ing') && low.length > 5) return low.slice(0, -3)
+    if (low.endsWith('ed') && low.length > 4) return low.slice(0, -2)
+    if (low.endsWith('s') && low.length > 3) return low.slice(0, -1)
+    return low
+  }
+
+  function isFuzzyTypoOrStemMatch(wA, wB) {
+    if (wA === wB) return true
+    if (normStem(wA) === normStem(wB)) return true
+    const la = wA.length
+    const lb = wB.length
+    const minL = Math.min(la, lb)
+    if (minL < 6) return false
+    if (wA.slice(0, 3) !== wB.slice(0, 3)) return false
+    const maxDist = minL >= 8 ? 2 : 1
+    if (Math.abs(la - lb) > maxDist) return false
+
+    let prev2 = Array.from({ length: lb + 1 }, (_, k) => k)
+    let prev1 = Array.from({ length: lb + 1 }, (_, k) => k)
+    const zIdx = 0
+    let i = 0
+    while ((i += 1) <= la) {
+      const cur = new Array(lb + 1)
+      cur[zIdx] = i
+      let rowMin = i
+      let j = 0
+      while ((j += 1) <= lb) {
+        const cost = wA.charCodeAt(i - 1) === wB.charCodeAt(j - 1) ? 0 : 1
+        let best = Math.min(
+          prev1[j] + 1,
+          cur[j - 1] + 1,
+          prev1[j - 1] + cost
+        )
+        if (
+          i > 1 &&
+          j > 1 &&
+          wA.charCodeAt(i - 1) === wB.charCodeAt(j - 2) &&
+          wA.charCodeAt(i - 2) === wB.charCodeAt(j - 1)
+        ) {
+          best = Math.min(best, prev2[j - 2] + 1)
+        }
+        cur[j] = best
+        if (best < rowMin) rowMin = best
+      }
+      if (rowMin > maxDist) return false
+      prev2 = prev1
+      prev1 = cur
+    }
+    return prev1[lb] <= maxDist
+  }
+
+  function extractClauseDomainWords(clause) {
+    const rawTokens = clause.match(/[A-Za-z0-9_']+/g) || []
+    const domain = []
+    const capNouns = []
+    let tIdx = -1
+    while ((tIdx += 1) < rawTokens.length) {
+      const rawW = rawTokens.at(tIdx)
+      const cleanW = rawW.replace(/^'+|'+$/g, '')
+      if (!cleanW) continue
+      const low = cleanW.toLowerCase()
+      if (tIdx > 0 && /^[A-Z][a-z]{2,}$/.test(cleanW) && !CLAUSE_STOPWORDS.has(low)) {
+        capNouns.push(low)
+      }
+      if (cleanW.length < 3 || CLAUSE_STOPWORDS.has(low)) continue
+      domain.push(low)
+    }
+    return { domain, capNouns }
+  }
+
+  function capitalizeSentenceStart(str) {
+    const t = str.trim()
+    if (!t) return ''
+    if (/^\x02S\d+\x03/.test(t) || /^_[tuapihek]\d+/.test(t)) return t
+    return t.charAt(0).toUpperCase() + t.slice(1)
+  }
+
+  function compressParagraphClauses(para) {
+    let working = para.trim()
+    if (!working) return ''
+
+    for (const pair of PHRASE_RULES) {
+      working = working.replace(pair.at(0), pair.at(1))
+    }
+
+    working = working.replace(/\s+(?:and\s+)?(?:hence|therefore|thus)\s+(?=(?:i\s+)?(?:want|would|need|wish|am\b))/gi, '. ')
+    working = working.replace(/[ \t]{2,}/g, ' ').trim()
+    if (!working) return ''
+
+    const rawClauses = working
+      .split(/(?<=[.!?])\s+/)
+      .map((c) => c.trim())
+      .filter(Boolean)
+
+    if (rawClauses.length === 0) return ''
+
+    const seenWords = []
+    const seenCaps = new Set()
+    const keptClauses = []
+
+    for (const clause of rawClauses) {
+      let cClean = clause
+      for (const pair of PHRASE_RULES) {
+        cClean = cClean.replace(pair.at(0), pair.at(1))
+      }
+      cClean = cClean.replace(/^[,\s]+/, '').replace(/[ \t]{2,}/g, ' ').trim()
+      if (!cClean) continue
+
+      const locked = LOCK_CLAUSE_RE.test(cClean)
+      const info = extractClauseDomainWords(cClean)
+      const domWords = info.domain
+
+      if (!locked && keptClauses.length > 0) {
+        const nonPhatic = domWords.filter((w) => !PHATIC_ONLY_WORDS.has(w))
+        if (nonPhatic.length === 0) {
+          continue
+        }
+
+        const hasNewCap = info.capNouns.some((cn) => !seenCaps.has(cn))
+        if (!hasNewCap && domWords.length >= 2) {
+          let matchedCnt = 0
+          for (const w of domWords) {
+            if (PHATIC_ONLY_WORDS.has(w)) {
+              matchedCnt += 1
+              continue
+            }
+            const hit = seenWords.some((sw) => isFuzzyTypoOrStemMatch(w, sw))
+            if (hit) matchedCnt += 1
+          }
+          if (matchedCnt / domWords.length >= 0.75) {
+            continue
+          }
+        }
+      }
+
+      for (const w of domWords) seenWords.push(w)
+      for (const cn of info.capNouns) seenCaps.add(cn)
+
+      let formatted = capitalizeSentenceStart(cClean)
+      if (!/[.!?:)\x03]$/.test(formatted)) {
+        formatted += '.'
+      }
+      keptClauses.push(formatted)
+    }
+
+    if (keptClauses.length === 0) {
+      return capitalizeSentenceStart(working)
+    }
+    return keptClauses.join(' ')
+  }
+
+  function telegraphicCompress(rawInput, opts) {
+    const mode = opts && typeof opts.mode === 'string' ? opts.mode.toLowerCase() : 'balanced'
+    if (mode === 'safe') return null
+
+    const src = String(rawInput || '')
+      .replace(/[\u200B-\u200F\uFEFF]/g, '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\r\n/g, '\n')
+    const trimmed = src.trim()
+    if (trimmed.length < 32) return null
+
+    let contractHeader = ''
+    let bodySrc = trimmed
+    const cm = bodySrc.match(CONTRACT_LINE_RE)
+    if (cm) {
+      contractHeader = cm.at(0).trim()
+      bodySrc = bodySrc.slice(cm.at(0).length).trim()
+    }
+
+    if (VERBATIM_INTENT_RE.test(bodySrc)) return null
+    if (STRUCTURED_SKIP_RE.test(bodySrc)) return null
+
+    const nonEmptyLines = bodySrc.split('\n').filter((l) => l.trim())
+    let logHits = 0
+    for (const ln of nonEmptyLines) {
+      if (LOG_LINE_CHECK_RE.test(ln.trim())) logHits += 1
+    }
+    if (logHits >= 3) return null
+
+    const vaultSlots = []
+    const shield = (match) => {
+      const id = vaultSlots.length
+      vaultSlots.push(match)
+      return '\x02S' + id + '\x03'
+    }
+
+    let shielded = bodySrc
+      .replace(FENCE_BLOCK_RE, shield)
+      .replace(INLINE_CODE_RE, shield)
+      .replace(QUOTED_SPECIMEN_RE, shield)
+      .replace(URL_OR_HANDLE_RE, shield)
+
+    const paragraphs = shielded.split(/\n{2,}/)
+    const outParas = []
+    for (const p of paragraphs) {
+      if (/^\s*\x02S\d+\x03\s*$/.test(p)) {
+        outParas.push(p.trim())
+      } else {
+        const cp = compressParagraphClauses(p)
+        if (cp) outParas.push(cp)
+      }
+    }
+
+    let restored = outParas.join('\n\n')
+    restored = restored.replace(/\x02S(\d+)\x03/g, (_, idxStr) => vaultSlots.at(Number(idxStr)) || '')
+    const finalOut = contractHeader ? (contractHeader + '\n' + restored) : restored
+
+    const beforeTok = estTok(src)
+    const afterTok = estTok(finalOut)
+    const saved = beforeTok - afterTok
+    if (saved < 3) return null
+
+    return {
+      text: finalOut,
+      savedTokens: saved,
+      kind: 'telegraphic'
+    }
+  }
+
+  const prevPrune = wb.pruner.pruneText.bind(wb.pruner)
+  wb.pruner.telegraphicCompress = telegraphicCompress
+  wb.pruner.pruneText = function telegraphicAwarePruneText(raw, opts) {
+    const baseRes = prevPrune(raw, opts)
+    const mode = opts && typeof opts.mode === 'string' ? opts.mode.toLowerCase() : 'balanced'
+    if (mode === 'safe') return baseRes
+
+    const beforeTok = estTok(raw)
+    const baseText = baseRes && typeof baseRes.text === 'string' ? baseRes.text : raw
+    const baseSaved = Math.max(0, beforeTok - estTok(baseText))
+
+    if (baseSaved >= Math.max(8, Math.floor(beforeTok * 0.15))) {
+      return baseRes
+    }
+
+    const teleRes = telegraphicCompress(baseText, opts)
+    if (!teleRes) return baseRes
+
+    const totalSaved = Math.max(0, beforeTok - estTok(teleRes.text))
+    if (totalSaved <= baseSaved || totalSaved < 3) return baseRes
+
+    return {
+      text: teleRes.text,
+      savedTokens: totalSaved,
+      kind: teleRes.kind
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

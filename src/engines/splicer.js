@@ -276,3 +276,33 @@ void function attachSpliceHandleContract(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachDlpLookupToSplicer(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.splicer || wb.splicer.wbDlpHooked) return
+  wb.splicer.wbDlpHooked = true
+
+  if (wb.vault && typeof wb.vault.resetForTests === 'function' && !wb.vault.wbDlpResetWrapped) {
+    wb.vault.wbDlpResetWrapped = true
+    const origReset = wb.vault.resetForTests.bind(wb.vault)
+    wb.vault.resetForTests = function dlpAwareReset() {
+      if (wb.dlp && typeof wb.dlp.resetSessionDlp === 'function') {
+        wb.dlp.resetSessionDlp()
+      }
+      return origReset()
+    }
+  }
+
+  const origRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
+  wb.splicer.restoreHandlesInString = function dlpAwareRestore(str, opts) {
+    const out = origRestore(str, opts)
+    const maskSec = Boolean(opts && opts.maskSecrets)
+    if (maskSec || !wb.dlp || typeof wb.dlp.lookupSessionHandle !== 'function') {
+      return out
+    }
+    return String(out || '').replace(/\b_(?:t|k|e|h)\d+\b/g, (h) => {
+      const found = wb.dlp.lookupSessionHandle(h)
+      return typeof found === 'string' ? found : h
+    })
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

@@ -315,3 +315,317 @@ void function calibrateWaterbrrTokenizer(root) {
     return total
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachWaterbrrDlpShield(root) {
+  if (!root) return
+  root.Waterbrr = root.Waterbrr || {}
+
+  const PEM_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g
+  const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
+  const AWS_KEY_RE = /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/g
+  const VENDOR_KEY_RE = /\b(?:sk[-_](?:live|test|proj|ant[-_a-z0-9]*)[-_A-Za-z0-9]{12,}|sk-[A-Za-z0-9]{16,}|rk[-_](?:live|test)[-_A-Za-z0-9]{12,}|whsec_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{18,}|glpat-[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{28,}|hf_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{16,}|SG\.[A-Za-z0-9_-]{14,}\.[A-Za-z0-9_-]{14,}|(?:secret|ntn)_[A-Za-z0-9]{20,}|dapi[0-9a-f]{32}|lin_api_[A-Za-z0-9]{20,}|pplx-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|r8_[A-Za-z0-9]{20,}|\d{8,11}:[A-Za-z0-9_-]{30,45})\b/g
+  const CRED_URI_RE = /(?:https?|sftp|ftp|ssh|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:[^/\s@]+@[^\s"'<>]+/gi
+  const BEARER_CTX_RE = /(\b(?:Authorization\s*:\s*)?Bearer\s+)([A-Za-z0-9._~+/=-]{8,})(?![A-Za-z0-9._~+/=-])/gi
+  const HEADER_KEY_RE = /(\b(?:x-api-key|x-auth-token|api-key)\s*:\s*["']?)([^\s"',\x3b<>]{6,})(["']?)/gi
+  const CURL_AUTH_RE = /(\bcurl\b[^\n]*?\s(?:-u|--user)\s+["']?[^/\s:"']+:)(?!\[REDACTED)([^\s"']{4,})(["']?)/gi
+
+  const STRONG_QUOTED_RE = /(["']?\b(?:[A-Za-z0-9_]*(?:password|passwd|pwd|passphrase|passcode|secret|apikey|pin|otp)[A-Za-z0-9_]*|(?:api|secret|private|access|auth|bearer|client|master|signing|encryption|webhook|session|refresh|bot)[\s_-]+(?:key|token|secret|password))\b["']?\s*(?:[:=]|\bis\b)\s*)(["'])([^"'\r\n]{4,})\2/gi
+  const STRONG_UNQUOTED_RE = /(\b(?:[A-Za-z0-9_]*(?:password|passwd|pwd|passphrase|passcode|secret|apikey|pin|otp)[A-Za-z0-9_]*|(?:api|secret|private|access|auth|bearer|client|master|signing|encryption|webhook|session|refresh|bot)[\s_-]+(?:key|token|secret|password))\b\s*(?:[:=]|\bis\b)\s*)(?!["'])([^\s"',}\x3b<>]{4,})/gi
+
+  const GENERIC_QUOTED_RE = /(["']?\b(?:key|token|pass|cred|auth)\b["']?\s*(?:[:=]|\bis\b)\s*)(["'])([^"'\r\n]{6,})\2/gi
+  const GENERIC_UNQUOTED_RE = /(\b(?:(?:my|the|our)\s+)?(?:key|token|pass|cred)\b\s*(?:[:=]|\bis\b)\s*)(?!["'])([^\s"',.?!}\x3b<>]{6,})/gi
+
+  const PLACEHOLDERS = new Set([
+    'none', 'null', 'true', 'false', 'undefined', 'changeme', 'redacted',
+    'your_api_key', 'your_password', 'your_token', 'your_key', 'example',
+    'password', 'secret', 'default', 'placeholder', 'string', 'number', 'required'
+  ])
+
+  const sessionHandleByRaw = new Map()
+  const sessionRawByHandle = new Map()
+  const prefixSeq = {}
+
+  function resetSessionDlp() {
+    sessionHandleByRaw.clear()
+    sessionRawByHandle.clear()
+    for (const k of Object.keys(prefixSeq)) delete prefixSeq[k]
+  }
+
+  function allocDlpHandle(prefix, rawVal, commitToVault) {
+    if (sessionHandleByRaw.has(rawVal)) {
+      return sessionHandleByRaw.get(rawVal)
+    }
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (commitToVault && v) {
+      if (typeof v.getOrCreateHandle === 'function') {
+        const h = v.getOrCreateHandle(prefix, rawVal)
+        if (h) {
+          sessionHandleByRaw.set(rawVal, h)
+          sessionRawByHandle.set(h, rawVal)
+          return h
+        }
+      }
+      if (typeof v.allocateHandle === 'function') {
+        const h = v.allocateHandle(prefix, rawVal)
+        if (h) {
+          sessionHandleByRaw.set(rawVal, h)
+          sessionRawByHandle.set(h, rawVal)
+          return h
+        }
+      }
+    }
+    let nextNum = (prefixSeq[prefix] || 0) + 1
+    let candidate = '_' + prefix + nextNum
+    while (sessionRawByHandle.has(candidate)) {
+      nextNum += 1
+      candidate = '_' + prefix + nextNum
+    }
+    if (commitToVault) {
+      prefixSeq[prefix] = nextNum
+      sessionHandleByRaw.set(rawVal, candidate)
+      sessionRawByHandle.set(candidate, rawVal)
+      if (v && typeof v.saveMapping === 'function') {
+        try { v.saveMapping(candidate, rawVal) } catch (e) {}
+      }
+    }
+    return candidate
+  }
+
+  function isSkippedPlaceholder(val) {
+    const v = String(val || '').trim()
+    if (v.length < 4) return true
+    if (/^_[tuapihek]\d+$/i.test(v)) return true
+    if (/^\[REDACTED/i.test(v)) return true
+    if (/^(?:\*+|\.+|x+|-+)$/i.test(v)) return true
+    if (PLACEHOLDERS.has(v.toLowerCase())) return true
+    return false
+  }
+
+  function isCodeReference(val) {
+    if (/^(?:process\.env|os\.environ|os\.getenv|config\.|settings\.|req\.|self\.|this\.|env\.|window\.|globalThis\.|import\.meta)/i.test(val)) {
+      return true
+    }
+    if (val.includes('(') || val.includes(')') || val.includes('[')) return true
+    if (val.includes('.') && /^[A-Za-z_$][\w$.]*$/.test(val)) return true
+    return false
+  }
+
+  function isInsideMarkupTag(wholeStr, offset) {
+    const sliceBefore = wholeStr.slice(Math.max(0, offset - 120), offset)
+    return sliceBefore.lastIndexOf('<') > sliceBefore.lastIndexOf('>')
+  }
+
+  function isValidStrongSecret(val, isQuoted) {
+    if (isSkippedPlaceholder(val)) return false
+    if (isQuoted) return true
+    if (isCodeReference(val)) return false
+    if (/^[a-z_]+$/.test(val) || /^[A-Z_]+$/.test(val) || /^[a-z]+(?:[A-Z][a-z]+)+$/.test(val)) {
+      return false
+    }
+    return true
+  }
+
+  function isValidGenericKeySecret(val, isQuoted) {
+    if (isSkippedPlaceholder(val) || val.length < 6) return false
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return false
+    if (/^https?:\/\//i.test(val)) return false
+    if (!isQuoted) {
+      if (isCodeReference(val)) return false
+      if (/^[a-z_]+$/.test(val) || /^[A-Z_]+$/.test(val) || /^[a-z]+(?:[A-Z][a-z]+)+$/.test(val)) {
+        return false
+      }
+    }
+    if (/secret|pass|priv|auth|tok/i.test(val) && val.length >= 7) return true
+    if (/^[A-Za-z_-]+$/.test(val) && val.length < 18) return false
+    if (/^[a-z]+-\d{1,3}$/i.test(val)) return false
+    return /\d/.test(val) || val.length >= 16 || (/[^A-Za-z0-9_]/.test(val) && /[A-Za-z]/.test(val))
+  }
+
+  function vaultSecrets(input, commitToVault) {
+    let working = String(input || '')
+    if (!working) return { text: working, secretCount: 0 }
+
+    const localMap = new Map()
+    const localSeq = {}
+    const getHandle = (prefix, rawVal) => {
+      if (commitToVault) return allocDlpHandle(prefix, rawVal, true)
+      if (sessionHandleByRaw.has(rawVal)) return sessionHandleByRaw.get(rawVal)
+      if (localMap.has(rawVal)) return localMap.get(rawVal)
+      const n = (localSeq[prefix] || 0) + 1
+      localSeq[prefix] = n
+      const h = '_' + prefix + n
+      localMap.set(rawVal, h)
+      return h
+    }
+
+    let secretCount = 0
+    const replaceDirect = (re, prefix) => {
+      re.lastIndex = 0
+      working = working.replace(re, (match) => {
+        if (/^_[tuapihek]\d+$/.test(match)) return match
+        secretCount += 1
+        return getHandle(prefix, match)
+      })
+    }
+
+    replaceDirect(PEM_RE, 'k')
+    replaceDirect(CRED_URI_RE, 'k')
+    replaceDirect(JWT_RE, 't')
+    replaceDirect(AWS_KEY_RE, 'k')
+    replaceDirect(VENDOR_KEY_RE, 'k')
+
+    BEARER_CTX_RE.lastIndex = 0
+    working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
+      if (!isValidStrongSecret(val, false)) return full
+      secretCount += 1
+      return pre + getHandle('t', val)
+    })
+
+    HEADER_KEY_RE.lastIndex = 0
+    working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
+      if (!isValidStrongSecret(val, false)) return full
+      secretCount += 1
+      return pre + getHandle('k', val) + post
+    })
+
+    CURL_AUTH_RE.lastIndex = 0
+    working = working.replace(CURL_AUTH_RE, (full, pre, val, post) => {
+      if (isSkippedPlaceholder(val)) return full
+      secretCount += 1
+      return pre + getHandle('k', val) + post
+    })
+
+    STRONG_QUOTED_RE.lastIndex = 0
+    working = working.replace(STRONG_QUOTED_RE, (full, pre, q, val) => {
+      if (!isValidStrongSecret(val, true)) return full
+      secretCount += 1
+      return pre + q + getHandle('k', val) + q
+    })
+
+    STRONG_UNQUOTED_RE.lastIndex = 0
+    working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
+      if (!isValidStrongSecret(val, false)) return full
+      secretCount += 1
+      return pre + getHandle('k', val)
+    })
+
+    GENERIC_QUOTED_RE.lastIndex = 0
+    working = working.replace(GENERIC_QUOTED_RE, (full, pre, q, val, offset, wholeStr) => {
+      if (isInsideMarkupTag(wholeStr, offset)) return full
+      if (!isValidGenericKeySecret(val, true)) return full
+      secretCount += 1
+      return pre + q + getHandle('k', val) + q
+    })
+
+    GENERIC_UNQUOTED_RE.lastIndex = 0
+    working = working.replace(GENERIC_UNQUOTED_RE, (full, pre, val) => {
+      if (!isValidGenericKeySecret(val, false)) return full
+      secretCount += 1
+      return pre + getHandle('k', val)
+    })
+
+    return { text: working, secretCount }
+  }
+
+  function countRawSecrets(input) {
+    return vaultSecrets(String(input || ''), false).secretCount
+  }
+
+  function redactExtraSecrets(input) {
+    let working = String(input || '')
+    if (!working) return { text: '', count: 0 }
+    let count = 0
+
+    PEM_RE.lastIndex = 0
+    working = working.replace(PEM_RE, () => {
+      count += 1
+      return '[REDACTED_PRIVATE_KEY]'
+    })
+
+    CRED_URI_RE.lastIndex = 0
+    working = working.replace(CRED_URI_RE, (uri) => {
+      if (uri.includes('[REDACTED')) return uri
+      count += 1
+      return uri.replace(/:([^/\s@]+)@/, ':[REDACTED_PASSWORD]@')
+    })
+
+    JWT_RE.lastIndex = 0
+    working = working.replace(JWT_RE, () => {
+      count += 1
+      return '[REDACTED_JWT]'
+    })
+
+    AWS_KEY_RE.lastIndex = 0
+    working = working.replace(AWS_KEY_RE, () => {
+      count += 1
+      return '[REDACTED_AWS_KEY]'
+    })
+
+    VENDOR_KEY_RE.lastIndex = 0
+    working = working.replace(VENDOR_KEY_RE, () => {
+      count += 1
+      return '[REDACTED_API_KEY]'
+    })
+
+    BEARER_CTX_RE.lastIndex = 0
+    working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
+      if (!isValidStrongSecret(val, false)) return full
+      count += 1
+      return pre + '[REDACTED_BEARER_TOKEN]'
+    })
+
+    HEADER_KEY_RE.lastIndex = 0
+    working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
+      if (!isValidStrongSecret(val, false)) return full
+      count += 1
+      return pre + '[REDACTED_HEADER_KEY]' + post
+    })
+
+    CURL_AUTH_RE.lastIndex = 0
+    working = working.replace(CURL_AUTH_RE, (full, pre, val, post) => {
+      if (isSkippedPlaceholder(val)) return full
+      count += 1
+      return pre + '[REDACTED_PASSWORD]' + post
+    })
+
+    STRONG_QUOTED_RE.lastIndex = 0
+    working = working.replace(STRONG_QUOTED_RE, (full, pre, q, val) => {
+      if (!isValidStrongSecret(val, true)) return full
+      count += 1
+      return pre + q + '[REDACTED_SECRET]' + q
+    })
+
+    STRONG_UNQUOTED_RE.lastIndex = 0
+    working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
+      if (!isValidStrongSecret(val, false)) return full
+      count += 1
+      return pre + '[REDACTED_SECRET]'
+    })
+
+    GENERIC_QUOTED_RE.lastIndex = 0
+    working = working.replace(GENERIC_QUOTED_RE, (full, pre, q, val, offset, wholeStr) => {
+      if (isInsideMarkupTag(wholeStr, offset)) return full
+      if (!isValidGenericKeySecret(val, true)) return full
+      count += 1
+      return pre + q + '[REDACTED_SECRET]' + q
+    })
+
+    GENERIC_UNQUOTED_RE.lastIndex = 0
+    working = working.replace(GENERIC_UNQUOTED_RE, (full, pre, val) => {
+      if (!isValidGenericKeySecret(val, false)) return full
+      count += 1
+      return pre + '[REDACTED_SECRET]'
+    })
+
+    return { text: working, count }
+  }
+
+  root.Waterbrr.dlp = {
+    isRealSecretLiteral: (v) => isValidStrongSecret(v, false),
+    countRawSecrets,
+    vaultSecrets,
+    redactExtraSecrets,
+    resetSessionDlp,
+    lookupSessionHandle: (h) => sessionRawByHandle.get(h)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

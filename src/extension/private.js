@@ -6,6 +6,7 @@ void function () {
   const subState = get('SubState')
   const savedCountEl = get('saved-count')
   const maskDomCheck = get('mask-dom')
+  const dlpBlockCheck = get('dlp-block')
   const resetBtn = get('reset-stats')
   const tierLeadEl = get('tier-lead')
   const tierBodyEl = get('tier-body')
@@ -51,7 +52,8 @@ void function () {
     enabled: true,
     compressionMode: 'balanced',
     savedTokens: 0,
-    maskSecretsInDom: true
+    maskSecretsInDom: true,
+    dlpAutoBlock: true
   }
 
   function formatNumber(n) {
@@ -71,8 +73,18 @@ void function () {
     if (savedCountEl) {
       savedCountEl.textContent = formatNumber(uiState.savedTokens)
     }
-    if (maskDomCheck) {
+    if (dlpBlockCheck) {
+    dlpBlockCheck.addEventListener('change', () => {
+      uiState.dlpAutoBlock = Boolean(dlpBlockCheck.checked)
+      if (storage) storage.set({ dlpAutoBlock: uiState.dlpAutoBlock })
+    })
+  }
+
+  if (maskDomCheck) {
       maskDomCheck.checked = Boolean(uiState.maskSecretsInDom)
+    }
+    if (dlpBlockCheck) {
+      dlpBlockCheck.checked = Boolean(uiState.dlpAutoBlock)
     }
     for (const btn of tierBtns) {
       const m = btn.getAttribute('data-mode')
@@ -115,6 +127,13 @@ void function () {
     })
   }
 
+  if (dlpBlockCheck) {
+    dlpBlockCheck.addEventListener('change', () => {
+      uiState.dlpAutoBlock = Boolean(dlpBlockCheck.checked)
+      if (storage) storage.set({ dlpAutoBlock: uiState.dlpAutoBlock })
+    })
+  }
+
   if (maskDomCheck) {
     maskDomCheck.addEventListener('change', () => {
       uiState.maskSecretsInDom = Boolean(maskDomCheck.checked)
@@ -139,11 +158,12 @@ void function () {
   }
 
   if (storage) {
-    storage.get(['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom'], (res) => {
+    storage.get(['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock'], (res) => {
       if (typeof res.enabled === 'boolean') uiState.enabled = res.enabled
       if (typeof res.savedTokens === 'number') uiState.savedTokens = res.savedTokens
       if (typeof res.compressionMode === 'string') uiState.compressionMode = res.compressionMode
       if (typeof res.maskSecretsInDom === 'boolean') uiState.maskSecretsInDom = res.maskSecretsInDom
+      if (typeof res.dlpAutoBlock === 'boolean') uiState.dlpAutoBlock = res.dlpAutoBlock
       renderControls()
     })
   } else {

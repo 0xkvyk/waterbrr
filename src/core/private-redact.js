@@ -48,3 +48,21 @@ void function initWaterbrrPrivate(root) {
 
   root.WaterbrrPrivate = { redact }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function enhancePrivateRedactV1(root) {
+  if (!root || !root.WaterbrrPrivate || root.WaterbrrPrivate.wbEnhancedDlp) return
+  root.WaterbrrPrivate.wbEnhancedDlp = true
+  const baseRedact = root.WaterbrrPrivate.redact.bind(root.WaterbrrPrivate)
+  root.WaterbrrPrivate.redact = function enhancedRedact(rawText) {
+    const firstPass = baseRedact(rawText) || { text: String(rawText || ''), count: 0 }
+    const dlp = root.Waterbrr && root.Waterbrr.dlp
+    if (!dlp || typeof dlp.redactExtraSecrets !== 'function') {
+      return firstPass
+    }
+    const extraPass = dlp.redactExtraSecrets(firstPass.text)
+    return {
+      text: extraPass.text,
+      count: (firstPass.count || 0) + (extraPass.count || 0)
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
