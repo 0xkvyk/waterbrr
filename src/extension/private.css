@@ -81,7 +81,7 @@ html, body {
 
 .nav-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 3px;
   background: #0b1120;

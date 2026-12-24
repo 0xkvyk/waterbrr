@@ -1,0 +1,907 @@
+void function initWaterbrrEnterpriseDlp(root) {
+  if (!root) return
+  root.Waterbrr = root.Waterbrr || {}
+
+  const MAX_ARCHIVE_UNCOMPRESSED = 26214400
+  const NRIC_ST_MAP = ['J','Z','I','H','G','F','E','D','C','B','A']
+  const NRIC_FG_MAP = ['X','W','U','T','R','Q','P','N','M','L','K']
+  const NRIC_M_MAP = ['X','W','U','T','R','Q','P','N','J','L','K']
+  const NRIC_WEIGHTS = [2, 7, 6, 5, 4, 3, 2]
+
+  const IBAN_COUNTRIES = new Set([
+    'AD','AE','AT','BE','BG','BH','CH','CY','CZ','DE','DK','EE','ES','FI','FR','GB',
+    'GI','GR','HR','HU','IE','IL','IS','IT','JO','KW','LI','LT','LU','LV','MC','MT',
+    'NL','NO','PL','PT','QA','RO','SA','SE','SG','SI','SK','SM','TR','UA','VA'
+  ])
+
+  const NON_NAME_STOPWORDS = new Set([
+    'is','are','was','were','has','have','had','will','would','can','could','should',
+    'to','in','on','at','by','for','with','from','into','about','and','or','but','so',
+    'the','a','an','this','that','who','whom','which','said','says','told','asked',
+    'latency','timeout','error','status','server','client','request','response','none',
+    'null','missing','invalid','valid','expired','wrong','recovering','stable','admitted'
+  ])
+
+  const LABELED_NRIC_RE = /(\b(?:my\s+|the\s+|patient\s+|staff\s+|applicant\s+)?(?:nric|fin|ic(?:\s+no|\s+number)?)\s*(?:is\s+|[:=]\s*|\s+))([STFGM][\s-]?\d{7}[\s-]?[A-Z])\b/gi
+  const NRIC_ANY_CASE_RE = /\b([STFGM])[\s-]?(\d{7})[\s-]?([A-Z])\b/gi
+  const MASKED_NRIC_RE = /(?<![A-Za-z0-9])(?:\*{3,5}|X{3,5})\d{3,4}[A-Z]\b/gi
+  const MYKAD_RE = /\b(\d{6})-(\d{2})-(\d{4})\b/g
+  const SSN_DASH_RE = /\b(?!000|666|9\d\d)\d{3}[-\s](?!00)\d{2}[-\s](?!0000)\d{4}\b/g
+  const SSN_CTX_RE = /(\b(?:ssn|social\s+security(?:\s+number|\s+no)?)\s*(?:is\s+|[:=]\s*|\s+))((?!000|666|9\d\d)\d{3}[-\s]?(?!00)\d{2}[-\s]?(?!0000)\d{4})\b/gi
+  const UK_NINO_RE = /\b[A-CEGHJ-PR-TW-Z]{2}[\s-]?\d{2}[\s-]?\d{2}[\s-]?\d{2}[\s-]?[A-D]\b/gi
+  const IN_PAN_RE = /\b[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z]\b/g
+  const PASSPORT_SG_RE = /\b[KE]\d{7}[A-Z]\b/g
+  const PASSPORT_CTX_RE = /(\bpassport(?:\s*(?:no|number|id|#))?\s*(?:is\s+|[:=]\s*|\s+))([A-Z0-9]{6,10})\b/gi
+  const CARD_CANDIDATE_RE = /\b(?:\d[ -]*?){13,19}\b/g
+  const LABELED_CARD_RE = /(\b(?:credit\s+card|debit\s+card|card\s*(?:no|number)|visa|mastercard|amex|unionpay)\s*(?:is\s+|[:=]\s*|\s+))(\d(?:[\d -]{11,19}\d))\b/gi
+  const CVV_CTX_RE = /(\b(?:cvv|cvc|cvv2|security\s+code|card\s+pin)\s*(?:is\s+|[:=]\s*|\s+))(\d{3,4})\b/gi
+  const IBAN_CANDIDATE_RE = /\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]{4}){3,7}(?:[\s-]?[A-Z0-9]{1,3})?\b/gi
+  const BANK_ACCT_CTX_RE = /(\b(?:bank\s+account|acct\s*(?:no|number|#)|account\s*(?:no|number|#)|(?:dbs|posb|ocbc|uob)\s+(?:account|acct|no)?)\s*(?:is\s+|[:=]\s*|\s+))(\d[\d -]{5,18}\d)\b/gi
+  const EMAIL_RE = /\b[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9.-]+\.[A-Za-z]{2,18})\b/g
+  const PHONE_INTL_RE = /(?<!\d|\.)(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{3,4}[\s.-]?\d{4,6}|\(\d{3}\)[\s.-]?\d{3}[\s.-]\d{4}|\b(?:6|8|9)\d{3}[\s-]\d{4}\b|\b\d{3}[.-]\d{3}[.-]\d{4}\b)(?!\.\d|\d)/g
+  const PHONE_CTX_RE = /(\b(?:phone|mobile|cell|hp|handphone|whatsapp|tel|telephone|contact(?:\s+no|\s+number)?|call(?:\s+me)?(?:\s+at|\s+on)?|text(?:\s+me)?(?:\s+at|\s+on)?|my\s+number)\s*(?:is\s+|[:=]\s*|\s+))(\+?\d[\d\s().-]{6,16}\d)\b/gi
+  const PHONE_POST_RE = /\b((?:6|8|9)\d{3}[\s-]?\d{4})(\s+is\s+my\s+(?:number|phone|hp|mobile|contact)\b)/gi
+  const DOB_CTX_RE = /(\b(?:dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date|born\s+on|birthday)\s*(?:is\s+|[:=]\s*|\s+))(\d{1,4}[-/.\s](?:\d{1,2}|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[-/.\s]\d{1,4})\b/gi
+  const SG_ADDR_RE = /\b(?:(?:blk|block)\s+\d{1,4}[A-Za-z]?\b[^\n,.]{0,55}?(?:#\d{1,2}-\d{1,4}|\bsingapore\s+\d{6}\b)|#\d{1,2}-\d{2,4}\s*,?\s*singapore\s+\d{6}\b|\bsingapore\s+\d{6}\b)/gi
+  const STREET_ADDR_RE = /\b\d{1,5}\s+[A-Za-z0-9 .'-]{3,35}\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Crescent|Cres|Jalan|Jln|Lorong|Lor)\b(?:\s*,?\s*#\d{1,3}-\d{1,4})?/gi
+  const MAC_ADDR_RE = /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g
+  const JSON_PII_FIELD_RE = /(["'](?:patient_?name|full_?name|first_?name|last_?name|customer_?name|employee_?name|applicant_?name|home_?address|street_?address|residential_?address|billing_?address|date_?of_?birth|birth_?date|dob|nric|fin|ssn|tax_?id|mrn|medical_?record|passport_?no|passport_?number)["']\s*:\s*["'])([^"'\r\n]{2,80})(["'])/gi
+  const PHI_LABEL_RE = /(\b(?:Patient(?:\s+Name)?|Full\s+Name|Applicant(?:\s+Name)?|Employee\s+Name|Member\s+Name|MRN|Medical\s+Record(?:\s+No|\s+Number)?|Diagnosis|Clinical\s+Note|Prescription|Residential\s+Address|Home\s+Address)\s*[:=]\s*)([^\n,|\t\r\x3b()[\]{}<>]{3,48})/gi
+  const HONORIFIC_NAME_RE = /\b((?:dr\.|mr\.|mrs\.|ms\.|mdm\.|prof\.|(?:Dr|Mr|Mrs|Mdm|Prof)\b\.?)\s+)([A-Za-z]{2,20}(?:\s+[A-Za-z]{2,20}){0,2})\b/g
+  const PROSE_NAME_RE = /(\b(?:(?:my|patient(?:'s)?|applicant(?:'s)?|customer(?:'s)?|employee(?:'s)?|client(?:'s)?)\s+)?(?:full\s+name|patient\s+name|customer\s+name|applicant\s+name|employee\s+name)\s*(?:is\s+|[:=]\s*)|\b(?:my\s+name\s+is|i\s+am|i'm)\s+)([A-Za-z]{2,20}(?:\s+[A-Za-z]{2,20}){0,2})\b/gi
+  const ICD10_RE = /(\bICD-?10\s*[:=]?\s*)([A-TV-Z]\d{2}(?:\.[A-Z0-9]{1,4})?)\b/gi
+  const ETH_PRIV_RE = /(\b(?:private[\s_-]*key|wallet[\s_-]*key|eth[\s_-]*key|seed)\s*(?:is\s+|[:=]\s*|\s+))(0x[0-9a-fA-F]{64})\b/gi
+  const AZURE_KEY_RE = /(AccountKey=)([A-Za-z0-9+/=]{32,})/gi
+  const COOKIE_SEC_RE = /(\b(?:session_?id|sessionid|connect\.sid|auth_?token|jwt_?token|xsrf-token|csrf_?token)\s*=\s*)([^\s\x3b"',<>]{10,})/gi
+
+  const piiHandleByRaw = new Map()
+  const piiRawByHandle = new Map()
+  let piiSeq = 0
+
+  const policyState = {
+    enterpriseForceDlp: false,
+    disallowBypass: false,
+    forcedCompressionMode: ''
+  }
+
+  function syncManagedPolicy(cb) {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.managed) {
+      try {
+        chrome.storage.managed.get(['enterpriseForceDlp', 'disallowBypass', 'forcedCompressionMode'], (res) => {
+          const err = chrome.runtime && chrome.runtime.lastError
+          if (!err && res) {
+            policyState.enterpriseForceDlp = Boolean(res.enterpriseForceDlp)
+            policyState.disallowBypass = Boolean(res.disallowBypass)
+            policyState.forcedCompressionMode = typeof res.forcedCompressionMode === 'string' ? res.forcedCompressionMode : ''
+          }
+          if (cb) cb(policyState)
+        })
+        return
+      } catch (e) {}
+    }
+    if (cb) cb(policyState)
+  }
+
+  function recordAuditEvent(evt) {
+    const entry = {
+      ts: new Date().toISOString(),
+      host: typeof location !== 'undefined' ? (location.hostname || 'local') : 'local',
+      surface: String(evt.surface || 'chat'),
+      item: String(evt.item || 'prompt').slice(0, 60),
+      summary: String(evt.summary || 'PII/Secret intercepted'),
+      action: String(evt.action || 'vaulted')
+    }
+    const st = root.wbSafeStorageLocal
+    if (!st || typeof st.get !== 'function') return
+    st.get(['dlpAuditLog'], (res) => {
+      const prev = Array.isArray(res && res.dlpAuditLog) ? res.dlpAuditLog : []
+      const next = [entry].concat(prev).slice(0, 60)
+      st.set({ dlpAuditLog: next })
+    })
+  }
+
+  function isValidSgNric(prefix, digits, checkChar) {
+    const p = String(prefix || '').toUpperCase()
+    const c = String(checkChar || '').toUpperCase()
+    let sum = 0
+    let i = -1
+    while ((i += 1) < 7) {
+      sum += Number(digits.charAt(i)) * NRIC_WEIGHTS.at(i)
+    }
+    if (p === 'T' || p === 'G') sum += 4
+    else if (p === 'M') sum += 3
+    const rem = sum % 11
+    if (p === 'S' || p === 'T') return NRIC_ST_MAP.at(rem) === c
+    if (p === 'F' || p === 'G') return NRIC_FG_MAP.at(rem) === c
+    if (p === 'M') return NRIC_M_MAP.at(rem) === c
+    return false
+  }
+
+  function isValidMyKad(yymmdd, pb) {
+    const mm = Number(yymmdd.slice(2, 4))
+    const dd = Number(yymmdd.slice(4, 6))
+    const pbNum = Number(pb)
+    return mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && pbNum >= 1 && pbNum <= 99
+  }
+
+  function isValidCardNetworkAndLuhn(rawCandidate) {
+    const digits = rawCandidate.replace(/[ -]/g, '')
+    if (!/^\d{13,19}$/.test(digits)) return false
+    if (/^(\d)\1+$/.test(digits)) return false
+
+    const validBin =
+      /^4\d{12}(?:\d{3})?(?:\d{3})?$/.test(digits) ||
+      /^5[1-5]\d{14}$/.test(digits) ||
+      /^2(?:2(?:2[1-9]|[3-9]\d)|[3-6]\d\d|7(?:(?:0|1)\d|20))\d{12}$/.test(digits) ||
+      /^3(?:4|7)\d{13}$/.test(digits) ||
+      /^6(?:011|5\d\d|4[4-9]\d)\d{12,15}$/.test(digits) ||
+      /^35(?:2(?:8|9)|[3-8]\d)\d{12,15}$/.test(digits) ||
+      /^3(?:0[0-5]|(?:6|8)\d)\d{11,13}$/.test(digits) ||
+      /^62\d{14,17}$/.test(digits)
+    if (!validBin) return false
+
+    let sum = 0
+    let alt = false
+    let idx = digits.length
+    while ((idx -= 1) >= 0) {
+      let n = digits.charCodeAt(idx) - 48
+      if (alt) {
+        n *= 2
+        if (n > 9) n -= 9
+      }
+      sum += n
+      alt = !alt
+    }
+    return sum % 10 === 0
+  }
+
+  function isValidIbanMod97(rawIban) {
+    const clean = rawIban.replace(/[\s-]+/g, '').toUpperCase()
+    if (clean.length < 15 || clean.length > 34) return false
+    if (!IBAN_COUNTRIES.has(clean.slice(0, 2))) return false
+    if (!/^\d\d$/.test(clean.slice(2, 4))) return false
+    const rearranged = clean.slice(4) + clean.slice(0, 4)
+    let numericStr = ''
+    let i = -1
+    while ((i += 1) < rearranged.length) {
+      const code = rearranged.charCodeAt(i)
+      if (code >= 48 && code <= 57) numericStr += rearranged.charAt(i)
+      else if (code >= 65 && code <= 90) numericStr += String(code - 55)
+      else return false
+    }
+    try {
+      return BigInt(numericStr) % 97n === 1n
+    } catch (e) {
+      return false
+    }
+  }
+
+  function isIgnoredTestDomain(domain) {
+    const low = String(domain || '').toLowerCase()
+    return (
+      low === 'localhost' ||
+      low.endsWith('.local') ||
+      low.endsWith('.test') ||
+      low.endsWith('.invalid') ||
+      low === 'example.com' ||
+      low === 'example.org' ||
+      low === 'example.net'
+    )
+  }
+
+  function extractCleanPersonSpan(rawSpan) {
+    const words = String(rawSpan || '').trim().split(/\s+/)
+    const kept = []
+    for (const w of words) {
+      const low = w.toLowerCase()
+      if (NON_NAME_STOPWORDS.has(low) || /^_[tuapihek]\d+$/i.test(w) || /^\[REDACTED/i.test(w)) {
+        break
+      }
+      kept.push(w)
+    }
+    return kept.join(' ')
+  }
+
+  function allocPiiHandle(rawVal, commitToVault, redactMode) {
+    if (redactMode) return null
+    if (piiHandleByRaw.has(rawVal)) return piiHandleByRaw.get(rawVal)
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (commitToVault && v && typeof v.allocateHandle === 'function') {
+      const vh = v.allocateHandle('k', rawVal)
+      if (vh) {
+        piiHandleByRaw.set(rawVal, vh)
+        piiRawByHandle.set(vh, rawVal)
+        return vh
+      }
+    }
+    const nextN = piiSeq + 1
+    const candidate = '_k' + (200 + nextN)
+    if (commitToVault) {
+      piiSeq = nextN
+      piiHandleByRaw.set(rawVal, candidate)
+      piiRawByHandle.set(candidate, rawVal)
+    }
+    return candidate
+  }
+
+  function scanAndProtectPii(input, opts) {
+    const commitToVault = Boolean(opts && opts.commit)
+    const redactMode = Boolean(opts && opts.redactLabels)
+    let working = String(input || '')
+    if (!working) return { text: working, totalCount: 0, categories: {} }
+
+    const cats = {}
+    let totalCount = 0
+    const localMap = new Map()
+    let previewCounter = 0
+
+    const bumpCat = (label) => {
+      cats[label] = (cats[label] || 0) + 1
+      totalCount += 1
+    }
+
+    const isAlreadyVaulted = (s) => /^_[tuapihek]\d+$/i.test(String(s || '').trim()) || /^\[REDACTED/i.test(String(s || '').trim())
+
+    const tokenFor = (rawVal, labelTag) => {
+      if (redactMode) return '[REDACTED_' + labelTag + ']'
+      if (commitToVault) return allocPiiHandle(rawVal, true, false)
+      if (piiHandleByRaw.has(rawVal)) return piiHandleByRaw.get(rawVal)
+      if (localMap.has(rawVal)) return localMap.get(rawVal)
+      previewCounter += 1
+      const h = '_k' + (200 + previewCounter)
+      localMap.set(rawVal, h)
+      return h
+    }
+
+    ETH_PRIV_RE.lastIndex = 0
+    working = working.replace(ETH_PRIV_RE, (full, pre, keyHex) => {
+      bumpCat('Crypto Key')
+      return pre + tokenFor(keyHex, 'PRIVKEY')
+    })
+
+    AZURE_KEY_RE.lastIndex = 0
+    working = working.replace(AZURE_KEY_RE, (full, pre, keyB64) => {
+      bumpCat('Cloud Secret')
+      return pre + tokenFor(keyB64, 'AZURE_KEY')
+    })
+
+    COOKIE_SEC_RE.lastIndex = 0
+    working = working.replace(COOKIE_SEC_RE, (full, pre, val) => {
+      if (isAlreadyVaulted(val)) return full
+      bumpCat('Session Cookie')
+      return pre + tokenFor(val, 'COOKIE')
+    })
+
+    LABELED_NRIC_RE.lastIndex = 0
+    working = working.replace(LABELED_NRIC_RE, (full, pre, idVal, offset, whole) => {
+      const beforeWin = whole.slice(Math.max(0, offset - 28), offset)
+      if (/\b(?:invalid|checksum|fake|dummy)\b/i.test(beforeWin)) return full
+      bumpCat('NRIC/FIN')
+      return pre + tokenFor(idVal, 'NRIC')
+    })
+
+    NRIC_ANY_CASE_RE.lastIndex = 0
+    working = working.replace(NRIC_ANY_CASE_RE, (full, pfx, digs, chk) => {
+      if (!isValidSgNric(pfx, digs, chk)) return full
+      bumpCat('NRIC/FIN')
+      return tokenFor(full, 'NRIC')
+    })
+
+    MASKED_NRIC_RE.lastIndex = 0
+    working = working.replace(MASKED_NRIC_RE, (full) => {
+      bumpCat('Masked NRIC')
+      return tokenFor(full, 'NRIC')
+    })
+
+    MYKAD_RE.lastIndex = 0
+    working = working.replace(MYKAD_RE, (full, ymd, pb) => {
+      if (!isValidMyKad(ymd, pb)) return full
+      bumpCat('MY IC (MyKad)')
+      return tokenFor(full, 'MYKAD')
+    })
+
+    SSN_CTX_RE.lastIndex = 0
+    working = working.replace(SSN_CTX_RE, (full, pre, ssnVal) => {
+      bumpCat('US SSN')
+      return pre + tokenFor(ssnVal, 'SSN')
+    })
+
+    SSN_DASH_RE.lastIndex = 0
+    working = working.replace(SSN_DASH_RE, (full) => {
+      bumpCat('US SSN')
+      return tokenFor(full, 'SSN')
+    })
+
+    UK_NINO_RE.lastIndex = 0
+    working = working.replace(UK_NINO_RE, (full) => {
+      bumpCat('UK NINO')
+      return tokenFor(full, 'NINO')
+    })
+
+    IN_PAN_RE.lastIndex = 0
+    working = working.replace(IN_PAN_RE, (full) => {
+      bumpCat('Tax PAN')
+      return tokenFor(full, 'PAN')
+    })
+
+    PASSPORT_CTX_RE.lastIndex = 0
+    working = working.replace(PASSPORT_CTX_RE, (full, pre, ppVal) => {
+      if (isAlreadyVaulted(ppVal) || !/\d/.test(ppVal)) return full
+      bumpCat('Passport')
+      return pre + tokenFor(ppVal, 'PASSPORT')
+    })
+
+    PASSPORT_SG_RE.lastIndex = 0
+    working = working.replace(PASSPORT_SG_RE, (full) => {
+      bumpCat('Passport')
+      return tokenFor(full, 'PASSPORT')
+    })
+
+    CARD_CANDIDATE_RE.lastIndex = 0
+    working = working.replace(CARD_CANDIDATE_RE, (full) => {
+      const trimmed = full.trim()
+      if (!isValidCardNetworkAndLuhn(trimmed)) return full
+      bumpCat('Payment Card')
+      const lead = full.startsWith(' ') ? ' ' : ''
+      const trail = full.endsWith(' ') ? ' ' : ''
+      return lead + tokenFor(trimmed, 'CARD') + trail
+    })
+
+    LABELED_CARD_RE.lastIndex = 0
+    working = working.replace(LABELED_CARD_RE, (full, pre, cardVal) => {
+      if (isAlreadyVaulted(cardVal)) return full
+      bumpCat('Payment Card')
+      return pre + tokenFor(cardVal.trim(), 'CARD')
+    })
+
+    CVV_CTX_RE.lastIndex = 0
+    working = working.replace(CVV_CTX_RE, (full, pre, cvvVal) => {
+      bumpCat('Card CVV/PIN')
+      return pre + tokenFor(cvvVal, 'CVV')
+    })
+
+    IBAN_CANDIDATE_RE.lastIndex = 0
+    working = working.replace(IBAN_CANDIDATE_RE, (full) => {
+      if (!isValidIbanMod97(full)) return full
+      bumpCat('IBAN')
+      return tokenFor(full, 'IBAN')
+    })
+
+    BANK_ACCT_CTX_RE.lastIndex = 0
+    working = working.replace(BANK_ACCT_CTX_RE, (full, pre, acctVal) => {
+      if (isAlreadyVaulted(acctVal)) return full
+      bumpCat('Bank Account')
+      return pre + tokenFor(acctVal.trim(), 'BANK_ACCT')
+    })
+
+    EMAIL_RE.lastIndex = 0
+    working = working.replace(EMAIL_RE, (full, dom) => {
+      if (isIgnoredTestDomain(dom)) return full
+      bumpCat('Email')
+      return tokenFor(full, 'EMAIL')
+    })
+
+    PHONE_CTX_RE.lastIndex = 0
+    working = working.replace(PHONE_CTX_RE, (full, pre, phVal) => {
+      if (isAlreadyVaulted(phVal)) return full
+      bumpCat('Phone')
+      return pre + tokenFor(phVal.trim(), 'PHONE')
+    })
+
+    PHONE_POST_RE.lastIndex = 0
+    working = working.replace(PHONE_POST_RE, (full, phVal, post) => {
+      bumpCat('Phone')
+      return tokenFor(phVal.trim(), 'PHONE') + post
+    })
+
+    PHONE_INTL_RE.lastIndex = 0
+    working = working.replace(PHONE_INTL_RE, (full, offset, whole) => {
+      const beforeCtx = whole.slice(Math.max(0, offset - 6), offset)
+      if (/[-./:T_k]$/.test(beforeCtx)) return full
+      bumpCat('Phone')
+      return tokenFor(full, 'PHONE')
+    })
+
+    DOB_CTX_RE.lastIndex = 0
+    working = working.replace(DOB_CTX_RE, (full, pre, dobVal) => {
+      bumpCat('Date of Birth')
+      return pre + tokenFor(dobVal.trim(), 'DOB')
+    })
+
+    SG_ADDR_RE.lastIndex = 0
+    working = working.replace(SG_ADDR_RE, (full) => {
+      bumpCat('Address')
+      return tokenFor(full, 'ADDRESS')
+    })
+
+    STREET_ADDR_RE.lastIndex = 0
+    working = working.replace(STREET_ADDR_RE, (full) => {
+      bumpCat('Address')
+      return tokenFor(full, 'ADDRESS')
+    })
+
+    MAC_ADDR_RE.lastIndex = 0
+    working = working.replace(MAC_ADDR_RE, (full) => {
+      bumpCat('MAC Address')
+      return tokenFor(full, 'MAC')
+    })
+
+    JSON_PII_FIELD_RE.lastIndex = 0
+    working = working.replace(JSON_PII_FIELD_RE, (full, pre, val, post) => {
+      if (isAlreadyVaulted(val)) return full
+      bumpCat('Structured PII')
+      return pre + tokenFor(val.trim(), 'PII') + post
+    })
+
+    PHI_LABEL_RE.lastIndex = 0
+    working = working.replace(PHI_LABEL_RE, (full, pre, val) => {
+      const cleanV = val.trim()
+      if (isAlreadyVaulted(cleanV) || cleanV.length < 3) return full
+      bumpCat('Clinical/PHI')
+      return pre + tokenFor(cleanV, 'PHI')
+    })
+
+    HONORIFIC_NAME_RE.lastIndex = 0
+    working = working.replace(HONORIFIC_NAME_RE, (full, titlePart, rawPerson) => {
+      const cleanPerson = extractCleanPersonSpan(rawPerson)
+      if (!cleanPerson || cleanPerson.length < 2) return full
+      const remainder = rawPerson.slice(cleanPerson.length)
+      bumpCat('Person Name')
+      return titlePart + tokenFor(cleanPerson, 'NAME') + remainder
+    })
+
+    PROSE_NAME_RE.lastIndex = 0
+    working = working.replace(PROSE_NAME_RE, (full, pre, rawPerson) => {
+      if (/^(?:i\s+am|i'm)\s+$/i.test(pre)) {
+        if (!/^[A-Z][a-z]+\s+[A-Z][a-z]+/.test(rawPerson)) return full
+      }
+      const cleanPerson = extractCleanPersonSpan(rawPerson)
+      if (!cleanPerson || cleanPerson.length < 2) return full
+      const remainder = rawPerson.slice(cleanPerson.length)
+      bumpCat('Person Name')
+      return pre + tokenFor(cleanPerson, 'NAME') + remainder
+    })
+
+    ICD10_RE.lastIndex = 0
+    working = working.replace(ICD10_RE, (full, pre, code) => {
+      bumpCat('ICD-10')
+      return pre + tokenFor(code, 'ICD10')
+    })
+
+    return { text: working, totalCount, categories: cats }
+  }
+  function scanFullEnterpriseText(rawText, opts) {
+    const commit = Boolean(opts && opts.commit)
+    const redactLabels = Boolean(opts && opts.redactLabels)
+    const dlp = root.Waterbrr.dlp
+    let stage1Text = String(rawText || '')
+    let secretCount = 0
+
+    if (dlp) {
+      if (redactLabels && typeof dlp.redactExtraSecrets === 'function') {
+        const r1 = dlp.redactExtraSecrets(stage1Text)
+        stage1Text = r1.text
+        secretCount = r1.count || 0
+      } else if (typeof dlp.vaultSecrets === 'function') {
+        const v1 = dlp.vaultSecrets(stage1Text, commit)
+        stage1Text = v1.text
+        secretCount = v1.secretCount || 0
+      }
+    }
+
+    const piiOut = scanAndProtectPii(stage1Text, { commit, redactLabels })
+    const mergedCats = Object.assign({}, piiOut.categories)
+    if (secretCount > 0) mergedCats['Secrets/Keys'] = secretCount
+    const grandTotal = secretCount + piiOut.totalCount
+
+    const summaryParts = []
+    for (const k of Object.keys(mergedCats)) {
+      summaryParts.push(mergedCats[k] + ' ' + k)
+    }
+
+    return {
+      text: piiOut.text,
+      secretCount,
+      piiCount: piiOut.totalCount,
+      totalFindings: grandTotal,
+      categories: mergedCats,
+      summary: summaryParts.join(', ')
+    }
+  }
+
+  async function decompressSlice(compBytes, formatName) {
+    if (typeof DecompressionStream === 'undefined') return null
+    const ds = new DecompressionStream(formatName)
+    const stream = new Blob([compBytes]).stream().pipeThrough(ds)
+    const ab = await new Response(stream).arrayBuffer()
+    return new Uint8Array(ab)
+  }
+
+  function unescapeXmlText(s) {
+    return String(s || '')
+      .replace(/&lt\x3b/g, '<')
+      .replace(/&gt\x3b/g, '>')
+      .replace(/&quot\x3b/g, '"')
+      .replace(/&apos\x3b/g, "'")
+      .replace(/&amp\x3b/g, '&')
+  }
+
+  function decodeWordOrSlideXml(xmlStr) {
+    return unescapeXmlText(
+      xmlStr
+        .replace(/<\/(?:w:p|a:p|p|tr)>/gi, '\n')
+        .replace(/<(?:w:tab|tab)\s*\/?>/gi, '\t')
+        .replace(/<[^>]+>/g, ' ')
+    )
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n\s*\n+/g, '\n')
+      .trim()
+  }
+
+  function reconstructExcelWorkbookTsv(xmlByPath) {
+    const sharedStrings = []
+    const ssXml = xmlByPath.get('xl/sharedStrings.xml') || ''
+    if (ssXml) {
+      const siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/gi
+      const tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi
+      let sm = null
+      while ((sm = siRe.exec(ssXml)) !== null) {
+        const siBody = sm.at(1)
+        const parts = []
+        tRe.lastIndex = 0
+        let tm = null
+        while ((tm = tRe.exec(siBody)) !== null) {
+          parts.push(unescapeXmlText(tm.at(1)))
+        }
+        sharedStrings.push(parts.join(''))
+      }
+    }
+
+    const sheetPaths = Array.from(xmlByPath.keys())
+      .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+      .sort()
+
+    const sheetOutputs = []
+    const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/gi
+    const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi
+
+    for (const sp of sheetPaths) {
+      const shXml = xmlByPath.get(sp) || ''
+      const tsvRows = []
+      rowRe.lastIndex = 0
+      let rm = null
+      while ((rm = rowRe.exec(shXml)) !== null) {
+        const rBody = rm.at(1)
+        const cells = []
+        cellRe.lastIndex = 0
+        let cm = null
+        while ((cm = cellRe.exec(rBody)) !== null) {
+          const attrs = cm.at(1)
+          const cBody = cm.at(2)
+          let val = ''
+          if (/\bt\s*=\s*["']s["']/i.test(attrs)) {
+            const vm = cBody.match(/<v>(\d+)<\/v>/i)
+            if (vm) val = sharedStrings.at(Number(vm.at(1))) || ''
+          } else if (/\bt\s*=\s*["']inlineStr["']/i.test(attrs)) {
+            const tm = cBody.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/i)
+            if (tm) val = unescapeXmlText(tm.at(1))
+          } else {
+            const vm = cBody.match(/<v>([\s\S]*?)<\/v>/i)
+            if (vm) val = unescapeXmlText(vm.at(1))
+          }
+          cells.push(val.replace(/[\t\r\n]+/g, ' ').trim())
+        }
+        if (cells.some(Boolean)) tsvRows.push(cells.join('\t'))
+      }
+      if (tsvRows.length > 0) sheetOutputs.push(tsvRows.join('\n'))
+    }
+    return sheetOutputs.join('\n\n')
+  }
+
+  async function extractOfficeOpenXmlText(arrayBuf) {
+    const u8 = new Uint8Array(arrayBuf)
+    const view = new DataView(arrayBuf)
+    const len = u8.byteLength
+    if (len < 22) return null
+
+    let eocdPos = -1
+    const minSearch = Math.max(0, len - 65557)
+    let p = len - 21
+    while ((p -= 1) >= minSearch) {
+      if (view.getUint32(p, true) === 0x06054b50) {
+        eocdPos = p
+        break
+      }
+    }
+    if (eocdPos === -1) return null
+
+    const totalEntries = view.getUint16(eocdPos + 10, true)
+    let cdPos = view.getUint32(eocdPos + 16, true)
+    const dec = new TextDecoder('utf-8')
+    let cumulativeBytes = 0
+    const xmlByPath = new Map()
+
+    let eIdx = -1
+    while ((eIdx += 1) < totalEntries && cdPos + 46 <= len) {
+      if (view.getUint32(cdPos, true) !== 0x02014b50) break
+      const method = view.getUint16(cdPos + 10, true)
+      const compSize = view.getUint32(cdPos + 20, true)
+      const uncompSize = view.getUint32(cdPos + 24, true)
+      const nameLen = view.getUint16(cdPos + 28, true)
+      const extraLen = view.getUint16(cdPos + 30, true)
+      const commentLen = view.getUint16(cdPos + 32, true)
+      const lhOff = view.getUint32(cdPos + 42, true)
+
+      const entryName = dec.decode(u8.subarray(cdPos + 46, cdPos + 46 + nameLen))
+      cdPos += 46 + nameLen + extraLen + commentLen
+
+      const isTargetXml =
+        /^(?:word\/(?:document|header\d*|footer\d*|comments)\.xml|xl\/(?:sharedStrings|worksheets\/sheet\d+)\.xml|ppt\/slides\/slide\d+\.xml|docProps\/core\.xml)$/i.test(entryName)
+      if (!isTargetXml) continue
+
+      cumulativeBytes += uncompSize
+      if (cumulativeBytes > MAX_ARCHIVE_UNCOMPRESSED) {
+        throw new Error('Archive exceeds 25 MB safety ceiling')
+      }
+
+      if (lhOff + 30 > len || view.getUint32(lhOff, true) !== 0x04034b50) continue
+      const lhNameLen = view.getUint16(lhOff + 26, true)
+      const lhExtraLen = view.getUint16(lhOff + 28, true)
+      const dataStart = lhOff + 30 + lhNameLen + lhExtraLen
+      const compSlice = u8.subarray(dataStart, dataStart + compSize)
+
+      let rawBytes = null
+      if (method === 0) rawBytes = compSlice
+      else if (method === 8) rawBytes = await decompressSlice(compSlice, 'deflate-raw').catch(() => null)
+
+      if (rawBytes) {
+        xmlByPath.set(entryName, dec.decode(rawBytes))
+      }
+    }
+
+    const isExcel = Array.from(xmlByPath.keys()).some((k) => k.startsWith('xl/worksheets/'))
+    if (isExcel) {
+      return reconstructExcelWorkbookTsv(xmlByPath)
+    }
+
+    const docParts = []
+    for (const pair of xmlByPath.entries()) {
+      const plain = decodeWordOrSlideXml(pair.at(1))
+      if (plain) docParts.push(plain)
+    }
+    return docParts.join('\n\n')
+  }
+
+  async function detectOcrBoxesOnBlob(imgBlob, bmp) {
+    if (typeof root.TextDetector === 'function') {
+      try {
+        const det = new root.TextDetector()
+        const rawBlocks = await det.detect(bmp)
+        return {
+          supported: true,
+          boxes: rawBlocks.map((b) => ({ rawValue: String(b.rawValue || ''), box: b.boundingBox }))
+        }
+      } catch (e) {}
+    }
+    if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+      try {
+        const dataUrl = await new Promise((resolve) => {
+          const fr = new FileReader()
+          fr.onload = () => resolve(fr.result)
+          fr.onerror = () => resolve('')
+          fr.readAsDataURL(imgBlob)
+        })
+        if (dataUrl) {
+          const reply = await new Promise((resolve) => {
+            chrome.runtime.sendMessage({ type: 'WB_RUN_OFFSCREEN_OCR', dataUrl }, (r) => {
+              const err = chrome.runtime.lastError
+              resolve(err || !r ? { supported: false, boxes: [] } : r)
+            })
+          })
+          if (reply && reply.supported) return reply
+        }
+      } catch (e) {}
+    }
+    return { supported: false, boxes: [] }
+  }
+
+  async function inspectAndPrepareImageStudio(imgBlob, fileName, forceStudioOnNoOcr) {
+    if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+      return { blocked: false, findings: 0, summary: '' }
+    }
+    const bmp = await createImageBitmap(imgBlob)
+    const w = bmp.width
+    const h = bmp.height
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(bmp, 0, 0)
+
+    const ocrRes = await detectOcrBoxesOnBlob(imgBlob, bmp)
+    bmp.close()
+
+    const autoBoxes = []
+    let findings = 0
+    const cats = {}
+
+    if (ocrRes.supported) {
+      for (const item of ocrRes.boxes) {
+        const check = scanFullEnterpriseText(item.rawValue || '', { commit: false, redactLabels: true })
+        if (check.totalFindings > 0 && item.box) {
+          findings += check.totalFindings
+          for (const ck of Object.keys(check.categories)) {
+            cats[ck] = (cats[ck] || 0) + check.categories[ck]
+          }
+          const bx = {
+            x: Math.max(0, item.box.x - 4),
+            y: Math.max(0, item.box.y - 4),
+            w: item.box.width + 8,
+            h: item.box.height + 8
+          }
+          autoBoxes.push(bx)
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(bx.x, bx.y, bx.w, bx.h)
+        }
+      }
+    }
+
+    const outBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const cleanName = fileName.replace(/\.[^.]+$/, '') + '_sanitized.png'
+    const sanitizedFile = new File([outBlob], cleanName, { type: 'image/png' })
+
+    if (findings === 0 && ocrRes.supported && !forceStudioOnNoOcr) {
+      return {
+        blocked: false,
+        findings: 0,
+        exifStrippedFile: sanitizedFile,
+        summary: ''
+      }
+    }
+
+    const catParts = []
+    for (const k of Object.keys(cats)) catParts.push(cats[k] + ' ' + k)
+    const summaryText = findings > 0
+      ? ('Auto-redacted ' + catParts.join(', ') + ' + stripped EXIF. Drag on preview to add blackout boxes.')
+      : ('EXIF/GPS metadata stripped. Drag across image preview to blackout any visible PII/keys before upload.')
+
+    return {
+      blocked: findings > 0 || Boolean(forceStudioOnNoOcr),
+      openCanvasStudio: true,
+      ocrSupported: ocrRes.supported,
+      findings,
+      autoBoxes,
+      sourceBlob: imgBlob,
+      sanitizedFile,
+      summary: summaryText
+    }
+  }
+
+  async function inspectUploadedFile(fileObj, opts) {
+    const compressionMode = (opts && opts.mode) || 'balanced'
+    const reviewImages = Boolean(opts && opts.reviewImages)
+    const name = String(fileObj && fileObj.name ? fileObj.name : 'upload')
+    const lowName = name.toLowerCase()
+    const mime = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
+
+    const isTextLike =
+      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html)$/i.test(lowName) ||
+      mime.startsWith('text/') ||
+      mime === 'application/json'
+
+    if (isTextLike) {
+      const rawText = await fileObj.text()
+      const scan = scanFullEnterpriseText(rawText, { commit: true, redactLabels: false })
+      if (scan.totalFindings === 0) return { blocked: false, findings: 0, summary: '' }
+
+      let packedText = scan.text
+      const lp = root.Waterbrr.losslessPack
+      if (lp && typeof lp.optimizeStructuredOrLogs === 'function') {
+        const opt = lp.optimizeStructuredOrLogs(packedText, { mode: compressionMode })
+        if (opt && opt.savedTokens > 0) packedText = opt.text
+      }
+      const outBlob = new Blob([scan.text], { type: fileObj.type || 'text/plain' })
+      const sanitizedFile = new File([outBlob], 'sanitized_' + name, { type: fileObj.type || 'text/plain' })
+      return {
+        blocked: true,
+        findings: scan.totalFindings,
+        summary: scan.summary,
+        sanitizedFile,
+        sanitizedPromptText: '[Handles _u1/_k1/_t1/_e1: keep exact]\n[Sanitized ' + name + ']:\n' + packedText
+      }
+    }
+
+    if (/\.(?:docx|xlsx|pptx)$/i.test(lowName)) {
+      const ab = await fileObj.arrayBuffer()
+      const docText = await extractOfficeOpenXmlText(ab)
+      if (docText === null) {
+        return {
+          blocked: true,
+          unscannable: true,
+          findings: 1,
+          summary: 'Encrypted or unreadable Office archive (Fail-closed Zero-Trust hold)'
+        }
+      }
+      const scan = scanFullEnterpriseText(docText, { commit: true, redactLabels: false })
+      if (scan.totalFindings === 0) return { blocked: false, findings: 0, summary: '' }
+
+      let packedDoc = scan.text
+      const lp = root.Waterbrr.losslessPack
+      if (/\.xlsx$/i.test(lowName) && lp && typeof lp.optimizeStructuredOrLogs === 'function') {
+        const opt = lp.optimizeStructuredOrLogs(packedDoc, { mode: compressionMode })
+        if (opt && opt.savedTokens > 0) packedDoc = opt.text
+      }
+      const baseStem = name.replace(/\.[^.]+$/, '')
+      const txtFile = new File([packedDoc], baseStem + '_sanitized.txt', { type: 'text/plain' })
+      return {
+        blocked: true,
+        findings: scan.totalFindings,
+        summary: scan.summary + ' (XML metadata stripped' + (/\.xlsx$/i.test(lowName) ? ' + grid packed' : '') + ')',
+        sanitizedFile: txtFile,
+        sanitizedPromptText: '[Handles _u1/_k1/_t1/_e1: keep exact]\n[Sanitized ' + name + ']:\n' + packedDoc
+      }
+    }
+
+    if (/\.pdf$/i.test(lowName) || mime === 'application/pdf') {
+      const ab = await fileObj.arrayBuffer()
+      const pdfEng = root.Waterbrr.pdfEngine
+      const pdfAudit = await pdfEng.inspectPdfBuffer(ab)
+      if (pdfAudit.encrypted) {
+        return {
+          blocked: true,
+          unscannable: true,
+          findings: 1,
+          summary: 'Password-encrypted PDF cannot be inspected locally (Fail-closed hold)'
+        }
+      }
+      if (pdfAudit.scannedUnverified) {
+        if (pdfAudit.scanBlobs && pdfAudit.scanBlobs.length > 0) {
+          const studio = await inspectAndPrepareImageStudio(pdfAudit.scanBlobs.at(0), name, true)
+          studio.summary = 'Scanned image-based PDF detected (' + pdfAudit.scanBlobs.length + ' page scan). ' + studio.summary
+          return studio
+        }
+        return {
+          blocked: true,
+          unscannable: true,
+          findings: 1,
+          summary: 'Scanned PDF without extractable text or JPEG stream (Fail-closed hold)'
+        }
+      }
+
+      const scan = scanFullEnterpriseText(pdfAudit.text, { commit: true, redactLabels: false })
+      if (scan.totalFindings === 0) return { blocked: false, findings: 0, summary: '' }
+
+      const baseStem = name.replace(/\.pdf$/i, '')
+      const txtFile = new File([scan.text], baseStem + '_sanitized.txt', { type: 'text/plain' })
+      return {
+        blocked: true,
+        findings: scan.totalFindings,
+        summary: scan.summary + ' (PDF CMap/TJ decoded & XMP stripped)',
+        sanitizedFile: txtFile,
+        sanitizedPromptText: '[Handles _u1/_k1/_t1/_e1: keep exact]\n[Sanitized PDF ' + name + ']:\n' + scan.text
+      }
+    }
+
+    if (mime.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(lowName)) {
+      return inspectAndPrepareImageStudio(fileObj, name, reviewImages)
+    }
+
+    return { blocked: false, findings: 0, summary: '' }
+  }
+
+  syncManagedPolicy()
+
+  root.Waterbrr.enterpriseDlp = {
+    isValidSgNric,
+    isValidCardNetworkAndLuhn,
+    isValidIbanMod97,
+    scanAndProtectPii,
+    scanFullEnterpriseText,
+    inspectUploadedFile,
+    inspectAndPrepareImageStudio,
+    recordAuditEvent,
+    syncManagedPolicy,
+    getPolicyState: () => policyState,
+    lookupPiiHandle: (h) => piiRawByHandle.get(h)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

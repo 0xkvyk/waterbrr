@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>waterbrr</title>
+<title>waterbrr Enterprise</title>
 <link rel="stylesheet" href="private.css">
 </head>
 <body>
@@ -24,9 +24,9 @@
       <div>
         <div class="brand-row">
           <span class="brand-name">waterbrr</span>
-          <span class="badge-local">v1.0 LOCAL</span>
+          <span class="badge-local">v1.2 ENTERPRISE</span>
         </div>
-        <div class="brand-sub" id="SubState">Active on ChatGPT, Claude &amp; Gemini</div>
+        <div class="brand-sub" id="SubState">Enterprise DLP Active · ChatGPT, Claude &amp; Gemini</div>
       </div>
     </div>
     <button id="master-toggle" class="switch" type="button" role="switch" aria-checked="true" title="Enable or pause waterbrr">
@@ -36,6 +36,7 @@
 
   <nav class="nav-tabs" aria-label="Popup views">
     <button id="tab-controls" class="nav-tab is-active" type="button">Command Deck</button>
+    <button id="tab-audit" class="nav-tab" type="button">DLP Audit</button>
     <button id="tab-private" class="nav-tab" type="button">Private Paste</button>
   </nav>
 
@@ -44,15 +45,15 @@
       <div class="metric-card">
         <div class="metric-head">
           <span>TOKENS TRIMMED</span>
-          <button id="reset-stats" class="micro-link" type="button" title="Reset saved token counter">Reset</button>
+          <button id="reset-stats" class="micro-link" type="button">Reset</button>
         </div>
         <div class="metric-val" id="saved-count">0</div>
         <div class="metric-sub">Cumulative local savings</div>
       </div>
       <div class="metric-card">
-        <div class="metric-head"><span>PRIVACY SHIELD</span></div>
+        <div class="metric-head"><span>ZERO-CLOUD DLP</span></div>
         <div class="metric-val accent-mint">0 Bytes</div>
-        <div class="metric-sub">Zero network &middot; AES-256</div>
+        <div class="metric-sub">PII + Files + PDF · AES-256</div>
       </div>
     </div>
 
@@ -62,7 +63,7 @@
         <button class="tier-btn" data-mode="safe" type="button">
           <span class="tier-dot dot-safe"></span>
           <span class="tier-title">Safe</span>
-          <span class="tier-tag">JSON only</span>
+          <span class="tier-tag">JSON + DLP</span>
         </button>
         <button class="tier-btn is-selected" data-mode="balanced" type="button">
           <span class="tier-dot dot-balanced"></span>
@@ -76,22 +77,22 @@
         </button>
       </div>
       <div class="tier-desc">
-        <strong id="tier-lead">Balanced (Recommended): </strong><span id="tier-body">Schema-once TOON tables, log folding (preserving unique INFO events), query-scented prose pruning, and secret vaulting.</span>
+        <strong id="tier-lead">Balanced (Recommended): </strong><span id="tier-body">TOON tables, log folding, telegraphic + query-scented pruning, and full Enterprise DLP.</span>
       </div>
     </div>
 
     <label class="pref-row" for="dlp-block">
       <div class="pref-copy">
-        <span class="pref-title">Auto-block secret leaks on Send</span>
-        <span class="pref-sub">Intercepts Enter/Send &amp; vaults raw keys locally</span>
+        <span class="pref-title">Auto-block secret &amp; PII leaks on Send</span>
+        <span class="pref-sub">Intercepts Enter/Send &amp; vaults locally</span>
       </div>
       <input id="dlp-block" type="checkbox" checked>
     </label>
 
     <label class="pref-row" for="mask-dom">
       <div class="pref-copy">
-        <span class="pref-title">Mask secret handles in chat DOM</span>
-        <span class="pref-sub">Keep _t1 / _k1 tokens hidden from page scripts</span>
+        <span class="pref-title">Mask vaulted handles in chat DOM</span>
+        <span class="pref-sub">Keep _k / _t tokens hidden in AI replies</span>
       </div>
       <input id="mask-dom" type="checkbox" checked>
     </label>
@@ -107,16 +108,40 @@
     <button id="stress-runner" class="workbench-cta" style="margin-top:7px" type="button">
       <div>
         <div class="cta-title">Run 1,000-Test Live Stress Audit</div>
-        <div class="cta-sub">Execute 1,000 randomized V8 tests across all 7 engines</div>
+        <div class="cta-sub">Execute 1,000 randomized V8 tests across all engines</div>
       </div>
       <span class="cta-arrow" aria-hidden="true">&#8599;</span>
     </button>
   </section>
 
+  <section id="panel-audit" class="panel" hidden>
+    <p class="priv-intro" id="policy-badge">Policy: Local Zero-Cloud Enforcement Active (0 bytes transmitted).</p>
+    <label class="pref-row" for="pii-shield">
+      <div class="pref-copy">
+        <span class="pref-title">Checksummed PII &amp; PHI Shield</span>
+        <span class="pref-sub">NRIC/FIN, Luhn Cards, SSN, IBAN, Emails, Phones &amp; MRNs</span>
+      </div>
+      <input id="pii-shield" type="checkbox" checked>
+    </label>
+    <label class="pref-row" for="file-dlp">
+      <div class="pref-copy">
+        <span class="pref-title">File &amp; PDF Upload Interceptor</span>
+        <span class="pref-sub">Scans CSV, JSON, DOCX, XLSX, PDF &amp; Screenshots</span>
+      </div>
+      <input id="file-dlp" type="checkbox" checked>
+    </label>
+    <div class="section-label" style="margin-top:8px">LOCAL COMPLIANCE LOG (ZERO RAW PII STORED)</div>
+    <textarea id="audit-log-box" rows="5" readonly placeholder="No DLP interceptions logged yet." spellcheck="false"></textarea>
+    <div class="actions">
+      <button id="export-audit" class="btn-ghost" style="flex:1" type="button">Copy JSON Log</button>
+      <button id="clear-audit" class="btn-ghost" type="button">Clear</button>
+    </div>
+  </section>
+
   <section id="panel-private" class="panel" hidden>
-    <p class="priv-intro">Scrub API keys, JWTs, PEM blocks, Bearer tokens, and DB passwords inside this isolated popup before pasting into chat.</p>
-    <label class="field-label" for="source">Raw text with credentials</label>
-    <textarea id="source" rows="4" maxlength="100000" placeholder="Paste .env, curl command, JSON config, or logs..." spellcheck="false" autocomplete="off"></textarea>
+    <p class="priv-intro">Scrub API keys, JWTs, NRICs, credit cards, IBANs, and DB passwords offline before pasting.</p>
+    <label class="field-label" for="source">Raw text with credentials or PII</label>
+    <textarea id="source" rows="4" maxlength="100000" placeholder="Paste .env, patient row, JSON config, or logs..." spellcheck="false" autocomplete="off"></textarea>
     <div class="actions">
       <button id="redact" class="btn-primary" type="button">Redact Locally</button>
       <button id="clear" class="btn-ghost" type="button">Clear</button>
@@ -128,6 +153,8 @@
   </section>
 </div>
 <script src="../core/tokenizer.js"></script>
+<script src="../core/pdf-dlp-engine.js"></script>
+<script src="../core/enterprise-dlp.js"></script>
 <script src="../core/private-redact.js"></script>
 <script src="private.js"></script>
 </body>

@@ -1,32 +1,66 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "1.0.0",
-  "description": "Local-first zero-network token optimizer and private paste shield for ChatGPT, Claude, and Gemini.",
+  "version": "1.2.2",
+  "description": "Zero-Cloud Enterprise AI DLP (PII/PHI, CSV, Office, PDF, Image Redactor) & Prompt Compressor.",
   "permissions": [
-    "storage"
+    "storage",
+    "offscreen"
   ],
-  "action": {
-    "default_title": "waterbrr v1.0 - Private Paste & Workbench",
-    "default_popup": "src/extension/private.html"
-  },
-  "options_page": "src/extension/workbench.html",
-  "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; connect-src 'none'"
+  "storage": {
+    "managed_schema": "src/extension/managed-schema.json"
   },
   "background": {
-    "service_worker": "src/extension/background.js",
-    "type": "module"
+    "service_worker": "src/extension/background.js"
+  },
+  "action": {
+    "default_title": "waterbrr Enterprise v1.2",
+    "default_popup": "src/extension/private.html"
+  },
+  "options_ui": {
+    "page": "src/extension/workbench.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; connect-src 'none'"
   },
   "content_scripts": [
     {
       "matches": [
         "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "src/extension/file-hook-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "src/extension/dlp-early-shield.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
         "https://claude.ai/*",
         "https://gemini.google.com/*"
       ],
       "js": [
         "src/core/tokenizer.js",
+        "src/core/pdf-dlp-engine.js",
+        "src/core/enterprise-dlp.js",
         "src/core/vault.js",
         "src/core/router.js",
         "src/core/submod-operon.js",
@@ -38,7 +72,6 @@
         "src/engines/differ.js",
         "src/engines/chrysalis.js",
         "src/engines/imagepack.js",
-        "src/core/private-redact.js",
         "src/extension/adapters.js",
         "src/extension/content.js"
       ],

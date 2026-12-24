@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "enterpriseForceDlp": {
+      "title": "Enforce Zero-Cloud Enterprise DLP",
+      "description": "Locks waterbrr active and enforces PII/PHI, secret, PDF, Office, and image interception.",
+      "type": "boolean"
+    },
+    "disallowBypass": {
+      "title": "Disable Raw Upload & Send Override",
+      "description": "Hides Allow Raw and Undo bypass controls when sensitive items or unscannable files are detected.",
+      "type": "boolean"
+    },
+    "forcedCompressionMode": {
+      "title": "Forced Optimization Tier",
+      "type": "string",
+      "enum": ["safe", "balanced", "max"]
+    }
+  }
+}

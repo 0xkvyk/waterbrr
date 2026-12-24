@@ -66,3 +66,19 @@ void function enhancePrivateRedactV1(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachEnterprisePiiToPrivatePaste(root) {
+  if (!root || !root.WaterbrrPrivate || root.WaterbrrPrivate.wbEnterprisePiiHook) return
+  root.WaterbrrPrivate.wbEnterprisePiiHook = true
+  const prevRedact = root.WaterbrrPrivate.redact.bind(root.WaterbrrPrivate)
+  root.WaterbrrPrivate.redact = function enterprisePrivateRedact(raw) {
+    const r1 = prevRedact(raw) || { text: String(raw || ''), count: 0 }
+    const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
+    if (!ent || typeof ent.scanAndProtectPii !== 'function') return r1
+    const r2 = ent.scanAndProtectPii(r1.text, { commit: false, redactLabels: true })
+    return {
+      text: r2.text,
+      count: (r1.count || 0) + (r2.totalCount || 0)
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

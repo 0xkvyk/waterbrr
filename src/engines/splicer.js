@@ -306,3 +306,18 @@ void function attachDlpLookupToSplicer(root) {
     })
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachEnterpriseLookupToSplicer(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.splicer || wb.splicer.wbEntLookupHooked) return
+  wb.splicer.wbEntLookupHooked = true
+  const prevRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
+  wb.splicer.restoreHandlesInString = function entAwareRestore(str, opts) {
+    const out = prevRestore(str, opts)
+    if (Boolean(opts && opts.maskSecrets) || !wb.enterpriseDlp) return out
+    return String(out || '').replace(/\b_k\d+\b/g, (h) => {
+      const found = wb.enterpriseDlp.lookupPiiHandle(h)
+      return typeof found === 'string' ? found : h
+    })
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

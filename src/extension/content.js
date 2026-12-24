@@ -1,4 +1,4 @@
-void function initWaterbrrCleanHud(root) {
+void function initWaterbrrEnterpriseV12Hud(root) {
   if (!root || typeof document === 'undefined') return
   if (document.getElementById('waterbrr-host')) return
 
@@ -14,11 +14,16 @@ void function initWaterbrrCleanHud(root) {
   const WEB_HTML_RE = /<(?:table|nav|footer|aside|header|article|main|th|td|h1|h2|h3|h4|h5|h6)\b|aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|em|rem|%|\b)/i
   const IDE_HTML_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
+  const approvedFiles = new WeakSet()
+
   const state = {
     enabled: true,
     compressionMode: 'balanced',
     maskSecretsInDom: true,
     dlpAutoBlock: true,
+    piiAutoShield: true,
+    fileDlpEnabled: true,
+    reviewScreenshots: true,
     savedTotal: 0,
     lastNote: '',
     undoRaw: null,
@@ -27,11 +32,25 @@ void function initWaterbrrCleanHud(root) {
     bypassDlpSnapshot: '',
     dlpBlockingUntil: 0,
     pendingWebClean: null,
+    pendingFileHold: null,
+    studioImg: null,
+    studioBoxes: [],
+    dragStart: null,
     webCleanTimer: null,
     isInternalWrite: false,
     lastSeenHref: location.href,
     bar: null,
     auxBar: null,
+    fileModal: null,
+    fileModalTitle: null,
+    fileModalSub: null,
+    studioWrap: null,
+    studioCanvas: null,
+    studioAutoPassLabel: null,
+    studioAutoPassCheck: null,
+    fileSanitizeBtn: null,
+    fileInjectTextBtn: null,
+    fileAllowRawBtn: null,
     pill: null,
     undoBtn: null,
     compactBtn: null,
@@ -46,9 +65,23 @@ void function initWaterbrrCleanHud(root) {
 
   function getPrefs(cb) {
     if (root.wbSafeStorageLocal && typeof root.wbSafeStorageLocal.get === 'function') {
-      root.wbSafeStorageLocal.get(['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'v1StableReady'], cb)
+      root.wbSafeStorageLocal.get( ['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'piiAutoShield', 'fileDlpEnabled', 'reviewScreenshots', 'v1StableReady'],
+        cb
+      )
     } else {
       cb({})
+    }
+  }
+
+  function getOrgPolicy() {
+    const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
+    return ent && typeof ent.getPolicyState === 'function' ? ent.getPolicyState() : {}
+  }
+
+  function logAudit(surface, item, summary, action) {
+    const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
+    if (ent && typeof ent.recordAuditEvent === 'function') {
+      ent.recordAuditEvent({ surface, item, summary, action })
     }
   }
 
@@ -68,6 +101,7 @@ void function initWaterbrrCleanHud(root) {
       state.bypassDlpSnapshot = ''
       state.undoRaw = null
       state.pendingWebClean = null
+      if (state.fileModal) state.fileModal.style.display = 'none'
       const v = root.Waterbrr && root.Waterbrr.vault
       if (v && typeof v.promotePendingScope === 'function') {
         v.promotePendingScope()
@@ -115,42 +149,77 @@ void function initWaterbrrCleanHud(root) {
     return str.replace(/\b_[tuapihek]\d+\b/g, (h) => (map.has(h) ? map.get(h) : h))
   }
 
+  function scanPromptSensitiveItems(raw, commitVault) {
+    const wb = root.Waterbrr || {}
+    const dlp = wb.dlp
+    const ent = wb.enterpriseDlp
+    let working = raw
+    let secCnt = 0
+    let piiCnt = 0
+    let summary = ''
+
+    if (dlp && typeof dlp.vaultSecrets === 'function') {
+      const sOut = dlp.vaultSecrets(working, commitVault)
+      working = sOut.text
+      secCnt = sOut.secretCount || 0
+    }
+    if (state.piiAutoShield && ent && typeof ent.scanAndProtectPii === 'function') {
+      const pOut = ent.scanAndProtectPii(working, { commit: commitVault, redactLabels: false })
+      working = pOut.text
+      piiCnt = pOut.totalCount || 0
+      const parts = []
+      if (secCnt > 0) parts.push(secCnt + (secCnt === 1 ? ' secret' : ' secrets'))
+      for (const k of Object.keys(pOut.categories)) {
+        parts.push(pOut.categories[k] + ' ' + k)
+      }
+      summary = parts.join(', ')
+    } else if (secCnt > 0) {
+      summary = secCnt + (secCnt === 1 ? ' secret' : ' secrets')
+    }
+
+    return {
+      text: working,
+      secretCount: secCnt,
+      piiCount: piiCnt,
+      totalSensitive: secCnt + piiCnt,
+      summary
+    }
+  }
+
   function computePlan(rawText, commitVault) {
     const raw = String(rawText || '')
     const trimmed = raw.trim()
     if (!trimmed) {
-      return { changed: false, hasSecret: false, secretCount: 0, text: raw, before: 0, after: 0, saved: 0, label: 'trimmed' }
+      return { changed: false, hasSecret: false, secretCount: 0, piiCount: 0, summary: '', text: raw, before: 0, after: 0, saved: 0, label: 'trimmed' }
     }
 
     const before = estTok(raw)
     const wb = root.Waterbrr || {}
-    const dlp = wb.dlp
-
-    const dlpPass = dlp && typeof dlp.vaultSecrets === 'function'
-      ? dlp.vaultSecrets(raw, commitVault)
-      : { text: raw, secretCount: 0 }
-    const secretCount = dlpPass.secretCount || 0
-    const baseInput = secretCount > 0 ? dlpPass.text : raw
+    const sens = scanPromptSensitiveItems(raw, commitVault)
+    const totalSens = sens.totalSensitive
+    const baseInput = totalSens > 0 ? sens.text : raw
 
     if (state.compressionMode === 'safe') {
       const safeOut = wb.pruner && typeof wb.pruner.pruneText === 'function'
         ? wb.pruner.pruneText(baseInput, { mode: 'safe' })
         : { text: baseInput, savedTokens: 0 }
       let candidate = safeOut && typeof safeOut.text === 'string' ? safeOut.text : baseInput
-      if (secretCount > 0 && !candidate.startsWith('[Handles _')) {
+      if (totalSens > 0 && !candidate.startsWith('[Handles _')) {
         candidate = CONTRACT_HEADER + '\n' + candidate
       }
       const afterSafe = estTok(candidate)
       const savedSafe = Math.max(0, before - afterSafe)
       return {
-        changed: candidate !== raw && (secretCount > 0 || savedSafe > 0),
-        hasSecret: secretCount > 0,
-        secretCount,
+        changed: candidate !== raw && (totalSens > 0 || savedSafe > 0),
+        hasSecret: totalSens > 0,
+        secretCount: totalSens,
+        piiCount: sens.piiCount,
+        summary: sens.summary,
         text: candidate,
         before,
         after: afterSafe,
         saved: savedSafe,
-        label: secretCount > 0 ? 'vaulted' : 'minified'
+        label: totalSens > 0 ? 'vaulted' : 'minified'
       }
     }
 
@@ -158,27 +227,29 @@ void function initWaterbrrCleanHud(root) {
       const fast = wb.losslessPack.optimizeStructuredOrLogs(baseInput, { mode: state.compressionMode })
       if (fast !== null) {
         let fastText = fast.text
-        if (secretCount > 0 && !fastText.startsWith('[Handles _')) {
+        if (totalSens > 0 && !fastText.startsWith('[Handles _')) {
           fastText = CONTRACT_HEADER + '\n' + fastText
         }
         const afterFast = estTok(fastText)
         const savedFast = Math.max(0, before - afterFast)
         return {
-          changed: fastText !== raw && (secretCount > 0 || savedFast > 0),
-          hasSecret: secretCount > 0,
-          secretCount,
+          changed: fastText !== raw && (totalSens > 0 || savedFast > 0),
+          hasSecret: totalSens > 0,
+          secretCount: totalSens,
+          piiCount: sens.piiCount,
+          summary: sens.summary,
           text: fastText,
           before,
           after: afterFast,
           saved: savedFast,
-          label: secretCount > 0 ? 'vaulted' : (fast.kind || 'table packed')
+          label: totalSens > 0 ? 'vaulted' : (fast.kind || 'table packed')
         }
       }
     }
 
     let working = baseInput
     let previewMap = null
-    let label = secretCount > 0 ? 'vaulted' : 'trimmed'
+    let label = totalSens > 0 ? 'vaulted' : 'trimmed'
 
     if (commitVault && wb.splicer && typeof wb.splicer.splicePrompt === 'function') {
       const sRes = wb.splicer.splicePrompt(working)
@@ -195,7 +266,7 @@ void function initWaterbrrCleanHud(root) {
       const pRes = wb.pruner.pruneText(working, { mode: state.compressionMode })
       if (pRes && typeof pRes.text === 'string' && pRes.text !== working) {
         working = pRes.text
-        if (pRes.kind && secretCount === 0) label = pRes.kind
+        if (pRes.kind && totalSens === 0) label = pRes.kind
       }
     }
 
@@ -203,11 +274,11 @@ void function initWaterbrrCleanHud(root) {
       const dRes = wb.differ.previewDiff(working)
       if (dRes && dRes.savedTokens > 0 && typeof dRes.text === 'string') {
         working = dRes.text
-        if (secretCount === 0) label = 'diffed'
+        if (totalSens === 0) label = 'diffed'
       }
     }
 
-    const hasAnySecretHandle = secretCount > 0 || SECRET_HANDLE_TEST_RE.test(working)
+    const hasAnySecretHandle = totalSens > 0 || SECRET_HANDLE_TEST_RE.test(working)
     if (ANY_HANDLE_RE.test(working)) {
       const withContract = working.startsWith('[Handles _') ? working : (CONTRACT_HEADER + '\n' + working)
       const expanded = (commitVault && wb.splicer && typeof wb.splicer.restoreHandlesInString === 'function')
@@ -227,7 +298,9 @@ void function initWaterbrrCleanHud(root) {
     return {
       changed,
       hasSecret: hasAnySecretHandle,
-      secretCount: hasAnySecretHandle ? Math.max(1, secretCount) : 0,
+      secretCount: hasAnySecretHandle ? Math.max(1, totalSens) : 0,
+      piiCount: sens.piiCount,
+      summary: sens.summary || '1 secret',
       text: working,
       before,
       after,
@@ -272,6 +345,7 @@ void function initWaterbrrCleanHud(root) {
     if (!state.enabled) {
       state.bar.style.display = 'none'
       if (state.auxBar) state.auxBar.style.display = 'none'
+      if (state.fileModal) state.fileModal.style.display = 'none'
       return
     }
 
@@ -283,6 +357,7 @@ void function initWaterbrrCleanHud(root) {
     const raw = root.Waterbrr.adapters.readComposerText(el)
 
     if (!raw || !raw.trim()) {
+      syncArmedAttribute(false)
       state.pill.style.backgroundColor = 'rgba(11, 15, 25, 0.84)'
       state.pill.style.borderColor = 'rgba(148, 163, 184, 0.18)'
       state.pill.style.opacity = state.lastNote ? '1' : '0.78'
@@ -303,7 +378,8 @@ void function initWaterbrrCleanHud(root) {
     const curTok = estTok(raw)
 
     if (state.appliedSnapshot && raw.trim() === state.appliedSnapshot) {
-      state.pill.textContent = 'waterbrr' + DOT + CHECK + (state.lastNote || 'Trimmed') + ' (' + fmtNum(curTok) + ' tok)'
+      syncArmedAttribute(false)
+      state.pill.textContent = 'waterbrr' + DOT + CHECK + (state.lastNote || 'Protected') + ' (' + fmtNum(curTok) + ' tok)'
       state.pill.style.backgroundColor = 'rgba(6, 78, 59, 0.92)'
       state.pill.style.color = '#6ee7b7'
       state.pill.style.borderColor = 'rgba(52, 211, 153, 0.55)'
@@ -312,13 +388,18 @@ void function initWaterbrrCleanHud(root) {
 
     const plan = computePlan(raw, false)
     if (plan.hasSecret && plan.changed) {
-      const sWord = plan.secretCount === 1 ? '1 secret' : (plan.secretCount + ' secrets')
+      const isBypassed = !getOrgPolicy().disallowBypass && state.bypassDlpSnapshot === raw.trim()
+      syncArmedAttribute(!isBypassed)
+      const labelCount = plan.piiCount > 0
+        ? (plan.secretCount + ' PII/secret' + (plan.secretCount === 1 ? '' : 's'))
+        : (plan.secretCount === 1 ? '1 secret' : (plan.secretCount + ' secrets'))
       const trimSuffix = plan.saved > 0 ? (' + Trim -' + fmtNum(plan.saved) + ' tok') : ''
-      state.pill.textContent = 'waterbrr' + DOT + SHIELD + 'Shield ' + sWord + trimSuffix
+      state.pill.textContent = 'waterbrr' + DOT + SHIELD + 'Shield ' + labelCount + trimSuffix
       state.pill.style.backgroundColor = 'rgba(120, 53, 15, 0.94)'
       state.pill.style.color = '#fde68a'
       state.pill.style.borderColor = 'rgba(251, 191, 36, 0.78)'
     } else if (plan.changed && plan.saved > 0) {
+      syncArmedAttribute(false)
       state.pill.textContent = 'waterbrr' + DOT + 'Trim -' + fmtNum(plan.saved) + ' tok (' + fmtNum(plan.before) + ARROW + fmtNum(plan.after) + ')'
       state.pill.style.backgroundColor = 'rgba(12, 26, 46, 0.94)'
       state.pill.style.color = '#7dd3fc'
@@ -365,6 +446,7 @@ void function initWaterbrrCleanHud(root) {
       state.bypassDlpSnapshot = ''
       state.pendingWebClean = null
       state.appliedSnapshot = afterRead.trim()
+      syncArmedAttribute(false)
       state.savedTotal += savedTok
       state.lastNote = customNote || ('Saved ' + fmtNum(savedTok) + ' tok')
       if (savedTok > 0) setPrefs({ savedTokens: state.savedTotal })
@@ -396,16 +478,14 @@ void function initWaterbrrCleanHud(root) {
       }, 1000)
       return
     }
-    if (state.appliedSnapshot && raw.trim() === state.appliedSnapshot) {
-      return
-    }
+    if (state.appliedSnapshot && raw.trim() === state.appliedSnapshot) return
 
     const plan = computePlan(raw, true)
     if (!plan.changed || (!plan.hasSecret && plan.saved <= 0)) {
       const isFormatProtected = /\b(?:prettify|pretty-print|format\s+json|validate\s+json|keep\s+valid\s+json|translate|proofread|rewrite|verbatim)\b/i.test(raw)
       state.lastNote = isFormatProtected
         ? 'Protected (format/verbatim task)'
-        : (state.compressionMode === 'safe' ? 'JSON/Secrets only in Safe tier' : 'Already concise')
+        : (state.compressionMode === 'safe' ? 'JSON/DLP only in Safe tier' : 'Already concise')
       renderPill()
       setTimeout(() => {
         state.lastNote = ''
@@ -416,14 +496,11 @@ void function initWaterbrrCleanHud(root) {
 
     let note = 'Saved ' + fmtNum(plan.saved) + ' tok'
     if (plan.hasSecret) {
-      const sWord = plan.secretCount === 1 ? '1 secret' : (plan.secretCount + ' secrets')
-      if (fromAuto) {
-        note = 'Leak blocked! Vaulted ' + sWord + ' (Send again)'
-      } else if (plan.saved > 0) {
-        note = 'Vaulted ' + sWord + ' (-' + fmtNum(plan.saved) + ' tok)'
-      } else {
-        note = 'Vaulted ' + sWord + ' locally'
-      }
+      const sWord = plan.secretCount === 1 ? '1 item' : (plan.secretCount + ' items')
+      logAudit('prompt', 'Chat composer', plan.summary, fromAuto ? 'auto-blocked' : 'vaulted')
+      if (fromAuto) note = 'Leak blocked! Vaulted ' + sWord + ' (Send again)'
+      else if (plan.saved > 0) note = 'Vaulted ' + sWord + ' (-' + fmtNum(plan.saved) + ' tok)'
+      else note = 'Vaulted ' + sWord + ' locally'
     }
 
     await commitVerifiedWrite(raw, plan.text, plan.saved, note)
@@ -446,6 +523,7 @@ void function initWaterbrrCleanHud(root) {
     const el = adapters.findComposer()
     if (!el) return
 
+    const pol = getOrgPolicy()
     const orig = state.undoRaw
     const rollback = state.undoSaved || 0
     state.isInternalWrite = true
@@ -455,16 +533,15 @@ void function initWaterbrrCleanHud(root) {
         state.undoRaw = null
         state.undoSaved = 0
         state.appliedSnapshot = ''
-        state.bypassDlpSnapshot = orig.trim()
+        state.bypassDlpSnapshot = pol.disallowBypass ? '' : orig.trim()
+        syncArmedAttribute(Boolean(pol.disallowBypass))
         state.savedTotal = Math.max(0, state.savedTotal - rollback)
-        state.lastNote = 'Restored (Send unlocked once)'
+        state.lastNote = pol.disallowBypass ? 'Restored (Org policy blocks raw send)' : 'Restored (Send unlocked once)'
         setPrefs({ savedTokens: state.savedTotal })
         renderPill()
         setTimeout(() => {
-          if (state.lastNote === 'Restored (Send unlocked once)') {
-            state.lastNote = ''
-            renderPill()
-          }
+          state.lastNote = ''
+          renderPill()
         }, 1800)
       }
     } finally {
@@ -487,10 +564,26 @@ void function initWaterbrrCleanHud(root) {
     renderPill()
   }
 
+  function syncArmedAttribute(isArmed) {
+    const de = document.documentElement
+    if (!de) return
+    if (isArmed && state.enabled && state.dlpAutoBlock) {
+      de.setAttribute('data-wb-dlp-armed', '1')
+    } else {
+      de.removeAttribute('data-wb-dlp-armed')
+    }
+  }
+
   function isHostSendButton(target) {
     if (!(target instanceof Element)) return false
     const btn = target.closest('button, [role="button"]')
     if (!btn || btn.closest('#waterbrr-host')) return false
+    const iconTxt = String(btn.textContent || '').trim().toLowerCase()
+    const hasSendIcon = Boolean(
+      iconTxt === 'send' ||
+      iconTxt === 'arrow_upward' ||
+      btn.querySelector('mat-icon[fonticon*="send"], mat-icon[data-mat-icon-name*="send"]')
+    )
     const meta = [
       btn.getAttribute('aria-label') || '',
       btn.getAttribute('data-testid') || '',
@@ -498,10 +591,10 @@ void function initWaterbrrCleanHud(root) {
       btn.getAttribute('mattooltip') || '',
       typeof btn.className === 'string' ? btn.className : ''
     ].join(' ').toLowerCase()
-    if (/\b(?:stop|cancel|voice|mic|microphone|attach|upload|plus|menu|history|new chat)\b/.test(meta)) {
+    if (/\b(?:stop|cancel|voice|mic|microphone|attach|upload|plus|menu|history|new chat|auto|model)\b/.test(meta)) {
       return false
     }
-    return /\bsend\b|\bsubmit\b/.test(meta) || btn.getAttribute('type') === 'submit'
+    return hasSendIcon || /\bsend\b|\bsubmit\b/.test(meta) || btn.getAttribute('type') === 'submit'
   }
 
   function checkAndBlockRawSecretSend(e) {
@@ -510,23 +603,27 @@ void function initWaterbrrCleanHud(root) {
       e.preventDefault()
       e.stopPropagation()
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+    if (e && e.type === 'drop') clearHostDragOverlay(origDropTarget)
       return true
     }
     const wb = root.Waterbrr || {}
-    if (!wb.dlp || typeof wb.dlp.countRawSecrets !== 'function') return false
     const el = wb.adapters.findComposer()
     if (!el) return false
     const raw = wb.adapters.readComposerText(el)
     if (!raw || !raw.trim()) return false
-    if (state.bypassDlpSnapshot && raw.trim() === state.bypassDlpSnapshot) return false
+    const pol = getOrgPolicy()
+    if (!pol.disallowBypass && state.bypassDlpSnapshot && raw.trim() === state.bypassDlpSnapshot) {
+      return false
+    }
 
-    const rawSecrets = wb.dlp.countRawSecrets(raw)
-    if (rawSecrets <= 0) return false
+    const sens = scanPromptSensitiveItems(raw, false)
+    if (sens.totalSensitive <= 0) return false
 
     state.dlpBlockingUntil = Date.now() + 450
     e.preventDefault()
     e.stopPropagation()
     if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+    if (e && e.type === 'drop') clearHostDragOverlay(origDropTarget)
     trimNow({ fromAutoIntercept: true })
     return true
   }
@@ -549,6 +646,300 @@ void function initWaterbrrCleanHud(root) {
       }
       renderPill()
     }, 200)
+  }
+
+  const approvedFingerprints = new Map()
+
+  function getFileFingerprint(f) {
+    if (!f) return ''
+    return [f.name || '', f.size || 0, f.type || '', f.lastModified || 0].join('|')
+  }
+
+  function markFileApproved(f) {
+    if (!f) return
+    approvedFiles.add(f)
+    const fp = getFileFingerprint(f)
+    if (fp) approvedFingerprints.set(fp, Date.now() + 8000)
+  }
+
+  function isApprovedFileObj(f) {
+    if (!f) return false
+    if (approvedFiles.has(f)) return true
+    const fp = getFileFingerprint(f)
+    const exp = fp ? approvedFingerprints.get(fp) : 0
+    if (exp && Date.now() < exp) return true
+    if (exp) approvedFingerprints.delete(fp)
+    return false
+  }
+
+  function clearHostDragOverlay(targetEl) {
+    try {
+      const leaveEvt = new DragEvent('dragleave', { bubbles: true, cancelable: true })
+      if (targetEl instanceof Element) targetEl.dispatchEvent(leaveEvt)
+      document.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true }))
+      window.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true }))
+    } catch (e) {}
+  }
+
+  function doesSingleFileMatchAccept(fileObj, acceptAttr) {
+    const rawAcc = String(acceptAttr || '').trim().toLowerCase()
+    if (!rawAcc || rawAcc === '*' || rawAcc === '*/*') return true
+    const fName = String(fileObj && fileObj.name ? fileObj.name : '').toLowerCase()
+    const fMime = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
+    const tokens = rawAcc.split(',').map((s) => s.trim()).filter(Boolean)
+    if (tokens.length === 0) return true
+    for (const tok of tokens) {
+      if (tok === '*' || tok === '*/*') return true
+      if (tok.startsWith('.') && fName.endsWith(tok)) return true
+      if (tok.endsWith('/*')) {
+        const prefix = tok.slice(0, -1)
+        if (fMime && fMime.startsWith(prefix)) return true
+      } else if (fMime && fMime === tok) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function findCompatibleFileInput(filesArr, explicitInput) {
+    if (explicitInput && explicitInput.tagName === 'INPUT') {
+      const acc = explicitInput.getAttribute('accept') || ''
+      if (filesArr.every((f) => doesSingleFileMatchAccept(f, acc))) return explicitInput
+    }
+    const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+    const compatible = candidates.filter((inp) => {
+      if (inp.disabled || inp.closest('#waterbrr-host')) return false
+      const acc = inp.getAttribute('accept') || ''
+      return filesArr.every((f) => doesSingleFileMatchAccept(f, acc))
+    })
+    if (compatible.length === 0) return null
+    const unrestricted = compatible.find((inp) => !inp.getAttribute('accept'))
+    return unrestricted || compatible.at(0)
+  }
+
+  function dispatchFileListToTarget(filesArr, inputEl, dropTarget) {
+    const dt = new DataTransfer()
+    for (const f of filesArr) {
+      markFileApproved(f)
+      dt.items.add(f)
+    }
+    state.isDispatchingApproved = true
+    const releaseGuard = () => {
+      setTimeout(() => { state.isDispatchingApproved = false }, 220)
+    }
+    try {
+      const targetInput = findCompatibleFileInput(filesArr, inputEl)
+      if (targetInput) {
+        targetInput.files = dt.files
+        targetInput.dispatchEvent(new Event('change', { bubbles: true }))
+        releaseGuard()
+        return true
+      }
+      const allImages = filesArr.every((f) => String(f.type || '').startsWith('image/'))
+      const comp = root.Waterbrr.adapters.findComposer() || document.body
+      if (allImages) {
+        if (typeof comp.focus === 'function') comp.focus()
+        const pEvt = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })
+        comp.dispatchEvent(pEvt)
+        releaseGuard()
+        return true
+      }
+      const onlyImageInputsMounted =
+        document.querySelectorAll('input[type="file"]').length > 0 &&
+        !findCompatibleFileInput(filesArr, null)
+      if (onlyImageInputsMounted) {
+        releaseGuard()
+        return false
+      }
+      if (typeof comp.focus === 'function') comp.focus()
+      const dropZone = (dropTarget instanceof Element && dropTarget.isConnected)
+        ? dropTarget
+        : ((comp instanceof Element && comp.closest('rich-textarea, form, main')) || comp)
+      const dEvt = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })
+      dropZone.dispatchEvent(dEvt)
+      clearHostDragOverlay(dropZone)
+      releaseGuard()
+      return true
+    } catch (e) {
+      releaseGuard()
+      return false
+    }
+  }
+  function redrawStudioCanvas(previewBox) {
+    const cvs = state.studioCanvas
+    const bmp = state.studioImg
+    if (!cvs || !bmp) return
+    const ctx = cvs.getContext('2d')
+    ctx.clearRect(0, 0, cvs.width, cvs.height)
+    ctx.drawImage(bmp, 0, 0, cvs.width, cvs.height)
+    ctx.fillStyle = '#0f172a'
+    for (const b of state.studioBoxes) {
+      ctx.fillRect(b.x, b.y, b.w, b.h)
+    }
+    if (previewBox) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.45)'
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 1.5
+      ctx.fillRect(previewBox.x, previewBox.y, previewBox.w, previewBox.h)
+      ctx.strokeRect(previewBox.x, previewBox.y, previewBox.w, previewBox.h)
+    }
+  }
+
+  async function mountCanvasStudioBlob(blob, autoBoxes) {
+    if (state.studioImg) {
+      try { state.studioImg.close() } catch (e) {}
+      state.studioImg = null
+    }
+    const bmp = await createImageBitmap(blob)
+    state.studioImg = bmp
+    const cvs = state.studioCanvas
+    cvs.width = bmp.width
+    cvs.height = bmp.height
+    state.studioBoxes = Array.isArray(autoBoxes) ? autoBoxes.map((b) => Object.assign({}, b)) : []
+    redrawStudioCanvas(null)
+  }
+
+  async function exportBurnedStudioFile(baseName) {
+    const cvs = state.studioCanvas
+    redrawStudioCanvas(null)
+    const burnedBlob = await new Promise((resolve) => cvs.toBlob(resolve, 'image/png'))
+    const cleanName = String(baseName || 'image').replace(/\.[^.]+$/, '') + '_redacted.png'
+    return new File([burnedBlob], cleanName, { type: 'image/png' })
+  }
+
+  async function showFileHoldModal(holdData) {
+    state.pendingFileHold = holdData
+    if (!state.fileModal) return
+    const pol = getOrgPolicy()
+    state.fileModalTitle.textContent = SHIELD + 'Enterprise DLP Held: ' + holdData.fileName
+    state.fileModalSub.textContent = holdData.summary
+
+    if (holdData.openCanvasStudio && holdData.sourceBlob) {
+      await mountCanvasStudioBlob(holdData.sourceBlob, holdData.autoBoxes)
+      state.studioWrap.style.display = 'flex'
+      state.studioAutoPassLabel.style.display = pol.enterpriseForceDlp ? 'none' : 'flex'
+      state.studioAutoPassCheck.checked = !state.reviewScreenshots
+    } else {
+      state.studioWrap.style.display = 'none'
+    }
+
+    if (holdData.unscannable) {
+      state.fileSanitizeBtn.style.display = 'none'
+      state.fileInjectTextBtn.style.display = 'none'
+    } else {
+      state.fileSanitizeBtn.style.display = (holdData.sanitizedList || holdData.openCanvasStudio) ? 'inline-flex' : 'none'
+      state.fileSanitizeBtn.textContent = holdData.openCanvasStudio
+        ? 'Upload Redacted Image'
+        : 'Upload Sanitized Copy'
+      state.fileInjectTextBtn.style.display = holdData.combinedPromptText ? 'inline-flex' : 'none'
+    }
+    state.fileAllowRawBtn.style.display = pol.disallowBypass ? 'none' : 'inline-flex'
+    state.fileModal.style.display = 'flex'
+  }
+
+  function isInspectableExtensionOrMime(fileObj) {
+    const n = String(fileObj && fileObj.name ? fileObj.name : '').toLowerCase()
+    const m = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
+    return (
+      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|docx|xlsx|pptx|pdf|png|jpe?g|webp)$/i.test(n) ||
+      m.startsWith('text/') ||
+      m.startsWith('image/') ||
+      m === 'application/json' ||
+      m === 'application/pdf'
+    )
+  }
+
+  function interceptFileUploadVector(e, rawFileList, inputEl) {
+    const origDropTarget = (e && e.target instanceof Element) ? e.target : null
+    if (!state.enabled || !state.fileDlpEnabled || state.isDispatchingApproved) return false
+    const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
+    if (!ent || typeof ent.inspectUploadedFile !== 'function') return false
+    const files = Array.from(rawFileList || [])
+    if (files.length === 0) return false
+    if (files.every((f) => isApprovedFileObj(f) || !isInspectableExtensionOrMime(f))) {
+      return false
+    }
+
+    e.preventDefault()
+    e.stopPropagation()
+    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+    if (e && e.type === 'drop') clearHostDragOverlay(origDropTarget)
+    if (inputEl && inputEl.tagName === 'INPUT') {
+      try { inputEl.value = '' } catch (err) {}
+    }
+
+    const pol = getOrgPolicy()
+    const mustReviewImg = Boolean(pol.enterpriseForceDlp || state.reviewScreenshots)
+
+    state.lastNote = 'Auditing ' + files.length + (files.length === 1 ? ' file...' : ' files...')
+    renderPill()
+
+    const runBatchAudit = async () => {
+      const sanitizedList = []
+      const promptExtracts = []
+      const summaries = []
+      let anyBlocked = false
+      let anyUnscannable = false
+      let studioTarget = null
+
+      let idx = -1
+      while ((idx += 1) < files.length) {
+        const f = files.at(idx)
+        if (isApprovedFileObj(f) || !isInspectableExtensionOrMime(f)) {
+          sanitizedList.push(f)
+          continue
+        }
+        const audit = await ent.inspectUploadedFile(f, {
+          mode: state.compressionMode,
+          reviewImages: mustReviewImg
+        })
+        if (!audit || !audit.blocked) {
+          sanitizedList.push(audit && audit.exifStrippedFile ? audit.exifStrippedFile : f)
+          continue
+        }
+        anyBlocked = true
+        if (audit.unscannable) anyUnscannable = true
+        if (audit.openCanvasStudio && !studioTarget) {
+          studioTarget = { fileIdx: sanitizedList.length, audit, origName: f.name }
+        }
+        if (audit.sanitizedFile) sanitizedList.push(audit.sanitizedFile)
+        if (audit.sanitizedPromptText) promptExtracts.push(audit.sanitizedPromptText)
+        summaries.push(f.name + ': ' + audit.summary)
+        logAudit('file-upload', f.name, audit.summary, 'held')
+      }
+
+      state.lastNote = ''
+      if (!anyBlocked) {
+        dispatchFileListToTarget(sanitizedList, inputEl)
+        renderPill()
+        return
+      }
+
+      const labelNames = files.map((x) => x.name).join(', ')
+      await showFileHoldModal({
+        fileName: labelNames,
+        allFiles: files,
+        sanitizedList: sanitizedList.length > 0 ? sanitizedList : null,
+        combinedPromptText: promptExtracts.join('\n\n'),
+        inputEl,
+        dropTarget: origDropTarget,
+        unscannable: anyUnscannable,
+        summary: summaries.join(' | '),
+        openCanvasStudio: Boolean(studioTarget),
+        studioTargetIdx: studioTarget ? studioTarget.fileIdx : -1,
+        studioOrigName: studioTarget ? studioTarget.origName : '',
+        sourceBlob: studioTarget ? studioTarget.audit.sourceBlob : null,
+        autoBoxes: studioTarget ? studioTarget.audit.autoBoxes : []
+      })
+      renderPill()
+    }
+
+    runBatchAudit().catch(() => {
+      state.lastNote = 'Held unreadable upload'
+      renderPill()
+    })
+
+    return true
   }
 
   function styleChip(btn, bg, border, fg) {
@@ -615,7 +1006,7 @@ void function initWaterbrrCleanHud(root) {
 
     const pill = document.createElement('button')
     pill.type = 'button'
-    pill.title = 'Click to trim & vault secrets locally (Configure via waterbrr icon in browser toolbar)'
+    pill.title = 'Click to trim & vault PII/secrets locally (Configure via waterbrr icon in browser toolbar)'
     Object.assign(pill.style, {
       display: 'inline-flex',
       alignItems: 'center',
@@ -638,12 +1029,8 @@ void function initWaterbrrCleanHud(root) {
       transition: 'all 0.16s ease'
     })
 
-    pill.addEventListener('mouseenter', () => {
-      pill.style.opacity = '1'
-    })
-    pill.addEventListener('mouseleave', () => {
-      renderPill()
-    })
+    pill.addEventListener('mouseenter', () => { pill.style.opacity = '1' })
+    pill.addEventListener('mouseleave', () => { renderPill() })
     pill.addEventListener('mousedown', (e) => e.preventDefault())
     pill.addEventListener('click', (e) => {
       e.preventDefault()
@@ -674,8 +1061,305 @@ void function initWaterbrrCleanHud(root) {
     })
     auxBar.appendChild(webBtn)
 
+    const fileModal = document.createElement('div')
+    Object.assign(fileModal.style, {
+      position: 'fixed',
+      right: '16px',
+      bottom: '46px',
+      width: '384px',
+      zIndex: '2147483647',
+      display: 'none',
+      flexDirection: 'column',
+      gap: '8px',
+      padding: '13px 14px',
+      borderRadius: '14px',
+      backgroundColor: 'rgba(11, 17, 32, 0.98)',
+      border: '1px solid rgba(251, 191, 36, 0.72)',
+      backdropFilter: 'blur(14px)',
+      boxShadow: '0 16px 40px rgba(0, 0, 0, 0.6)',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif',
+      color: '#f8fafc'
+    })
+
+    const fileModalTitle = document.createElement('div')
+    Object.assign(fileModalTitle.style, { fontSize: '12.5px', fontWeight: '700', color: '#fde68a' })
+
+    const fileModalSub = document.createElement('div')
+    Object.assign(fileModalSub.style, { fontSize: '11.5px', lineHeight: '1.4', color: '#cbd5e1' })
+
+    const studioWrap = document.createElement('div')
+    Object.assign(studioWrap.style, {
+      display: 'none',
+      flexDirection: 'column',
+      gap: '6px',
+      marginTop: '2px'
+    })
+
+    const studioCanvas = document.createElement('canvas')
+    Object.assign(studioCanvas.style, {
+      width: '100%',
+      maxHeight: '185px',
+      objectFit: 'contain',
+      backgroundColor: '#070b14',
+      borderRadius: '8px',
+      border: '1px solid rgba(56, 189, 248, 0.35)',
+      cursor: 'crosshair'
+    })
+
+    const mapClientToCanvas = (evt) => {
+      const rect = studioCanvas.getBoundingClientRect()
+      const sx = studioCanvas.width / Math.max(1, rect.width)
+      const sy = studioCanvas.height / Math.max(1, rect.height)
+      return {
+        x: Math.max(0, Math.min(studioCanvas.width, (evt.clientX - rect.left) * sx)),
+        y: Math.max(0, Math.min(studioCanvas.height, (evt.clientY - rect.top) * sy))
+      }
+    }
+
+    studioCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      studioCanvas.setPointerCapture(e.pointerId)
+      state.dragStart = mapClientToCanvas(e)
+    })
+
+    studioCanvas.addEventListener('pointermove', (e) => {
+      if (!state.dragStart) return
+      const cur = mapClientToCanvas(e)
+      const bx = {
+        x: Math.min(state.dragStart.x, cur.x),
+        y: Math.min(state.dragStart.y, cur.y),
+        w: Math.abs(cur.x - state.dragStart.x),
+        h: Math.abs(cur.y - state.dragStart.y)
+      }
+      redrawStudioCanvas(bx)
+    })
+
+    studioCanvas.addEventListener('pointerup', (e) => {
+      if (!state.dragStart) return
+      const cur = mapClientToCanvas(e)
+      const bx = {
+        x: Math.min(state.dragStart.x, cur.x),
+        y: Math.min(state.dragStart.y, cur.y),
+        w: Math.abs(cur.x - state.dragStart.x),
+        h: Math.abs(cur.y - state.dragStart.y)
+      }
+      state.dragStart = null
+      if (bx.w >= 4 && bx.h >= 4) {
+        state.studioBoxes.push(bx)
+      }
+      redrawStudioCanvas(null)
+    })
+
+    const studioBar = document.createElement('div')
+    Object.assign(studioBar.style, {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      fontSize: '11px',
+      color: '#94a3b8'
+    })
+
+    const studioAutoPassLabel = document.createElement('label')
+    Object.assign(studioAutoPassLabel.style, { display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' })
+    const studioAutoPassCheck = document.createElement('input')
+    studioAutoPassCheck.type = 'checkbox'
+    studioAutoPassCheck.addEventListener('change', () => {
+      state.reviewScreenshots = !studioAutoPassCheck.checked
+      setPrefs({ reviewScreenshots: state.reviewScreenshots })
+    })
+    const autoPassTxt = document.createElement('span')
+    autoPassTxt.textContent = 'Auto-pass clean screenshots'
+    studioAutoPassLabel.appendChild(studioAutoPassCheck)
+    studioAutoPassLabel.appendChild(autoPassTxt)
+
+    const studioResetBoxesBtn = document.createElement('button')
+    studioResetBoxesBtn.type = 'button'
+    studioResetBoxesBtn.textContent = 'Clear Drawn Boxes'
+    Object.assign(studioResetBoxesBtn.style, {
+      padding: '3px 8px',
+      borderRadius: '6px',
+      border: '1px solid rgba(148, 163, 184, 0.28)',
+      background: '#131d31',
+      color: '#cbd5e1',
+      fontSize: '10.5px',
+      cursor: 'pointer'
+    })
+    studioResetBoxesBtn.addEventListener('click', () => {
+      const hold = state.pendingFileHold
+      state.studioBoxes = hold && Array.isArray(hold.autoBoxes) ? hold.autoBoxes.map((b) => Object.assign({}, b)) : []
+      redrawStudioCanvas(null)
+    })
+
+    studioBar.appendChild(studioAutoPassLabel)
+    studioBar.appendChild(studioResetBoxesBtn)
+    studioWrap.appendChild(studioCanvas)
+    studioWrap.appendChild(studioBar)
+
+    const modalBtnRow = document.createElement('div')
+    Object.assign(modalBtnRow.style, { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '3px' })
+
+    const fileSanitizeBtn = document.createElement('button')
+    fileSanitizeBtn.type = 'button'
+    Object.assign(fileSanitizeBtn.style, {
+      flex: '1',
+      padding: '7px 10px',
+      borderRadius: '8px',
+      border: 'none',
+      background: 'linear-gradient(135deg, #2dd4bf, #38bdf8)',
+      color: '#04131a',
+      fontSize: '11.5px',
+      fontWeight: '700',
+      cursor: 'pointer'
+    })
+
+    const fileInjectTextBtn = document.createElement('button')
+    fileInjectTextBtn.type = 'button'
+    fileInjectTextBtn.textContent = 'Paste Packed Text'
+    Object.assign(fileInjectTextBtn.style, {
+      padding: '7px 10px',
+      borderRadius: '8px',
+      border: '1px solid rgba(56, 189, 248, 0.45)',
+      background: 'rgba(14, 165, 233, 0.14)',
+      color: '#7dd3fc',
+      fontSize: '11.5px',
+      fontWeight: '600',
+      cursor: 'pointer'
+    })
+
+    const fileCancelBtn = document.createElement('button')
+    fileCancelBtn.type = 'button'
+    fileCancelBtn.textContent = 'Cancel'
+    Object.assign(fileCancelBtn.style, {
+      padding: '7px 10px',
+      borderRadius: '8px',
+      border: '1px solid rgba(148, 163, 184, 0.3)',
+      background: '#131d31',
+      color: '#e2e8f0',
+      fontSize: '11.5px',
+      fontWeight: '600',
+      cursor: 'pointer'
+    })
+
+    const fileAllowRawBtn = document.createElement('button')
+    fileAllowRawBtn.type = 'button'
+    fileAllowRawBtn.textContent = 'Allow Raw'
+    Object.assign(fileAllowRawBtn.style, {
+      padding: '7px 9px',
+      borderRadius: '8px',
+      border: '1px solid rgba(251, 191, 36, 0.35)',
+      background: 'transparent',
+      color: '#fcd34d',
+      fontSize: '11px',
+      fontWeight: '600',
+      cursor: 'pointer'
+    })
+
+    fileSanitizeBtn.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const hold = state.pendingFileHold
+      state.fileModal.style.display = 'none'
+      state.pendingFileHold = null
+      if (!hold) return
+      logAudit('file-upload', hold.fileName, hold.summary, 'sanitized-upload')
+
+      let outFiles = hold.sanitizedList ? hold.sanitizedList.slice() : []
+      if (hold.openCanvasStudio && hold.studioTargetIdx >= 0) {
+        const burned = await exportBurnedStudioFile(hold.studioOrigName)
+        outFiles[hold.studioTargetIdx] = burned
+      }
+      if (outFiles.length > 0 && dispatchFileListToTarget(outFiles, hold.inputEl, hold.dropTarget)) {
+        state.lastNote = 'Uploaded safe ' + hold.fileName
+        renderPill()
+        return
+      }
+      if (hold.combinedPromptText) {
+        const comp = root.Waterbrr.adapters.findComposer()
+        if (comp) {
+          const cur = root.Waterbrr.adapters.readComposerText(comp)
+          const merged = cur && cur.trim() ? (cur.trimEnd() + '\n\n' + hold.combinedPromptText) : hold.combinedPromptText
+          await commitVerifiedWrite(cur || '', merged, 0, 'Injected safe ' + hold.fileName)
+        }
+      }
+    })
+
+    fileInjectTextBtn.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const hold = state.pendingFileHold
+      state.fileModal.style.display = 'none'
+      state.pendingFileHold = null
+      if (!hold || !hold.combinedPromptText) return
+      logAudit('file-upload', hold.fileName, hold.summary, 'injected-packed-text')
+      const comp = root.Waterbrr.adapters.findComposer()
+      if (comp) {
+        const cur = root.Waterbrr.adapters.readComposerText(comp)
+        const merged = cur && cur.trim() ? (cur.trimEnd() + '\n\n' + hold.combinedPromptText) : hold.combinedPromptText
+        await commitVerifiedWrite(cur || '', merged, 0, 'Injected packed ' + hold.fileName)
+      }
+    })
+
+    fileCancelBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const hold = state.pendingFileHold
+      if (hold) logAudit('file-upload', hold.fileName, hold.summary, 'cancelled')
+      state.pendingFileHold = null
+      state.fileModal.style.display = 'none'
+      state.lastNote = 'Blocked unsafe upload'
+      renderPill()
+    })
+
+    fileAllowRawBtn.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const hold = state.pendingFileHold
+      state.pendingFileHold = null
+      state.fileModal.style.display = 'none'
+      if (!hold) return
+      logAudit('file-upload', hold.fileName, hold.summary, 'override-raw')
+      const sentChip = dispatchFileListToTarget(hold.allFiles, hold.inputEl, hold.dropTarget)
+      if (sentChip) {
+        state.lastNote = 'Allowed raw ' + hold.fileName + ' (once)'
+        renderPill()
+        return
+      }
+      const firstFile = hold.allFiles && hold.allFiles.at(0)
+      if (firstFile && /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql)$/i.test(firstFile.name || '')) {
+        const rawTxt = await firstFile.text().catch(() => '')
+        const comp = root.Waterbrr.adapters.findComposer()
+        if (rawTxt && comp) {
+          state.bypassDlpSnapshot = rawTxt.trim()
+          syncArmedAttribute(false)
+          await commitVerifiedWrite('', rawTxt, 0, 'Injected raw ' + firstFile.name + ' (login needed for file chip)')
+          return
+        }
+      }
+      state.lastNote = 'Sign in to host to attach raw binary files'
+      renderPill()
+    })
+
+    modalBtnRow.appendChild(fileSanitizeBtn)
+    modalBtnRow.appendChild(fileInjectTextBtn)
+    modalBtnRow.appendChild(fileCancelBtn)
+    modalBtnRow.appendChild(fileAllowRawBtn)
+    fileModal.appendChild(fileModalTitle)
+    fileModal.appendChild(fileModalSub)
+    fileModal.appendChild(studioWrap)
+    fileModal.appendChild(modalBtnRow)
+
     state.bar = bar
     state.auxBar = auxBar
+    state.fileModal = fileModal
+    state.fileModalTitle = fileModalTitle
+    state.fileModalSub = fileModalSub
+    state.studioWrap = studioWrap
+    state.studioCanvas = studioCanvas
+    state.studioAutoPassLabel = studioAutoPassLabel
+    state.studioAutoPassCheck = studioAutoPassCheck
+    state.fileSanitizeBtn = fileSanitizeBtn
+    state.fileInjectTextBtn = fileInjectTextBtn
+    state.fileAllowRawBtn = fileAllowRawBtn
     state.compactBtn = compactBtn
     state.undoBtn = undoBtn
     state.pill = pill
@@ -686,6 +1370,7 @@ void function initWaterbrrCleanHud(root) {
     bar.appendChild(pill)
     shadow.appendChild(bar)
     shadow.appendChild(auxBar)
+    shadow.appendChild(fileModal)
     document.body.appendChild(host)
 
     if (root.Waterbrr.vault && typeof root.Waterbrr.vault.hydrateFromVault === 'function') {
@@ -702,20 +1387,33 @@ void function initWaterbrrCleanHud(root) {
       if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
       if (typeof res.maskSecretsInDom === 'boolean') state.maskSecretsInDom = res.maskSecretsInDom
       if (typeof res.dlpAutoBlock === 'boolean') state.dlpAutoBlock = res.dlpAutoBlock
+      if (typeof res.piiAutoShield === 'boolean') state.piiAutoShield = res.piiAutoShield
+      if (typeof res.fileDlpEnabled === 'boolean') state.fileDlpEnabled = res.fileDlpEnabled
+      if (typeof res.reviewScreenshots === 'boolean') state.reviewScreenshots = res.reviewScreenshots
       if (!res.v1StableReady) {
         state.compressionMode = 'balanced'
         setPrefs({ compressionMode: 'balanced', v1StableReady: true })
       } else if (typeof res.compressionMode === 'string') {
         state.compressionMode = res.compressionMode
       }
+      const pol = getOrgPolicy()
+      if (pol.enterpriseForceDlp) {
+        state.enabled = true
+        state.dlpAutoBlock = true
+        state.piiAutoShield = true
+        state.fileDlpEnabled = true
+        state.reviewScreenshots = true
+      }
+      if (pol.forcedCompressionMode) state.compressionMode = pol.forcedCompressionMode
       renderPill()
     })
 
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes) => {
-        if (changes.enabled) state.enabled = Boolean(changes.enabled.newValue)
+        const pol = getOrgPolicy()
+        if (changes.enabled && !pol.enterpriseForceDlp) state.enabled = Boolean(changes.enabled.newValue)
         if (changes.compressionMode && typeof changes.compressionMode.newValue === 'string') {
-          state.compressionMode = changes.compressionMode.newValue
+          state.compressionMode = pol.forcedCompressionMode || changes.compressionMode.newValue
           state.appliedSnapshot = ''
         }
         if (changes.savedTokens && typeof changes.savedTokens.newValue === 'number') {
@@ -724,8 +1422,14 @@ void function initWaterbrrCleanHud(root) {
         if (changes.maskSecretsInDom && typeof changes.maskSecretsInDom.newValue === 'boolean') {
           state.maskSecretsInDom = changes.maskSecretsInDom.newValue
         }
-        if (changes.dlpAutoBlock && typeof changes.dlpAutoBlock.newValue === 'boolean') {
+        if (changes.dlpAutoBlock && !pol.enterpriseForceDlp && typeof changes.dlpAutoBlock.newValue === 'boolean') {
           state.dlpAutoBlock = changes.dlpAutoBlock.newValue
+        }
+        if (changes.piiAutoShield && !pol.enterpriseForceDlp && typeof changes.piiAutoShield.newValue === 'boolean') {
+          state.piiAutoShield = changes.piiAutoShield.newValue
+        }
+        if (changes.fileDlpEnabled && !pol.enterpriseForceDlp && typeof changes.fileDlpEnabled.newValue === 'boolean') {
+          state.fileDlpEnabled = changes.fileDlpEnabled.newValue
         }
         renderPill()
       })
@@ -737,6 +1441,19 @@ void function initWaterbrrCleanHud(root) {
       timer = setTimeout(renderPill, 45)
     }
 
+    const onChangeCap = (e) => {
+      const t = e.target
+      if (t instanceof HTMLInputElement && t.type === 'file' && t.files && t.files.length > 0) {
+        interceptFileUploadVector(e, t.files, t)
+      }
+    }
+
+    const onDropCap = (e) => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        interceptFileUploadVector(e, e.dataTransfer.files, null)
+      }
+    }
+
     document.addEventListener('input', (e) => {
       if (state.isInternalWrite) return
       if (e && e.target) root.Waterbrr.adapters.trackEditableTarget(e.target)
@@ -744,6 +1461,10 @@ void function initWaterbrrCleanHud(root) {
       state.appliedSnapshot = ''
       state.bypassDlpSnapshot = ''
       state.lastNote = ''
+      const quickEl = root.Waterbrr.adapters.findComposer()
+      const quickRaw = root.Waterbrr.adapters.readComposerText(quickEl)
+      const quickSens = quickRaw && quickRaw.trim() ? scanPromptSensitiveItems(quickRaw, false) : { totalSensitive: 0 }
+      syncArmedAttribute(quickSens.totalSensitive > 0)
       schedule()
     }, true)
 
@@ -752,8 +1473,11 @@ void function initWaterbrrCleanHud(root) {
       schedule()
     }, true)
 
-    document.addEventListener('paste', (e) => {
+    const onPasteCap = (e) => {
       if (state.isInternalWrite) return
+      if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) {
+        if (interceptFileUploadVector(e, e.clipboardData.files, null)) return
+      }
       state.bypassDlpSnapshot = ''
       if (state.enabled && e && e.clipboardData && typeof e.clipboardData.getData === 'function' && root.Waterbrr.xylem) {
         const htmlClip = e.clipboardData.getData('text/html') || ''
@@ -777,28 +1501,55 @@ void function initWaterbrrCleanHud(root) {
           }
         }
       }
-      setTimeout(renderPill, 35)
-      setTimeout(renderPill, 150)
-    }, true)
-
-    for (const evType of ['pointerdown', 'mousedown', 'click']) {
-      window.addEventListener(evType, (e) => {
-        if (!state.enabled || state.isInternalWrite) return
-        if (!isHostSendButton(e.target)) return
-        if (checkAndBlockRawSecretSend(e)) return
-        if (evType === 'click') {
-          recordPostSendAndReset()
-        }
-      }, true)
+      setTimeout(renderPill, 25)
+      setTimeout(renderPill, 140)
     }
 
-    window.addEventListener('keydown', (e) => {
+    const onMouseSendCap = (evType, e) => {
+      if (!state.enabled || state.isInternalWrite) return
+      if (!isHostSendButton(e.target)) return
+      if (checkAndBlockRawSecretSend(e)) return
+      if (evType === 'click') recordPostSendAndReset()
+    }
+
+    const onKeydownCap = (e) => {
       if (!state.enabled || state.isInternalWrite) return
       if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
         if (checkAndBlockRawSecretSend(e)) return
         recordPostSendAndReset()
       }
-    }, true)
+    }
+
+    const onBeforeInputCap = (e) => {
+      if (!state.enabled || state.isInternalWrite) return
+      if (e && e.inputType === 'insertParagraph') {
+        checkAndBlockRawSecretSend(e)
+      }
+    }
+
+    if (root.__wbEarlyHooks) {
+      root.__wbEarlyHooks.change = onChangeCap
+      root.__wbEarlyHooks.drop = onDropCap
+      root.__wbEarlyHooks.paste = onPasteCap
+      root.__wbEarlyHooks.pointerdown = (e) => onMouseSendCap('pointerdown', e)
+      root.__wbEarlyHooks.mousedown = (e) => onMouseSendCap('mousedown', e)
+      root.__wbEarlyHooks.click = (e) => onMouseSendCap('click', e)
+      root.__wbEarlyHooks.keydown = onKeydownCap
+      root.__wbEarlyHooks.beforeinput = onBeforeInputCap
+    } else {
+      window.addEventListener('change', onChangeCap, true)
+      window.addEventListener('drop', onDropCap, true)
+      window.addEventListener('paste', onPasteCap, true)
+      window.addEventListener('pointerdown', (e) => onMouseSendCap('pointerdown', e), true)
+      window.addEventListener('mousedown', (e) => onMouseSendCap('mousedown', e), true)
+      window.addEventListener('click', (e) => onMouseSendCap('click', e), true)
+      window.addEventListener('keydown', onKeydownCap, true)
+      window.addEventListener('beforeinput', onBeforeInputCap, true)
+    }
+
+    window.addEventListener('wb-dlp-wire-blocked', () => {
+      if (!state.isInternalWrite) trimNow({ fromAutoIntercept: true })
+    })
 
     let restoreScheduled = false
     let settleTimer = null

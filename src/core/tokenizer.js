@@ -330,7 +330,7 @@ void function attachWaterbrrDlpShield(root) {
   const CURL_AUTH_RE = /(\bcurl\b[^\n]*?\s(?:-u|--user)\s+["']?[^/\s:"']+:)(?!\[REDACTED)([^\s"']{4,})(["']?)/gi
 
   const STRONG_QUOTED_RE = /(["']?\b(?:[A-Za-z0-9_]*(?:password|passwd|pwd|passphrase|passcode|secret|apikey|pin|otp)[A-Za-z0-9_]*|(?:api|secret|private|access|auth|bearer|client|master|signing|encryption|webhook|session|refresh|bot)[\s_-]+(?:key|token|secret|password))\b["']?\s*(?:[:=]|\bis\b)\s*)(["'])([^"'\r\n]{4,})\2/gi
-  const STRONG_UNQUOTED_RE = /(\b(?:[A-Za-z0-9_]*(?:password|passwd|pwd|passphrase|passcode|secret|apikey|pin|otp)[A-Za-z0-9_]*|(?:api|secret|private|access|auth|bearer|client|master|signing|encryption|webhook|session|refresh|bot)[\s_-]+(?:key|token|secret|password))\b\s*(?:[:=]|\bis\b)\s*)(?!["'])([^\s"',}\x3b<>]{4,})/gi
+  const STRONG_UNQUOTED_RE = /(\b(?:[A-Za-z0-9_]*(?:password|passwd|pwd|passphrase|passcode|secret|apikey|pin|otp)[A-Za-z0-9_]*|(?:api|secret|private|access|auth|bearer|client|master|signing|encryption|webhook|session|refresh|bot)[\s_-]+(?:key|token|secret|password))\b\s*(?:[:=]|\bis\b)\s*)(?!["'])([^\s"',.?!}\x3b<>]{4,})/gi
 
   const GENERIC_QUOTED_RE = /(["']?\b(?:key|token|pass|cred|auth)\b["']?\s*(?:[:=]|\bis\b)\s*)(["'])([^"'\r\n]{6,})\2/gi
   const GENERIC_UNQUOTED_RE = /(\b(?:(?:my|the|our)\s+)?(?:key|token|pass|cred)\b\s*(?:[:=]|\bis\b)\s*)(?!["'])([^\s"',.?!}\x3b<>]{6,})/gi
@@ -338,7 +338,10 @@ void function attachWaterbrrDlpShield(root) {
   const PLACEHOLDERS = new Set([
     'none', 'null', 'true', 'false', 'undefined', 'changeme', 'redacted',
     'your_api_key', 'your_password', 'your_token', 'your_key', 'example',
-    'password', 'secret', 'default', 'placeholder', 'string', 'number', 'required'
+    'password', 'secret', 'default', 'placeholder', 'string', 'number', 'required',
+    'invalid', 'valid', 'wrong', 'incorrect', 'correct', 'missing', 'expired',
+    'empty', 'blank', 'unset', 'leaked', 'revoked', 'blocked', 'rejected', 'working',
+    'broken', 'strong', 'weak', 'short', 'long', 'reset', 'changed', 'updated'
   ])
 
   const sessionHandleByRaw = new Map()
@@ -392,7 +395,7 @@ void function attachWaterbrrDlpShield(root) {
   }
 
   function isSkippedPlaceholder(val) {
-    const v = String(val || '').trim()
+    const v = String(val || '').trim().replace(/[.?!]+$/, '')
     if (v.length < 4) return true
     if (/^_[tuapihek]\d+$/i.test(v)) return true
     if (/^\[REDACTED/i.test(v)) return true
@@ -476,14 +479,16 @@ void function attachWaterbrrDlpShield(root) {
 
     BEARER_CTX_RE.lastIndex = 0
     working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       secretCount += 1
       return pre + getHandle('t', val)
     })
 
     HEADER_KEY_RE.lastIndex = 0
     working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       secretCount += 1
       return pre + getHandle('k', val) + post
     })
@@ -504,7 +509,8 @@ void function attachWaterbrrDlpShield(root) {
 
     STRONG_UNQUOTED_RE.lastIndex = 0
     working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       secretCount += 1
       return pre + getHandle('k', val)
     })
@@ -569,14 +575,16 @@ void function attachWaterbrrDlpShield(root) {
 
     BEARER_CTX_RE.lastIndex = 0
     working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       count += 1
       return pre + '[REDACTED_BEARER_TOKEN]'
     })
 
     HEADER_KEY_RE.lastIndex = 0
     working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       count += 1
       return pre + '[REDACTED_HEADER_KEY]' + post
     })
@@ -597,7 +605,8 @@ void function attachWaterbrrDlpShield(root) {
 
     STRONG_UNQUOTED_RE.lastIndex = 0
     working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
-      if (!isValidStrongSecret(val, false)) return full
+      const isProseIs = /\bis\s+$/i.test(pre)
+      if (!isValidStrongSecret(val, isProseIs)) return full
       count += 1
       return pre + '[REDACTED_SECRET]'
     })

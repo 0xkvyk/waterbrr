@@ -146,3 +146,49 @@ chrome.runtime.onInstalled.addListener((details) => {
     })
   }
 })
+
+void function attachEnterpriseOffscreenBridge(root) {
+  if (typeof chrome === 'undefined' || !chrome.runtime || root.__wbOffscreenOcrBridge) return
+  root.__wbOffscreenOcrBridge = true
+
+  let creatingOffscreen = null
+  async function ensureOffscreenReady() {
+    if (!chrome.offscreen || typeof chrome.offscreen.createDocument !== 'function') return false
+    if (typeof chrome.offscreen.hasDocument === 'function') {
+      const exists = await chrome.offscreen.hasDocument()
+      if (exists) return true
+    }
+    if (creatingOffscreen) {
+      await creatingOffscreen
+      return true
+    }
+    creatingOffscreen = chrome.offscreen.createDocument({
+      url: 'src/extension/offscreen.html',
+      reasons: ['BLOBS'],
+      justification: 'Local zero-cloud OCR bounding-box detection on pasted images and scanned PDFs'
+    }).catch(() => {})
+    await creatingOffscreen
+    creatingOffscreen = null
+    return true
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.type !== 'WB_RUN_OFFSCREEN_OCR') return false
+    ensureOffscreenReady()
+      .then((ok) => {
+        if (!ok) {
+          sendResponse({ supported: false, boxes: [] })
+          return
+        }
+        chrome.runtime.sendMessage(
+          { target: 'wb-offscreen', type: 'WB_OCR_DETECT', dataUrl: msg.dataUrl },
+          (reply) => {
+            const err = chrome.runtime.lastError
+            sendResponse(err || !reply ? { supported: false, boxes: [] } : reply)
+          }
+        )
+      })
+      .catch(() => sendResponse({ supported: false, boxes: [] }))
+    return true
+  })
+}(typeof globalThis !== 'undefined' ? globalThis : self)
