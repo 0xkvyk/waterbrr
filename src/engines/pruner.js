@@ -1886,7 +1886,7 @@ void function attachTelegraphicEngineV1(root) {
     const baseText = baseRes && typeof baseRes.text === 'string' ? baseRes.text : raw
     const baseSaved = Math.max(0, beforeTok - estTok(baseText))
 
-    if (baseSaved >= Math.max(8, Math.floor(beforeTok * 0.15))) {
+    if (mode !== 'max' && baseSaved >= Math.max(8, Math.floor(beforeTok * 0.15))) {
       return baseRes
     }
 

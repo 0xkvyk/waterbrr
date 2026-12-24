@@ -9,15 +9,31 @@ function isSecretHandle(handle) {
   return SECRET_HANDLE_RE.test(String(handle || ''))
 }
 
+const splicerFallbackFwd = new Map()
+const splicerFallbackRev = new Map()
+const splicerFallbackSeq = {}
+
 function allocateOrReuseHandle(prefix, rawValue) {
-  const vault = globalThis.Waterbrr.vault
-  let handle = vault.findExistingHandle(rawValue)
-  if (!handle) {
-    const idx = vault.nextIndex(prefix)
-    handle = `_${prefix}${idx}`
-    vault.saveMapping(handle, rawValue)
+  const vault = globalThis.Waterbrr && globalThis.Waterbrr.vault
+  if (vault && typeof vault.getOrCreateHandle === 'function') {
+    return vault.getOrCreateHandle(prefix, rawValue)
   }
-  return handle
+  if (vault && typeof vault.findExistingHandle === 'function' && typeof vault.nextIndex === 'function' && typeof vault.saveMapping === 'function') {
+    let handle = vault.findExistingHandle(rawValue)
+    if (!handle) {
+      const idx = vault.nextIndex(prefix)
+      handle = `_${prefix}${idx}`
+      vault.saveMapping(handle, rawValue)
+    }
+    return handle
+  }
+  if (splicerFallbackRev.has(rawValue)) return splicerFallbackRev.get(rawValue)
+  const nxt = (splicerFallbackSeq[prefix] || 0) + 1
+  splicerFallbackSeq[prefix] = nxt
+  const fbHandle = `_${prefix}${nxt}`
+  splicerFallbackRev.set(rawValue, fbHandle)
+  splicerFallbackFwd.set(fbHandle, rawValue)
+  return fbHandle
 }
 
 function splicePrompt(text) {
@@ -57,13 +73,16 @@ function restoreHandlesInString(str, opts) {
   const maskSecrets = Boolean(opts && opts.maskSecrets)
   const streamSafe = Boolean(opts && opts.streamSafe)
   const activeRe = streamSafe ? STREAM_SAFE_HANDLE_REGEX : HANDLE_REGEX
-  const vault = globalThis.Waterbrr.vault
+  const vault = globalThis.Waterbrr && globalThis.Waterbrr.vault
   return str.replace(activeRe, (full) => {
     if (maskSecrets && isSecretHandle(full)) {
       return full
     }
-    const original = vault.lookupSync(full)
-    return original !== null ? original : full
+    if (vault && typeof vault.lookupSync === 'function') {
+      const original = vault.lookupSync(full)
+      if (original !== null && typeof original !== 'undefined') return original
+    }
+    return splicerFallbackFwd.has(full) ? splicerFallbackFwd.get(full) : full
   })
 }
 
@@ -96,13 +115,17 @@ function restoreDomSubtree(rootEl, skipEl, opts) {
     node = walker.nextNode()
   }
 
+  const apiSelf = globalThis.Waterbrr && globalThis.Waterbrr.splicer
+  const activeRestoreFn = (apiSelf && typeof apiSelf.restoreHandlesInString === 'function')
+    ? apiSelf.restoreHandlesInString
+    : restoreHandlesInString
   const len = targets.length
   let idx = 0
   while (idx < len) {
     const textNode = targets[idx]
     const isTrailingStreamNode = Boolean(opts && opts.streamingGuard && idx === len - 1)
     const nodeOpts = isTrailingStreamNode ? Object.assign({}, opts, { streamSafe: true }) : opts
-    const updated = restoreHandlesInString(textNode.nodeValue, nodeOpts)
+    const updated = activeRestoreFn(textNode.nodeValue, nodeOpts)
     if (updated !== textNode.nodeValue) {
       textNode.nodeValue = updated
     }
@@ -293,6 +316,9 @@ void function attachDlpLookupToSplicer(root) {
     }
   }
 
+  const DLP_FULL_RE = /\b_(?:t|k|e|h)\d+\b/g
+  const DLP_STREAM_RE = /\b_(?:t|k|e|h)\d+(?=\D)/g
+
   const origRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
   wb.splicer.restoreHandlesInString = function dlpAwareRestore(str, opts) {
     const out = origRestore(str, opts)
@@ -300,7 +326,8 @@ void function attachDlpLookupToSplicer(root) {
     if (maskSec || !wb.dlp || typeof wb.dlp.lookupSessionHandle !== 'function') {
       return out
     }
-    return String(out || '').replace(/\b_(?:t|k|e|h)\d+\b/g, (h) => {
+    const activeRe = Boolean(opts && opts.streamSafe) ? DLP_STREAM_RE : DLP_FULL_RE
+    return String(out || '').replace(activeRe, (h) => {
       const found = wb.dlp.lookupSessionHandle(h)
       return typeof found === 'string' ? found : h
     })
@@ -311,13 +338,19 @@ void function attachEnterpriseLookupToSplicer(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   if (!wb || !wb.splicer || wb.splicer.wbEntLookupHooked) return
   wb.splicer.wbEntLookupHooked = true
+  const ENT_FULL_RE = /\b_(?:e|k)\d+\b/g
+  const ENT_STREAM_RE = /\b_(?:e|k)\d+(?=\D)/g
   const prevRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
   wb.splicer.restoreHandlesInString = function entAwareRestore(str, opts) {
-    const out = prevRestore(str, opts)
-    if (Boolean(opts && opts.maskSecrets) || !wb.enterpriseDlp) return out
-    return String(out || '').replace(/\b_k\d+\b/g, (h) => {
-      const found = wb.enterpriseDlp.lookupPiiHandle(h)
-      return typeof found === 'string' ? found : h
-    })
+    if (Boolean(opts && opts.maskSecrets)) return prevRestore(str, opts)
+    let stage = String(str || '')
+    if (wb.enterpriseDlp && typeof wb.enterpriseDlp.lookupPiiHandle === 'function') {
+      const activeRe = Boolean(opts && opts.streamSafe) ? ENT_STREAM_RE : ENT_FULL_RE
+      stage = stage.replace(activeRe, (h) => {
+        const found = wb.enterpriseDlp.lookupPiiHandle(h)
+        return typeof found === 'string' ? found : h
+      })
+    }
+    return prevRestore(stage, opts)
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

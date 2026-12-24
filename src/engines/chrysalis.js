@@ -477,7 +477,10 @@ void function initWaterbrrChrysalis(root) {
       let laterIdx = cIdx + 1
       while (laterIdx < codeEntries.length) {
         const nxt = codeEntries[laterIdx]
-        if (cur.lang === nxt.lang && cur.body === nxt.body) {
+        const sameLang = !cur.lang || !nxt.lang || cur.lang === nxt.lang
+        const sameSig = Boolean(cur.sig && nxt.sig && cur.sig === nxt.sig)
+        const highOverlap = !cur.sig && !nxt.sig && cur.idents.size >= 5 && nxt.idents.size >= 5 && setOverlapCoeff(cur.idents, nxt.idents) >= 0.78
+        if (sameLang && (cur.body === nxt.body || sameSig || highOverlap)) {
           superseded = true
           break
         }

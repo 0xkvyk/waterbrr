@@ -3,16 +3,51 @@ void function initWaterbrrPdfEngine(root) {
   root.Waterbrr = root.Waterbrr || {}
 
   const MAX_PDF_INFLATED = 26214400
+  const MAX_SINGLE_STREAM_INFLATED = 8388608
+  const MAX_PDF_STREAMS = 2000
+  const MAX_EMBEDDED_JPEGS = 16
 
-  async function inflatePdfStream(compBytes) {
-    if (typeof DecompressionStream === 'undefined') return null
+  async function readCappedStreamBytes(readable, maxBytes) {
+    const reader = readable.getReader()
+    const chunks = []
+    let total = 0
+    try {
+      while (true) {
+        const step = await reader.read()
+        if (step.done) break
+        const val = step.value
+        if (val && val.byteLength) {
+          total += val.byteLength
+          if (total > maxBytes) {
+            try { await reader.cancel() } catch (e) {}
+            return { bytes: null, overflow: true }
+          }
+          chunks.push(val)
+        }
+      }
+    } finally {
+      try { reader.releaseLock() } catch (e) {}
+    }
+    const out = new Uint8Array(total)
+    let off = 0
+    for (const c of chunks) {
+      out.set(c, off)
+      off += c.byteLength
+    }
+    return { bytes: out, overflow: false }
+  }
+
+  async function inflatePdfStream(compBytes, maxBytes) {
+    if (typeof DecompressionStream === 'undefined') return { bytes: null, overflow: false }
+    const cap = maxBytes || MAX_SINGLE_STREAM_INFLATED
     const tryFmt = async (fmt) => {
       const ds = new DecompressionStream(fmt)
       const st = new Blob([compBytes]).stream().pipeThrough(ds)
-      const ab = await new Response(st).arrayBuffer()
-      return new Uint8Array(ab)
+      return readCappedStreamBytes(st, cap)
     }
-    return tryFmt('deflate').catch(() => tryFmt('deflate-raw')).catch(() => null)
+    return tryFmt('deflate')
+      .catch(() => tryFmt('deflate-raw'))
+      .catch(() => ({ bytes: null, overflow: false }))
   }
 
   function decodePdfLiteral(lit) {
@@ -217,7 +252,7 @@ void function initWaterbrrPdfEngine(root) {
     const blobs = []
     const dctRe = /\/DCTDecode\b[\s\S]{0,240}?stream\r?\n/g
     let dm = null
-    while ((dm = dctRe.exec(latin)) !== null && blobs.length < 4) {
+    while ((dm = dctRe.exec(latin)) !== null && blobs.length < MAX_EMBEDDED_JPEGS) {
       const startIdx = dm.index + dm.at(0).length
       const endIdx = latin.indexOf('endstream', startIdx)
       if (endIdx > startIdx + 64) {
@@ -237,7 +272,7 @@ void function initWaterbrrPdfEngine(root) {
     const u8 = new Uint8Array(arrayBuf)
     const latin = new TextDecoder('latin1').decode(u8)
     if (/\/Encrypt\b/.test(latin)) {
-      return { encrypted: true, scannedUnverified: false, text: '', scanBlobs: [] }
+      return { encrypted: true, scannedUnverified: false, truncatedUnverified: false, imageCount: 0, text: '', scanBlobs: [] }
     }
 
     const imgHits = latin.match(/\/Subtype\s*\/Image\b/g)
@@ -252,23 +287,36 @@ void function initWaterbrrPdfEngine(root) {
     let sm = null
     let streamCount = 0
     let totalBytes = 0
+    let truncatedUnverified = false
 
-    while ((sm = streamRe.exec(latin)) !== null && streamCount < 80) {
+    while ((sm = streamRe.exec(latin)) !== null) {
       const sStart = sm.index + sm.at(0).length
       const endPos = latin.indexOf('endstream', sStart)
       if (endPos === -1) break
       const dictWin = latin.slice(Math.max(0, sm.index - 320), sm.index)
       if (/\/FlateDecode\b/.test(dictWin) && !/\/Subtype\s*\/Image\b|\/DCTDecode\b/.test(dictWin)) {
+        if (streamCount >= MAX_PDF_STREAMS) {
+          truncatedUnverified = true
+          break
+        }
         streamCount += 1
         let sEnd = endPos
         if (latin.charAt(sEnd - 1) === '\n') sEnd -= 1
         if (latin.charAt(sEnd - 1) === '\r') sEnd -= 1
         const compSlice = u8.subarray(sStart, sEnd)
-        const infBytes = await inflatePdfStream(compSlice)
-        if (infBytes) {
-          totalBytes += infBytes.byteLength
-          if (totalBytes > MAX_PDF_INFLATED) break
-          const infLatin = new TextDecoder('latin1').decode(infBytes)
+        const remainingCap = Math.max(1024, MAX_PDF_INFLATED - totalBytes)
+        const infRes = await inflatePdfStream(compSlice, Math.min(MAX_SINGLE_STREAM_INFLATED, remainingCap))
+        if (infRes.overflow) {
+          truncatedUnverified = true
+          break
+        }
+        if (infRes.bytes) {
+          totalBytes += infRes.bytes.byteLength
+          if (totalBytes > MAX_PDF_INFLATED) {
+            truncatedUnverified = true
+            break
+          }
+          const infLatin = new TextDecoder('latin1').decode(infRes.bytes)
           parseToUnicodeCmap(infLatin, cmapState)
           inflatedStrings.push(infLatin)
         }
@@ -291,6 +339,7 @@ void function initWaterbrrPdfEngine(root) {
     return {
       encrypted: false,
       scannedUnverified,
+      truncatedUnverified,
       imageCount,
       scanBlobs,
       text: fullText

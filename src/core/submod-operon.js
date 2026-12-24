@@ -861,7 +861,9 @@ void function initSubModOperon(root) {
     }
 
     for (const bs of bodySents) {
-      if (!bs.inv.isNormativeRule && !bs.inv.hasNegation && !bs.inv.hasStrictModal && !bs.inv.nums.length && !bs.inv.codes.length) continue
+      const hardRule = bs.inv.isNormativeRule || bs.inv.hasStrictModal || (bs.inv.hasNegation && (isBroadQuery || bs.hasAnyQHit || bs.inv.nums.length > 0))
+      if (!hardRule) continue
+      if (mode !== 'safe' && isRedundantConstraintClone(bs, lockedSents, stemCache)) continue
       bs.locked = true
       bs.keep = true
       lockedSents.push(bs)

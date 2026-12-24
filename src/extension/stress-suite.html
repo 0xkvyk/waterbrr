@@ -1,74 +1,286 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>waterbrr | 1,000-Test Live Monte Carlo Audit</title>
-<link rel="stylesheet" href="stress-suite.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>waterbrr v1.2 · 1,500-Test Differential V8 Audit</title>
+  <style>
+    *[hidden] { display: none !important; }
+    :root {
+      color-scheme: dark;
+      --bg: #05080f;
+      --card: #0b111e;
+      --field: #04070d;
+      --line: rgba(255, 255, 255, 0.08);
+      --mint: #2dd4bf;
+      --sky: #38bdf8;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --text: #f1f5f9;
+      --muted: #8b9bb4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(900px 360px at 50% -120px, rgba(45, 212, 191, 0.10), transparent 70%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+      padding: 24px;
+    }
+    .wrap {
+      max-width: 1300px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--mint);
+    }
+    h1 {
+      margin: 4px 0 6px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      max-width: 1020px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tier-group {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      gap: 3px;
+    }
+    .tier-btn, .seed-btn, .compare-btn, .copy-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 7px;
+      border: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tier-btn {
+      background: transparent;
+      color: var(--muted);
+    }
+    .tier-btn.is-active {
+      background: rgba(56, 189, 248, 0.18);
+      color: #ffffff;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.38);
+    }
+    .compare-btn {
+      background: rgba(45, 212, 191, 0.14);
+      border: 1px solid rgba(45, 212, 191, 0.42);
+      color: var(--mint);
+      font-weight: 700;
+    }
+    .compare-btn:hover { background: rgba(45, 212, 191, 0.22); }
+    .seed-btn {
+      background: var(--card);
+      border: 1px solid var(--line);
+      color: #e2e8f0;
+    }
+    .seed-btn:hover { border-color: rgba(56, 189, 248, 0.45); }
+    .copy-btn {
+      background: linear-gradient(135deg, #2dd4bf, #38bdf8);
+      color: #03131a;
+      font-weight: 700;
+    }
+    .banner {
+      padding: 12px 15px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      border: 1px solid var(--line);
+      background: var(--card);
+      font-variant-numeric: tabular-nums;
+    }
+    .banner.is-running { border-color: rgba(56, 189, 248, 0.4); color: var(--sky); }
+    .banner.is-pass { border-color: rgba(45, 212, 191, 0.45); background: rgba(45, 212, 191, 0.09); color: var(--mint); }
+    .banner.is-fail { border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.1); color: var(--red); }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .kpi-label {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+    }
+    .kpi-val.accent { color: var(--mint); }
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .section-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    th, td {
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td.pass-cell { color: var(--mint); font-weight: 700; }
+    td.fail-cell { color: var(--red); font-weight: 700; }
+    td.delta-cell { color: var(--sky); font-weight: 700; }
+    tr.is-diff-suite td:first-child { color: #fde68a; font-weight: 600; }
+    textarea {
+      width: 100%;
+      min-height: 240px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--field);
+      color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      padding: 12px;
+      resize: vertical;
+    }
+  </style>
 </head>
 <body>
-<main>
-  <header class="hero">
+  <div class="wrap">
     <div>
-      <span class="eyebrow">WATERBRR v1.0 &middot; LIVE V8 MONTE CARLO HARNESS</span>
-      <h1>1,000-Test Randomized Engine Audit</h1>
-      <p>Zero hardcoded numbers. Procedurally generates 1,000 fresh randomized inputs across all 7 live engines + 60 adversarial hands-off safety guards in real Chrome V8 and verifies mathematical, factual, and zero-leak invariants.</p>
+      <div class="eyebrow">WATERBRR v1.2 · ZERO-FALLBACK DIFFERENTIAL V8 HARNESS</div>
+      <h1>1,500-Test Live Engine, DLP &amp; Tier-Delta Audit</h1>
+      <p class="sub">Zero hardcoded numbers, zero fallbacks. Runs all 1,200 baseline engine/DLP/guard tests PLUS 300 dedicated Balanced-vs-Max differential stress cases (wide 10-column JSON projection, wide 9-column Pipe/TSV projection, and multi-paragraph telegraphic briefings).</p>
     </div>
-  </header>
 
-  <section class="toolbar card">
-    <div class="ctrl-group">
-      <label for="mode-select">Tier</label>
-      <select id="mode-select">
-        <option value="balanced" selected>Balanced (Default)</option>
-        <option value="max">Max Cut</option>
-        <option value="safe">Safe (JSON Only)</option>
-      </select>
+    <div class="toolbar">
+      <div class="tier-group" role="radiogroup" aria-label="Optimization tier">
+        <button class="tier-btn is-active" data-tier="balanced" type="button">Balanced (Default)</button>
+        <button class="tier-btn" data-tier="max" type="button">Max Cut</button>
+        <button class="tier-btn" data-tier="safe" type="button">Safe (Lossless + DLP)</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="compare-all-btn" class="compare-btn" type="button">Compare All 3 Tiers Live (4,500 Runs)</button>
+        <button id="new-seed-btn" class="seed-btn" type="button">Run New Random Seed</button>
+        <button id="copy-md-btn" class="copy-btn" type="button">Copy Markdown Report</button>
+      </div>
     </div>
-    <div class="ctrl-group">
-      <label for="seed-input">PRNG Seed</label>
-      <input id="seed-input" type="number" value="20261223">
-    </div>
-    <div class="btn-group">
-      <button id="run-random" class="btn-primary" type="button">Run New Random 1,000</button>
-      <button id="run-seeded" class="btn-secondary" type="button">Re-Run Current Seed</button>
-      <button id="copy-report" class="btn-secondary" type="button" disabled>Copy Markdown Audit Report</button>
-    </div>
-  </section>
 
-  <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
-  <div id="status-banner" class="banner" role="status">Initializing live engines...</div>
+    <div id="status-banner" class="banner is-running">Initializing 1,500-test zero-fallback V8 audit...</div>
 
-  <section id="summary-grid" class="kpi-grid" hidden>
-    <div class="kpi-card">
-      <div class="kpi-label">INVARIANT PASS RATE</div>
-      <div id="m-pass" class="kpi-val">-</div>
-      <div class="kpi-sub">Monotonicity + Recall + Zero-Leak</div>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">INVARIANT PASS RATE</div>
+        <div id="kpi-pass" class="kpi-val">Running...</div>
+        <div id="kpi-pass-sub" class="kpi-sub">Monotonicity + Recall + Zero-Leak</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">NET TOKENS SAVED</div>
+        <div id="kpi-saved" class="kpi-val accent">Running...</div>
+        <div id="kpi-saved-sub" class="kpi-sub">Live measured across 1,500 runs</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">TOKEN REDUCTION %</div>
+        <div id="kpi-pct" class="kpi-val">Running...</div>
+        <div id="kpi-pct-sub" class="kpi-sub">1,400 active + 100 negative guards</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">EXECUTION LATENCY</div>
+        <div id="kpi-lat" class="kpi-val">Running...</div>
+        <div id="kpi-lat-sub" class="kpi-sub">Computing P50 / P95...</div>
+      </div>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">NET TOKENS SAVED</div>
-      <div id="m-saved" class="kpi-val accent-cyan">-</div>
-      <div class="kpi-sub">Live measured across 1,000 runs</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">TOKEN REDUCTION %</div>
-      <div id="m-pct" class="kpi-val accent-mint">-</div>
-      <div class="kpi-sub">940 compressible + 60 negative guards</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">EXECUTION LATENCY</div>
-      <div id="m-lat" class="kpi-val">-</div>
-      <div id="m-lat-sub" class="kpi-sub">-</div>
-    </div>
-  </section>
 
-  <section class="card">
-    <h2>Per-Engine Breakdown (Live Computed)</h2>
-    <div class="table-wrap">
+    <section id="compare-section" class="section-card" hidden>
+      <div class="section-head">
+        <h2>Live 3-Tier Side-by-Side Delta Matrix (Same Seed · Zero Fallbacks)</h2>
+      </div>
       <table>
         <thead>
           <tr>
-            <th>Engine Suite</th>
+            <th>Suite</th>
+            <th>Input Tok</th>
+            <th>Safe Saved (%)</th>
+            <th>Balanced Saved (%)</th>
+            <th>Max Cut Saved (%)</th>
+            <th>Max Extra Cut vs Balanced</th>
+          </tr>
+        </thead>
+        <tbody id="compare-tbody"></tbody>
+      </table>
+    </section>
+
+    <section class="section-card">
+      <div class="section-head">
+        <h2>Per-Engine &amp; Differential Suite Breakdown (14 Suites · 1,500 Cases)</h2>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Engine / DLP / Differential Suite</th>
             <th>Passed</th>
             <th>Input Tokens</th>
             <th>Output Tokens</th>
@@ -78,35 +290,31 @@
         </thead>
         <tbody id="suite-tbody"></tbody>
       </table>
-    </div>
-  </section>
+    </section>
 
-  <section id="failure-wrap" class="card fail-section" hidden>
-    <h2>Detected Invariant Failures</h2>
-    <div id="failure-list"></div>
-  </section>
+    <section class="section-card">
+      <div class="section-head">
+        <h2>Raw Markdown Audit Report (Copy &amp; Paste into Chat to Critique)</h2>
+      </div>
+      <textarea id="md-report" readonly spellcheck="false" placeholder="Generating live Markdown audit report..."></textarea>
+    </section>
+  </div>
 
-  <section class="card">
-    <h2>Raw Markdown Audit Report (Copy &amp; Paste into Chat to Critique)</h2>
-    <textarea id="report-markdown" rows="15" readonly spellcheck="false"></textarea>
-  </section>
-</main>
-
-<script src="../core/tokenizer.js"></script>
-<script src="../core/pdf-dlp-engine.js"></script>
-<script src="../core/enterprise-dlp.js"></script>
-<script src="../core/vault.js"></script>
-<script src="../core/router.js"></script>
-<script src="../core/submod-operon.js"></script>
-<script src="../engines/xylem.js"></script>
-<script src="../engines/chromamorph.js"></script>
-<script src="../core/lossless-pack.js"></script>
-<script src="../engines/pruner.js"></script>
-<script src="../engines/splicer.js"></script>
-<script src="../engines/differ.js"></script>
-<script src="../engines/chrysalis.js"></script>
-<script src="../engines/imagepack.js"></script>
-<script src="../core/private-redact.js"></script>
-<script src="stress-suite.js"></script>
+  <script src="../core/tokenizer.js"></script>
+  <script src="../core/pdf-dlp-engine.js"></script>
+  <script src="../core/enterprise-dlp.js"></script>
+  <script src="../core/private-redact.js"></script>
+  <script src="../core/vault.js"></script>
+  <script src="../core/router.js"></script>
+  <script src="../core/submod-operon.js"></script>
+  <script src="../engines/xylem.js"></script>
+  <script src="../engines/chromamorph.js"></script>
+  <script src="../core/lossless-pack.js"></script>
+  <script src="../engines/pruner.js"></script>
+  <script src="../engines/splicer.js"></script>
+  <script src="../engines/differ.js"></script>
+  <script src="../engines/chrysalis.js"></script>
+  <script src="../engines/imagepack.js"></script>
+  <script src="stress-suite.js"></script>
 </body>
 </html>

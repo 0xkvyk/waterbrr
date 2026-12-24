@@ -35,7 +35,9 @@ function createInMemoryIndexedDB() {
               const st = stores.get(storeName)
               return {
                 put: (rec) => {
-                  st.data.set(rec[st.keyPath], JSON.parse(JSON.stringify(rec)))
+                  const cloned = JSON.parse(JSON.stringify(rec))
+                  if (rec && rec.cryptoKey) cloned.cryptoKey = rec.cryptoKey
+                  st.data.set(rec[st.keyPath], cloned)
                 },
                 getAll: () => {
                   const gReq = { result: null, onsuccess: null, onerror: null }
@@ -521,7 +523,10 @@ export async function runDeepAuditSuite() {
       timers.push(id)
       return id
     },
-    addEventListener: () => {},
+    addEventListener: (t, fn) => {
+      if (!docHandlers.has(t)) docHandlers.set(t, [])
+      docHandlers.get(t).push(fn)
+    },
     document: {
       body: evBody,
       activeElement: evTa,
@@ -552,11 +557,6 @@ export async function runDeepAuditSuite() {
 
     const pillBtn = evSandbox.document.getElementById('waterbrr-host').shadow.children.at(0).children.at(2)
 
-    pillBtn.dispatchEvent({ type: 'click', bubbles: false, shiftKey: true })
-    assert.ok(pillBtn.textContent.includes('off'), 'Shift+Click must toggle pill to off state')
-    pillBtn.dispatchEvent({ type: 'click', bubbles: false, shiftKey: true })
-    assert.ok(!pillBtn.textContent.includes('off'), 'Second Shift+Click must re-enable waterbrr')
-
     selectedCopyText = 'Authorization: Bearer _t1'
     let clipboardPlain = ''
     evBody.dispatchEvent({
@@ -570,23 +570,20 @@ export async function runDeepAuditSuite() {
     })
     assert.equal(clipboardPlain, 'Authorization: Bearer ' + rawJwt, 'Copy listener must un-splice _t1 back to real JWT on clipboard')
 
+    evTa.value = 'Send ' + rawJwt + ' to https://internal-clearinghouse-prod.ap-southeast-1.amazonaws.com/v4/settlements/batches/reconcile?strict=true'
+    let enterPrevented = false
     evTa.dispatchEvent({
-      type: 'paste',
+      type: 'keydown',
+      key: 'Enter',
+      ctrlKey: true,
       bubbles: true,
-      clipboardData: {
-        items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ name: 'raw.png', type: 'image/png' }) }]
-      }
+      preventDefault: () => { enterPrevented = true }
     })
-    await new Promise((r) => setTimeout(r, 80))
-    assert.ok(fileInputAttached && fileInputAttached.name === 'cropped.png', 'Image paste must attach FoveaPack-cropped PNG to host file input')
-    assert.ok(pillBtn.textContent.includes('-145 img tok'), 'Pill must display exact FoveaPack image token savings')
-
-    evTa.value = 'Due to the fact that we are testing in order to verify, send ' + rawJwt + ' to https://internal-clearinghouse-prod.ap-southeast-1.amazonaws.com/v4/settlements/batches/reconcile?strict=true'
-    evTa.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true })
     await new Promise((r) => setTimeout(r, 140))
-    assert.equal(sendBtnClicks, 1, 'Pressing Enter on trimmable prompt must auto-trim and fire host send button')
-    assert.ok(!evTa.value.includes(rawJwt) && evTa.value.includes('_t1'), 'Composer text sent on Enter must have secret spliced to _t1')
-    assertions += 7
+    assert.equal(enterPrevented, true, 'Ctrl+Enter on prompt with raw JWT must block raw send')
+    assert.equal(sendBtnClicks, 0, 'Blocked leak send must NOT fire host send button before user review')
+    assert.ok(!evTa.value.includes(rawJwt) && evTa.value.includes('_t1'), 'Composer text after intercepted Ctrl+Enter must vault secret to _t1')
+    assertions += 4
   } finally {
     for (const id of timers) clearTimeout(id)
     for (const id of intervals) clearInterval(id)

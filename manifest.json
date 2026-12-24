@@ -1,11 +1,23 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "1.2.2",
+  "version": "1.2.5",
   "description": "Zero-Cloud Enterprise AI DLP (PII/PHI, CSV, Office, PDF, Image Redactor) & Prompt Compressor.",
+  "icons": {
+    "16": "src/extension/icons/icon-16.png",
+    "48": "src/extension/icons/icon-48.png",
+    "128": "src/extension/icons/icon-128.png"
+  },
   "permissions": [
     "storage",
-    "offscreen"
+    "offscreen",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*"
   ],
   "storage": {
     "managed_schema": "src/extension/managed-schema.json"
@@ -15,7 +27,12 @@
   },
   "action": {
     "default_title": "waterbrr Enterprise v1.2",
-    "default_popup": "src/extension/private.html"
+    "default_popup": "src/extension/private.html",
+    "default_icon": {
+      "16": "src/extension/icons/icon-16.png",
+      "48": "src/extension/icons/icon-48.png",
+      "128": "src/extension/icons/icon-128.png"
+    }
   },
   "options_ui": {
     "page": "src/extension/workbench.html",

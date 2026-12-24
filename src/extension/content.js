@@ -1,6 +1,23 @@
 void function initWaterbrrEnterpriseV12Hud(root) {
   if (!root || typeof document === 'undefined') return
-  if (document.getElementById('waterbrr-host')) return
+  if (root.__wbLiveHudMountedV125) return
+  root.__wbLiveHudMountedV125 = true
+
+  const INSTANCE_ID = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 8)
+  if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+    document.documentElement.setAttribute('data-wb-active-instance', INSTANCE_ID)
+  }
+  if (typeof CustomEvent === 'function' && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('wb-supersede-instance', { detail: INSTANCE_ID })) } catch (e) {}
+  }
+  if (typeof document.querySelectorAll === 'function') {
+    for (const oldEl of Array.from(document.querySelectorAll('#waterbrr-host'))) {
+      if (oldEl && typeof oldEl.remove === 'function') oldEl.remove()
+    }
+  } else {
+    const staleHost = document.getElementById('waterbrr-host')
+    if (staleHost && typeof staleHost.remove === 'function') staleHost.remove()
+  }
 
   const DOT = ' \u00B7 '
   const ARROW = ' \u2192 '
@@ -17,6 +34,10 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   const approvedFiles = new WeakSet()
 
   const state = {
+    destroyed: false,
+    pollTimerId: null,
+    domObs: null,
+    armObs: null,
     enabled: true,
     compressionMode: 'balanced',
     maskSecretsInDom: true,
@@ -37,8 +58,10 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     studioBoxes: [],
     dragStart: null,
     webCleanTimer: null,
+    isArmedForWire: false,
     isInternalWrite: false,
     lastSeenHref: location.href,
+    hostEl: null,
     bar: null,
     auxBar: null,
     fileModal: null,
@@ -115,15 +138,26 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (!tok || !Array.isArray(tok.STRUCTURED_SPLICE_RULES)) {
       return { text: input, map: new Map() }
     }
+    const v = wb.vault
     const map = new Map()
     const counters = {}
     const alloc = (prefix, rawVal) => {
+      if (v && typeof v.findExistingHandle === 'function') {
+        const already = v.findExistingHandle(rawVal)
+        if (already) return already
+      }
       for (const pair of map.entries()) {
         if (pair.at(1) === rawVal) return pair.at(0)
       }
-      const nextN = (counters[prefix] || 0) + 1
-      counters[prefix] = nextN
-      const h = '_' + prefix + nextN
+      if (typeof counters[prefix] !== 'number') {
+        counters[prefix] = (v && typeof v.nextIndex === 'function') ? (v.nextIndex(prefix) - 1) : 0
+      }
+      counters[prefix] += 1
+      let h = '_' + prefix + counters[prefix]
+      while (input.includes(h)) {
+        counters[prefix] += 1
+        h = '_' + prefix + counters[prefix]
+      }
       map.set(h, rawVal)
       return h
     }
@@ -281,14 +315,19 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     const hasAnySecretHandle = totalSens > 0 || SECRET_HANDLE_TEST_RE.test(working)
     if (ANY_HANDLE_RE.test(working)) {
       const withContract = working.startsWith('[Handles _') ? working : (CONTRACT_HEADER + '\n' + working)
-      const expanded = (commitVault && wb.splicer && typeof wb.splicer.restoreHandlesInString === 'function')
-        ? wb.splicer.restoreHandlesInString(working)
-        : expandPreviewMap(working, previewMap)
-      if (hasAnySecretHandle || estTok(withContract) < estTok(expanded)) {
+      if (hasAnySecretHandle) {
         working = withContract
-        if (label === 'trimmed') label = hasAnySecretHandle ? 'vaulted' : 'spliced'
+        if (label === 'trimmed') label = 'vaulted'
       } else {
-        working = expanded
+        const expanded = (commitVault && wb.splicer && typeof wb.splicer.restoreHandlesInString === 'function')
+          ? wb.splicer.restoreHandlesInString(working)
+          : expandPreviewMap(working, previewMap)
+        if (estTok(withContract) < estTok(expanded)) {
+          working = withContract
+          if (label === 'trimmed') label = 'spliced'
+        } else {
+          working = expanded
+        }
       }
     }
 
@@ -338,14 +377,78 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
   }
 
+  function isExtensionAliveAndCurrent() {
+    if (state.destroyed) return false
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && !chrome.runtime.id) {
+        teardownInstance()
+        return false
+      }
+    } catch (e) {
+      teardownInstance()
+      return false
+    }
+    const de = document.documentElement
+    if (de && typeof de.getAttribute === 'function') {
+      const curOwner = de.getAttribute('data-wb-active-instance')
+      if (curOwner && curOwner !== INSTANCE_ID) {
+        teardownInstance()
+        return false
+      }
+    }
+    return true
+  }
+
+  function teardownInstance() {
+    if (state.destroyed) return
+    state.destroyed = true
+    state.isArmedForWire = false
+    if (state.pollTimerId !== null) {
+      clearInterval(state.pollTimerId)
+      state.pollTimerId = null
+    }
+    clearTimeout(state.webCleanTimer)
+    if (state.domObs) {
+      try { state.domObs.disconnect() } catch (e) {}
+      state.domObs = null
+    }
+    if (state.armObs) {
+      try { state.armObs.disconnect() } catch (e) {}
+      state.armObs = null
+    }
+    if (state.hostEl && typeof state.hostEl.remove === 'function') {
+      try { state.hostEl.remove() } catch (e) {}
+    }
+    state.hostEl = null
+  }
+
+  function ensureHostAttached() {
+    if (!isExtensionAliveAndCurrent() || !state.hostEl) return
+    if (!state.hostEl.isConnected) {
+      const parentTarget = document.body || document.documentElement
+      if (parentTarget && typeof parentTarget.appendChild === 'function') {
+        parentTarget.appendChild(state.hostEl)
+      }
+    }
+  }
+
   function renderPill() {
-    if (!state.pill || !state.bar) return
+    if (!isExtensionAliveAndCurrent() || !state.pill || !state.bar) return
+    ensureHostAttached()
     syncRoute()
 
     if (!state.enabled) {
-      state.bar.style.display = 'none'
+      state.bar.style.display = 'flex'
+      if (state.undoBtn) state.undoBtn.style.display = 'none'
+      if (state.compactBtn) state.compactBtn.style.display = 'none'
       if (state.auxBar) state.auxBar.style.display = 'none'
       if (state.fileModal) state.fileModal.style.display = 'none'
+      syncArmedAttribute(false)
+      state.pill.textContent = 'waterbrr' + DOT + 'paused (click to enable)'
+      state.pill.style.backgroundColor = 'rgba(15, 23, 42, 0.78)'
+      state.pill.style.color = '#94a3b8'
+      state.pill.style.borderColor = 'rgba(148, 163, 184, 0.22)'
+      state.pill.style.opacity = '0.72'
       return
     }
 
@@ -565,11 +668,15 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   }
 
   function syncArmedAttribute(isArmed) {
+    const shouldArm = Boolean(isArmed && state.enabled && state.dlpAutoBlock)
+    state.isArmedForWire = shouldArm
     const de = document.documentElement
     if (!de) return
-    if (isArmed && state.enabled && state.dlpAutoBlock) {
-      de.setAttribute('data-wb-dlp-armed', '1')
-    } else {
+    if (shouldArm) {
+      if (de.getAttribute('data-wb-dlp-armed') !== '1') {
+        de.setAttribute('data-wb-dlp-armed', '1')
+      }
+    } else if (de.hasAttribute('data-wb-dlp-armed')) {
       de.removeAttribute('data-wb-dlp-armed')
     }
   }
@@ -598,12 +705,12 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   }
 
   function checkAndBlockRawSecretSend(e) {
+    if (!isExtensionAliveAndCurrent()) return false
     if (!state.enabled || !state.dlpAutoBlock || state.isInternalWrite) return false
     if (Date.now() < state.dlpBlockingUntil) {
       e.preventDefault()
       e.stopPropagation()
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
-    if (e && e.type === 'drop') clearHostDragOverlay(origDropTarget)
       return true
     }
     const wb = root.Waterbrr || {}
@@ -623,7 +730,6 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     e.preventDefault()
     e.stopPropagation()
     if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
-    if (e && e.type === 'drop') clearHostDragOverlay(origDropTarget)
     trimNow({ fromAutoIntercept: true })
     return true
   }
@@ -659,7 +765,15 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (!f) return
     approvedFiles.add(f)
     const fp = getFileFingerprint(f)
-    if (fp) approvedFingerprints.set(fp, Date.now() + 8000)
+    const expTs = Date.now() + 10000
+    if (fp) {
+      approvedFingerprints.set(fp, expTs)
+      const de = document.documentElement
+      if (de && typeof de.setAttribute === 'function') {
+        de.setAttribute('data-wb-approved-fp', fp)
+        de.setAttribute('data-wb-approved-exp', String(expTs))
+      }
+    }
   }
 
   function isApprovedFileObj(f) {
@@ -669,6 +783,12 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     const exp = fp ? approvedFingerprints.get(fp) : 0
     if (exp && Date.now() < exp) return true
     if (exp) approvedFingerprints.delete(fp)
+    const de = document.documentElement
+    if (fp && de && typeof de.getAttribute === 'function') {
+      const domFp = de.getAttribute('data-wb-approved-fp')
+      const domExp = Number(de.getAttribute('data-wb-approved-exp') || 0)
+      if (domFp === fp && Date.now() < domExp) return true
+    }
     return false
   }
 
@@ -769,7 +889,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     const cvs = state.studioCanvas
     const bmp = state.studioImg
     if (!cvs || !bmp) return
-    const ctx = cvs.getContext('2d')
+    const ctx = cvs.getContext('2d', { willReadFrequently: true })
     ctx.clearRect(0, 0, cvs.width, cvs.height)
     ctx.drawImage(bmp, 0, 0, cvs.width, cvs.height)
     ctx.fillStyle = '#0f172a'
@@ -804,7 +924,13 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     redrawStudioCanvas(null)
     const burnedBlob = await new Promise((resolve) => cvs.toBlob(resolve, 'image/png'))
     const cleanName = String(baseName || 'image').replace(/\.[^.]+$/, '') + '_redacted.png'
-    return new File([burnedBlob], cleanName, { type: 'image/png' })
+    const baseFile = new File([burnedBlob], cleanName, { type: 'image/png' })
+    const ip = root.Waterbrr && root.Waterbrr.imagepack
+    if (state.compressionMode !== 'safe' && ip && typeof ip.optimizeImageFile === 'function') {
+      const opt = await ip.optimizeImageFile(baseFile, { mode: state.compressionMode }).catch(() => null)
+      if (opt && opt.changed && opt.file) return opt.file
+    }
+    return baseFile
   }
 
   async function showFileHoldModal(holdData) {
@@ -841,15 +967,17 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     const n = String(fileObj && fileObj.name ? fileObj.name : '').toLowerCase()
     const m = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
     return (
-      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|docx|xlsx|pptx|pdf|png|jpe?g|webp)$/i.test(n) ||
+      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|pem|key|crt|cer|eml|rtf|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|webp|gif|bmp|zip|7z|rar|tar|gz|tgz|bz2|xz|doc|xls|ppt|msg|sqlite|sqlite3|db|parquet|pfx|p12|kdbx)$/i.test(n) ||
       m.startsWith('text/') ||
       m.startsWith('image/') ||
       m === 'application/json' ||
-      m === 'application/pdf'
+      m === 'application/pdf' ||
+      /^(?:application\/(?:zip|x-zip-compressed|x-7z-compressed|x-rar-compressed|x-tar|gzip|msword|vnd\.ms-excel|vnd\.ms-powerpoint))$/i.test(m)
     )
   }
 
   function interceptFileUploadVector(e, rawFileList, inputEl) {
+    if (!isExtensionAliveAndCurrent()) return false
     const origDropTarget = (e && e.target instanceof Element) ? e.target : null
     if (!state.enabled || !state.fileDlpEnabled || state.isDispatchingApproved) return false
     const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
@@ -910,7 +1038,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
       state.lastNote = ''
       if (!anyBlocked) {
-        dispatchFileListToTarget(sanitizedList, inputEl)
+        dispatchFileListToTarget(sanitizedList, inputEl, origDropTarget)
         renderPill()
         return
       }
@@ -965,9 +1093,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   }
 
   function mount() {
-    if (document.getElementById('waterbrr-host')) return
+    const prev = document.getElementById('waterbrr-host')
+    if (prev && typeof prev.remove === 'function') prev.remove()
     const host = document.createElement('div')
     host.id = 'waterbrr-host'
+    state.hostEl = host
     const shadow = host.attachShadow({ mode: 'closed' })
 
     const bar = document.createElement('div')
@@ -1035,6 +1165,13 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     pill.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
+      if (!state.enabled) {
+        state.enabled = true
+        state.lastNote = 'Active'
+        setPrefs({ enabled: true })
+        renderPill()
+        return
+      }
       trimNow({ fromAutoIntercept: false })
     })
 
@@ -1371,7 +1508,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     shadow.appendChild(bar)
     shadow.appendChild(auxBar)
     shadow.appendChild(fileModal)
-    document.body.appendChild(host)
+    const mountTarget = document.body || document.documentElement
+    mountTarget.appendChild(host)
+    renderPill()
 
     if (root.Waterbrr.vault && typeof root.Waterbrr.vault.hydrateFromVault === 'function') {
       root.Waterbrr.vault.hydrateFromVault().then(() => {
@@ -1455,7 +1594,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
 
     document.addEventListener('input', (e) => {
-      if (state.isInternalWrite) return
+      if (!isExtensionAliveAndCurrent() || state.isInternalWrite) return
       if (e && e.target) root.Waterbrr.adapters.trackEditableTarget(e.target)
       state.undoRaw = null
       state.appliedSnapshot = ''
@@ -1479,6 +1618,13 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         if (interceptFileUploadVector(e, e.clipboardData.files, null)) return
       }
       state.bypassDlpSnapshot = ''
+      if (state.enabled && state.dlpAutoBlock && e && e.clipboardData && typeof e.clipboardData.getData === 'function') {
+        const quickPlain = e.clipboardData.getData('text/plain') || ''
+        if (quickPlain && quickPlain.trim()) {
+          const pasteSens = scanPromptSensitiveItems(quickPlain, false)
+          if (pasteSens.totalSensitive > 0) syncArmedAttribute(true)
+        }
+      }
       if (state.enabled && e && e.clipboardData && typeof e.clipboardData.getData === 'function' && root.Waterbrr.xylem) {
         const htmlClip = e.clipboardData.getData('text/html') || ''
         const plainClip = e.clipboardData.getData('text/plain') || ''
@@ -1505,8 +1651,84 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       setTimeout(renderPill, 140)
     }
 
+    const flashCopyRestoredNote = () => {
+      state.lastNote = 'Copied & restored handles'
+      renderPill()
+      setTimeout(() => {
+        if (state.lastNote === 'Copied & restored handles') {
+          state.lastNote = ''
+          renderPill()
+        }
+      }, 1600)
+    }
+
+    const onCopyRehydrate = (e) => {
+      if (!isExtensionAliveAndCurrent() || !state.enabled) return
+      const sp = root.Waterbrr && root.Waterbrr.splicer
+      if (!sp || typeof sp.restoreHandlesInString !== 'function') return
+      const sel = typeof root.getSelection === 'function'
+        ? root.getSelection()
+        : (typeof document.getSelection === 'function' ? document.getSelection() : null)
+      let rawSel = sel ? String(sel.toString() || '') : ''
+      if (!rawSel && e && e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+        const tEl = e.target
+        if (typeof tEl.selectionStart === 'number' && typeof tEl.selectionEnd === 'number' && tEl.selectionEnd > tEl.selectionStart) {
+          rawSel = String(tEl.value || '').slice(tEl.selectionStart, tEl.selectionEnd)
+        }
+      }
+      if (!rawSel || rawSel.indexOf('_') === -1) return
+      const restored = sp.restoreHandlesInString(rawSel, { maskSecrets: false })
+      if (!restored || restored === rawSel) return
+      if (e && e.clipboardData && typeof e.clipboardData.setData === 'function') {
+        e.clipboardData.setData('text/plain', restored)
+        if (typeof e.preventDefault === 'function') e.preventDefault()
+        flashCopyRestoredNote()
+      }
+    }
+
+    const maybeRehydrateCodeCopyButton = (targetEl) => {
+      if (!(targetEl instanceof Element)) return
+      const btn = targetEl.closest('button, [role="button"]')
+      if (!btn || (btn.closest && btn.closest('#waterbrr-host'))) return
+      const meta = [
+        btn.getAttribute('aria-label') || '',
+        btn.getAttribute('data-testid') || '',
+        btn.getAttribute('title') || '',
+        btn.getAttribute('mattooltip') || '',
+        String(btn.textContent || '').trim()
+      ].join(' ').toLowerCase()
+      if (!/\bcopy\b/.test(meta)) return
+      const sp = root.Waterbrr && root.Waterbrr.splicer
+      if (!sp || typeof sp.restoreHandlesInString !== 'function') return
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return
+
+      let preEl = btn.closest ? btn.closest('pre') : null
+      let walk = btn.parentElement
+      let hops = 0
+      while (!preEl && walk && hops < 4) {
+        if (walk.querySelectorAll) {
+          const pres = walk.querySelectorAll('pre')
+          if (pres && pres.length === 1) {
+            preEl = pres.item ? pres.item(0) : Array.from(pres).at(0)
+          }
+        }
+        walk = walk.parentElement
+        hops += 1
+      }
+      if (!preEl) return
+      const codeEl = preEl.querySelector ? (preEl.querySelector('code') || preEl) : preEl
+      const rawCode = String(codeEl.textContent || '')
+      if (!rawCode || !ANY_HANDLE_RE.test(rawCode)) return
+      const restoredCode = sp.restoreHandlesInString(rawCode, { maskSecrets: false })
+      if (!restoredCode || restoredCode === rawCode) return
+      setTimeout(() => {
+        navigator.clipboard.writeText(restoredCode).then(flashCopyRestoredNote).catch(() => {})
+      }, 45)
+    }
+
     const onMouseSendCap = (evType, e) => {
       if (!state.enabled || state.isInternalWrite) return
+      if (evType === 'click') maybeRehydrateCodeCopyButton(e.target)
       if (!isHostSendButton(e.target)) return
       if (checkAndBlockRawSecretSend(e)) return
       if (evType === 'click') recordPostSendAndReset()
@@ -1514,10 +1736,15 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
     const onKeydownCap = (e) => {
       if (!state.enabled || state.isInternalWrite) return
-      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
         if (checkAndBlockRawSecretSend(e)) return
         recordPostSendAndReset()
       }
+    }
+
+    const onSubmitCap = (e) => {
+      if (!state.enabled || state.isInternalWrite) return
+      checkAndBlockRawSecretSend(e)
     }
 
     const onBeforeInputCap = (e) => {
@@ -1525,6 +1752,24 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       if (e && e.inputType === 'insertParagraph') {
         checkAndBlockRawSecretSend(e)
       }
+    }
+
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      const armGuardObs = new MutationObserver(() => {
+        if (state.isArmedForWire && document.documentElement.getAttribute('data-wb-dlp-armed') !== '1') {
+          document.documentElement.setAttribute('data-wb-dlp-armed', '1')
+        }
+      })
+      armGuardObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wb-dlp-armed'] })
+      state.armObs = armGuardObs
+    }
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('wb-supersede-instance', (ev) => {
+        if (ev && ev.detail && ev.detail !== INSTANCE_ID) {
+          teardownInstance()
+        }
+      })
     }
 
     if (root.__wbEarlyHooks) {
@@ -1535,6 +1780,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       root.__wbEarlyHooks.mousedown = (e) => onMouseSendCap('mousedown', e)
       root.__wbEarlyHooks.click = (e) => onMouseSendCap('click', e)
       root.__wbEarlyHooks.keydown = onKeydownCap
+      root.__wbEarlyHooks.submit = onSubmitCap
       root.__wbEarlyHooks.beforeinput = onBeforeInputCap
     } else {
       window.addEventListener('change', onChangeCap, true)
@@ -1544,8 +1790,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       window.addEventListener('mousedown', (e) => onMouseSendCap('mousedown', e), true)
       window.addEventListener('click', (e) => onMouseSendCap('click', e), true)
       window.addEventListener('keydown', onKeydownCap, true)
+      window.addEventListener('submit', onSubmitCap, true)
       window.addEventListener('beforeinput', onBeforeInputCap, true)
     }
+
+    document.addEventListener('copy', onCopyRehydrate, true)
 
     window.addEventListener('wb-dlp-wire-blocked', () => {
       if (!state.isInternalWrite) trimNow({ fromAutoIntercept: true })
@@ -1579,11 +1828,16 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         }, 450)
       })
       obs.observe(document.body, { childList: true, subtree: true, characterData: true })
+      state.domObs = obs
     }
 
-    setInterval(() => {
-      if (!document.hidden) syncAuxChips()
-    }, 3500)
+    state.pollTimerId = setInterval(() => {
+      if (!isExtensionAliveAndCurrent()) return
+      if (!document.hidden) {
+        ensureHostAttached()
+        syncAuxChips()
+      }
+    }, 2500)
   }
 
   if (document.body) {

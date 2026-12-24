@@ -16,9 +16,14 @@ void function initWaterbrrChromaMorph(root) {
 
   const stemMemo = new Map()
 
+  let activeCallOpts = null
+
   function projectionAllowed(opts) {
-    if (opts && opts.allowProjection === true) return true
-    return Boolean(root.Waterbrr && root.Waterbrr.allowProjection === true)
+    const eff = opts || activeCallOpts
+    if (eff && typeof eff.allowProjection === 'boolean') return eff.allowProjection
+    if (eff && (eff.mode === 'safe' || eff.mode === 'balanced')) return false
+    if (root.Waterbrr && typeof root.Waterbrr.allowProjection === 'boolean') return root.Waterbrr.allowProjection
+    return true
   }
 
   function simpleStem(word) {
@@ -777,6 +782,16 @@ void function initWaterbrrChromaMorph(root) {
   }
 
   function transcodeInPrompt(promptText, opts) {
+    const prevOpts = activeCallOpts
+    activeCallOpts = opts || null
+    try {
+      return transcodeInPromptInner(promptText, opts)
+    } finally {
+      activeCallOpts = prevOpts
+    }
+  }
+
+  function transcodeInPromptInner(promptText, opts) {
     if (!promptText || typeof promptText !== 'string') {
       return { text: promptText, savedTokens: 0, changed: false }
     }

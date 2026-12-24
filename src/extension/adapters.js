@@ -138,16 +138,19 @@ async function writeComposerText(el, nextText) {
     return true
   }
 
-  try {
-    document.execCommand('selectAll', false, null)
-    await waitTick(10)
-    const ok = document.execCommand('insertText', false, target)
-    await waitTick(15)
-    if (ok && readComposerText(el).trim() === target.trim()) {
-      collapseCaretToEnd(el)
-      return true
-    }
-  } catch (e) {}
+  const hasActiveList = Boolean(el.querySelector && el.querySelector('ol, ul'))
+  if (!hasActiveList) {
+    try {
+      document.execCommand('selectAll', false, null)
+      await waitTick(10)
+      const ok = document.execCommand('insertText', false, target)
+      await waitTick(15)
+      if (ok && readComposerText(el).trim() === target.trim()) {
+        collapseCaretToEnd(el)
+        return true
+      }
+    } catch (e) {}
+  }
 
   const lines = target.split('\n')
   const nodes = lines.map((ln) => {

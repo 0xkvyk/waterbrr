@@ -32,7 +32,7 @@ void function initWaterbrrMainWorldFirewall() {
     }
   }
 
-  const CHAT_SEND_URL_RE = /StreamGenerate|BardFrontendService|\/backend-api\/(?:f\/)?conversation|\/chat_conversations\/|\/completion\b|\/append_message\b/i
+  const CHAT_SEND_URL_RE = /StreamGenerate|BardFrontendService|\/backend-(?:api|anon)\/(?:f\/)?conversation|\/api\/organizations\/[^/]+\/chat_conversations\/|\/chat_conversations\/|\/completion\b|\/append_message\b/i
 
   function isDlpSendArmed() {
     const de = document.documentElement

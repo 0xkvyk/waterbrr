@@ -1,51 +1,170 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>waterbrr | Engine Workbench</title>
-<link rel="stylesheet" href="workbench.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>waterbrr · Workbench</title>
+  <link rel="stylesheet" href="workbench.css">
 </head>
 <body>
-<main>
-  <header><span>WATERBRR / LOCAL WORKBENCH</span><h1>Make the prompt smaller. Keep control.</h1><p>Choose the engine that fits your input. Review the result before copying it into a chat.</p></header>
-  <section class="card" aria-label="Engine controls">
-    <label for="engine">Engine</label>
-    <select id="engine">
-      <option value="chroma">ChromaMorph · Structure a dataset</option>
-      <option value="pruner">Pruner + SubMod-Operon · Condense prose</option>
-      <option value="splice">SpliceBPE · Alias and redact</option>
-      <option value="delta">DeltaSpike · Send only changes</option>
-      <option value="chrysalis">Chrysalis · Build a context capsule</option>
-      <option value="xylem">Xylem · Extract text from HTML</option>
-      <option value="image">ImagePack · Compact a screenshot</option>
+  <div class="studio">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+            <path d="M12 2.5L4.5 9.2L12 21.5L19.5 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M4.5 9.2H19.5M12 2.5V21.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+          </svg>
+        </div>
+        <span class="brand-title">waterbrr</span>
+        <span class="brand-tag">WORKBENCH</span>
+        <span class="zero-egress">Local V8 Isolate · 0 Bytes Cloud Egress</span>
+      </div>
+
+      <div class="tier-seg" role="radiogroup" aria-label="Compression mode">
+        <button class="tier-btn" data-mode="safe" type="button">Safe</button>
+        <button class="tier-btn is-active" data-mode="balanced" type="button">Balanced</button>
+        <button class="tier-btn" data-mode="max" type="button">Max</button>
+      </div>
+    </header>
+
+    <select id="engine" hidden aria-hidden="true">
+      <option value="splicer">splicer</option>
+      <option value="chromamorph">chromamorph</option>
+      <option value="pruner">pruner</option>
+      <option value="xylem">xylem</option>
+      <option value="deltaspike">deltaspike</option>
+      <option value="chrysalis">chrysalis</option>
+      <option value="imagepack">imagepack</option>
     </select>
-    <p id="hint"></p>
-    <div id="extra-wrap" hidden><label for="extra" id="extra-label">Additional input</label><textarea id="extra" rows="4" maxlength="100000" spellcheck="false" autocomplete="off"></textarea></div>
-    <div id="source-wrap"><label for="source" id="source-label">Input</label><textarea id="source" rows="8" maxlength="100000" spellcheck="false" autocomplete="off"></textarea></div>
-    <div id="file-wrap" hidden><label for="file">Static PNG screenshot</label><input id="file" type="file" accept="image/png"></div>
-    <label id="confirm-wrap" hidden><input id="confirm" type="checkbox"> The exact baseline is already available in the destination chat.</label>
-    <div class="actions"><button id="run" type="button">Generate preview</button><button id="clear" type="button">Clear</button></div>
-    <p id="status" role="status">Nothing has been sent.</p>
-  </section>
-  <section id="result-wrap" class="card" aria-label="Engine result" hidden>
-    <div id="text-result"><label for="result">Review output</label><textarea id="result" rows="9" readonly spellcheck="false"></textarea>
-    <div class="actions"><button id="copy" type="button">Copy result</button><button id="restore" type="button" hidden>Restore non-secret aliases</button></div></div>
-    <div id="image-result" hidden><div class="images"><figure><img id="original" alt="Original screenshot"><figcaption>Original</figcaption></figure><figure><img id="optimized" alt="Compacted screenshot"><figcaption>ImagePack preview</figcaption></figure></div><a id="download" download="waterbrr-imagepack.png">Download PNG</a></div>
-  </section>
-</main>
-<script src="../core/tokenizer.js"></script>
-<script src="../core/router.js"></script>
-<script src="../core/submod-operon.js"></script>
-<script src="../engines/pruner.js"></script>
-<script src="../engines/chromamorph.js"></script>
-<script src="../engines/splicer.js"></script>
-<script src="../engines/differ.js"></script>
-<script src="../engines/chrysalis.js"></script>
-<script src="../engines/xylem.js"></script>
-<script src="../engines/imagepack.js"></script>
-<script src="../core/private-redact.js"></script>
-<script src="../core/engine-workbench.js"></script>
-<script src="workbench.js"></script>
+
+    <div class="preset-bar">
+      <div class="preset-list" role="toolbar" aria-label="Live test presets">
+        <span class="preset-label">Presets:</span>
+        <button class="preset-pill is-active" data-preset="pii" type="button">PII &amp; Secrets</button>
+        <button class="preset-pill" data-preset="json" type="button">JSON Table</button>
+        <button class="preset-pill" data-preset="logs" type="button">Logs &amp; Prose</button>
+        <button class="preset-pill" data-preset="html" type="button">Web HTML</button>
+        <button class="preset-pill" data-preset="diff" type="button">Turn-2 Diff</button>
+        <button class="preset-pill" data-preset="chat" type="button">Chat Capsule</button>
+        <button class="preset-pill" data-preset="image" type="button">Vision Image</button>
+      </div>
+
+      <label class="upload-pill" for="file-picker">
+        <span>+ Drop / Open File (.pdf .xlsx .docx .csv .jpg .png)</span>
+      </label>
+      <input id="file-picker" type="file" accept=".csv,.tsv,.json,.txt,.md,.log,.env,.html,.docx,.xlsx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/*,application/pdf" hidden>
+    </div>
+
+    <main id="text-grid" class="workspace-grid">
+      <section class="card">
+        <div class="card-head">
+          <div class="head-left">
+            <span class="card-label">RAW INPUT</span>
+            <span id="input-meta" class="dim-stat">0 tok · 0 B</span>
+          </div>
+          <div class="head-actions">
+            <button id="paste-btn" class="ghost-btn" type="button">Paste</button>
+            <button id="clear" class="ghost-btn" type="button">Clear</button>
+          </div>
+        </div>
+        <textarea id="input" class="code-box" spellcheck="false" placeholder="Type or paste any prompt, JSON array, server logs, HTML, NRIC/card/API key, or drop any PDF / Excel / Word / JPG file anywhere on this window..."></textarea>
+      </section>
+
+      <section class="card is-out">
+        <div class="card-head">
+          <div class="head-left">
+            <span class="card-label accent">WIRE-SAFE OUTPUT</span>
+            <span id="output-meta" class="saved-stat">0 tok</span>
+          </div>
+          <div class="head-actions">
+            <div id="vault-mode-seg" class="mini-seg" hidden>
+              <button id="btn-mode-handle" class="mini-seg-btn is-active" type="button" title="Reversible local RAM handles">_k1 Handles</button>
+              <button id="btn-mode-redact" class="mini-seg-btn" type="button" title="Irreversible [REDACTED] tags">[REDACTED]</button>
+            </div>
+            <button id="run" class="ghost-btn" type="button" hidden>Run</button>
+            <button id="copy" class="cta-btn" type="button">Copy Output</button>
+          </div>
+        </div>
+
+        <textarea id="output" class="code-box is-readonly" readonly spellcheck="false" placeholder="Live engine output appears here automatically as you type..."></textarea>
+
+        <footer class="receipt">
+          <div class="receipt-top">
+            <div id="stage-pills" class="stage-pills"></div>
+            <span id="latency-stat" class="dim-stat">0.0 ms</span>
+          </div>
+          <div id="vault-drawer" class="vault-drawer" hidden>
+            <div class="vault-head">
+              <span>LOCAL RAM VAULT MAP (NEVER TRANSMITTED)</span>
+              <button id="toggle-restore-demo" class="link-btn" type="button">Simulate AI Reply Restore</button>
+            </div>
+            <div id="vault-chips" class="vault-chips"></div>
+            <div id="restore-demo-box" class="restore-demo" hidden></div>
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <main id="image-grid" class="workspace-grid" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div class="head-left">
+            <span class="card-label">ORIGINAL IMAGE (JPG · PNG · WEBP · GIF · BMP)</span>
+          </div>
+          <div class="head-actions">
+            <label class="ghost-btn file-btn" for="file-picker">Choose Another File</label>
+          </div>
+        </div>
+        <div class="canvas-stage">
+          <canvas id="img-in-canvas"></canvas>
+          <div id="img-in-meta" class="dim-stat"></div>
+        </div>
+      </section>
+
+      <section class="card is-out">
+        <div class="card-head">
+          <div class="head-left">
+            <span class="card-label accent">AI VISION TILE OPTIMIZED (EXIF STRIPPED)</span>
+            <span id="img-saved-meta" class="saved-stat"></span>
+          </div>
+          <div class="head-actions">
+            <select id="img-edge" class="mini-select">
+              <option value="768">768px (1-2 Tiles)</option>
+              <option value="1024" selected>1024px (Balanced)</option>
+              <option value="1536">1536px (High Detail)</option>
+            </select>
+            <select id="img-mime" class="mini-select">
+              <option value="image/webp" selected>WebP</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/png">PNG</option>
+            </select>
+            <button id="img-download" class="cta-btn" type="button">Download</button>
+          </div>
+        </div>
+        <div class="canvas-stage">
+          <canvas id="img-out-canvas"></canvas>
+          <div id="img-out-meta" class="dim-stat"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../core/tokenizer.js"></script>
+  <script src="../core/pdf-dlp-engine.js"></script>
+  <script src="../core/enterprise-dlp.js"></script>
+  <script src="../core/private-redact.js"></script>
+  <script src="../core/vault.js"></script>
+  <script src="../core/router.js"></script>
+  <script src="../core/submod-operon.js"></script>
+  <script src="../engines/xylem.js"></script>
+  <script src="../engines/chromamorph.js"></script>
+  <script src="../core/lossless-pack.js"></script>
+  <script src="../engines/pruner.js"></script>
+  <script src="../engines/splicer.js"></script>
+  <script src="../engines/differ.js"></script>
+  <script src="../engines/chrysalis.js"></script>
+  <script src="../engines/imagepack.js"></script>
+  <script src="workbench.js"></script>
 </body>
 </html>

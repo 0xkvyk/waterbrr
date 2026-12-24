@@ -84,10 +84,11 @@ assert.ok(domSafe.includes('_t1') && !domSafe.includes(turn1Jwt), 'Secret _t1 mu
 const clipFull = splicer.restoreHandlesInString(aiReply)
 assert.ok(clipFull.includes(turn1Url) && clipFull.includes(turn1Jwt), 'Explicit copy without maskSecrets restores full working command')
 
-// 4. Manifest v0.8.0 Load Order Check
+// 4. Manifest v1.2 Load Order Check
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'))
-assert.ok(manifest.version === '0.8.0' || manifest.version === '0.8.5', 'Manifest version must be 0.8.x')
-const cs = manifest.content_scripts.at(0).js
+assert.ok(manifest.version.startsWith('1.2'), 'Manifest version must be 1.2.x')
+const csBlock = manifest.content_scripts.find((b) => Array.isArray(b.js) && b.js.includes('src/engines/pruner.js'))
+const cs = csBlock ? csBlock.js : new Array()
 const rIdx = cs.indexOf('src/core/router.js')
 const sIdx = cs.indexOf('src/core/submod-operon.js')
 const pIdx = cs.indexOf('src/engines/pruner.js')

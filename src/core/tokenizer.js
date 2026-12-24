@@ -344,52 +344,87 @@ void function attachWaterbrrDlpShield(root) {
     'broken', 'strong', 'weak', 'short', 'long', 'reset', 'changed', 'updated'
   ])
 
-  const sessionHandleByRaw = new Map()
-  const sessionRawByHandle = new Map()
-  const prefixSeq = {}
+  const fallbackSecByScope = new Map()
+  const fallbackRawSecByScope = new Map()
+  const fallbackSeqByScope = new Map()
+
+  function getFallbackSecScope() {
+    if (root.location && root.location.hostname) {
+      return String(root.location.hostname) + '::' + String(root.location.pathname || '/')
+    }
+    return 'global'
+  }
+
+  function resolveDlpVault() {
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (!v || typeof v !== 'object') return null
+    if (typeof v.getOrCreateHandle === 'function' || (typeof v.findExistingHandle === 'function' && typeof v.nextIndex === 'function' && typeof v.saveMapping === 'function')) {
+      return v
+    }
+    return null
+  }
+
+  function findCommittedSecretHandle(rawVal) {
+    const v = resolveDlpVault()
+    if (v && typeof v.findExistingHandle === 'function') {
+      return v.findExistingHandle(rawVal)
+    }
+    const sc = getFallbackSecScope()
+    const m = fallbackSecByScope.get(sc)
+    return m && m.has(rawVal) ? m.get(rawVal) : null
+  }
+
+  function lookupDlpHandleUnified(handle) {
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (v && typeof v.lookupSync === 'function') {
+      const hit = v.lookupSync(handle)
+      if (typeof hit === 'string') return hit
+    }
+    const sc = getFallbackSecScope()
+    const m = fallbackRawSecByScope.get(sc)
+    return m && m.has(handle) ? m.get(handle) : undefined
+  }
 
   function resetSessionDlp() {
-    sessionHandleByRaw.clear()
-    sessionRawByHandle.clear()
-    for (const k of Object.keys(prefixSeq)) delete prefixSeq[k]
+    fallbackSecByScope.clear()
+    fallbackRawSecByScope.clear()
+    fallbackSeqByScope.clear()
+    const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
+    if (ent && typeof ent.resetFallbackPii === 'function') {
+      ent.resetFallbackPii()
+    }
   }
 
   function allocDlpHandle(prefix, rawVal, commitToVault) {
-    if (sessionHandleByRaw.has(rawVal)) {
-      return sessionHandleByRaw.get(rawVal)
-    }
-    const v = root.Waterbrr && root.Waterbrr.vault
-    if (commitToVault && v) {
-      if (typeof v.getOrCreateHandle === 'function') {
-        const h = v.getOrCreateHandle(prefix, rawVal)
-        if (h) {
-          sessionHandleByRaw.set(rawVal, h)
-          sessionRawByHandle.set(h, rawVal)
-          return h
+    const existing = findCommittedSecretHandle(rawVal)
+    if (existing) return existing
+    const v = resolveDlpVault()
+    if (v) {
+      if (commitToVault) {
+        if (typeof v.getOrCreateHandle === 'function') {
+          return v.getOrCreateHandle(prefix, rawVal)
         }
+        const h = '_' + prefix + v.nextIndex(prefix)
+        v.saveMapping(h, rawVal)
+        return h
       }
-      if (typeof v.allocateHandle === 'function') {
-        const h = v.allocateHandle(prefix, rawVal)
-        if (h) {
-          sessionHandleByRaw.set(rawVal, h)
-          sessionRawByHandle.set(h, rawVal)
-          return h
-        }
-      }
+      return '_' + prefix + v.nextIndex(prefix)
     }
-    let nextNum = (prefixSeq[prefix] || 0) + 1
+    const sc = getFallbackSecScope()
+    const seqKey = sc + '::' + prefix
+    let nextNum = (fallbackSeqByScope.get(seqKey) || 0) + 1
+    const rawMap = fallbackRawSecByScope.get(sc)
     let candidate = '_' + prefix + nextNum
-    while (sessionRawByHandle.has(candidate)) {
+    while (rawMap && rawMap.has(candidate)) {
       nextNum += 1
       candidate = '_' + prefix + nextNum
     }
     if (commitToVault) {
-      prefixSeq[prefix] = nextNum
-      sessionHandleByRaw.set(rawVal, candidate)
-      sessionRawByHandle.set(candidate, rawVal)
-      if (v && typeof v.saveMapping === 'function') {
-        try { v.saveMapping(candidate, rawVal) } catch (e) {}
-      }
+      fallbackSeqByScope.set(seqKey, nextNum)
+      if (!fallbackSecByScope.has(sc)) fallbackSecByScope.set(sc, new Map())
+      if (!fallbackRawSecByScope.has(sc)) fallbackRawSecByScope.set(sc, new Map())
+      fallbackSecByScope.get(sc).set(rawVal, candidate)
+      fallbackRawSecByScope.get(sc).set(candidate, rawVal)
     }
     return candidate
   }
@@ -450,13 +485,23 @@ void function attachWaterbrrDlpShield(root) {
 
     const localMap = new Map()
     const localSeq = {}
+    const v = resolveDlpVault()
     const getHandle = (prefix, rawVal) => {
       if (commitToVault) return allocDlpHandle(prefix, rawVal, true)
-      if (sessionHandleByRaw.has(rawVal)) return sessionHandleByRaw.get(rawVal)
+      const known = findCommittedSecretHandle(rawVal)
+      if (known) return known
       if (localMap.has(rawVal)) return localMap.get(rawVal)
-      const n = (localSeq[prefix] || 0) + 1
-      localSeq[prefix] = n
-      const h = '_' + prefix + n
+      if (typeof localSeq[prefix] !== 'number') {
+        localSeq[prefix] = (v && typeof v.nextIndex === 'function')
+          ? (v.nextIndex(prefix) - 1)
+          : (fallbackSeqByScope.get(getFallbackSecScope() + '::' + prefix) || 0)
+      }
+      localSeq[prefix] += 1
+      let h = '_' + prefix + localSeq[prefix]
+      while (working.includes(h)) {
+        localSeq[prefix] += 1
+        h = '_' + prefix + localSeq[prefix]
+      }
       localMap.set(rawVal, h)
       return h
     }
@@ -635,6 +680,6 @@ void function attachWaterbrrDlpShield(root) {
     vaultSecrets,
     redactExtraSecrets,
     resetSessionDlp,
-    lookupSessionHandle: (h) => sessionRawByHandle.get(h)
+    lookupSessionHandle: lookupDlpHandleUnified
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

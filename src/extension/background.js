@@ -120,7 +120,52 @@ void function initWbSafeStorage(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
-// Initialize defaults on install (defaulting to Safe mode) and backfill missing keys on update
+const WB_CONTENT_BUNDLE = [
+  'src/extension/dlp-early-shield.js',
+  'src/core/tokenizer.js',
+  'src/core/pdf-dlp-engine.js',
+  'src/core/enterprise-dlp.js',
+  'src/core/vault.js',
+  'src/core/router.js',
+  'src/core/submod-operon.js',
+  'src/engines/xylem.js',
+  'src/engines/chromamorph.js',
+  'src/core/lossless-pack.js',
+  'src/engines/pruner.js',
+  'src/engines/splicer.js',
+  'src/engines/differ.js',
+  'src/engines/chrysalis.js',
+  'src/engines/imagepack.js',
+  'src/extension/adapters.js',
+  'src/extension/content.js'
+]
+
+function reinjectOpenAiTabs() {
+  if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.scripting || typeof chrome.scripting.executeScript !== 'function') return
+  chrome.tabs.query(
+    {
+      url: [
+        'https://chatgpt.com/*',
+        'https://chat.openai.com/*',
+        'https://claude.ai/*',
+        'https://gemini.google.com/*'
+      ]
+    },
+    (tabs) => {
+      const err = chrome.runtime && chrome.runtime.lastError
+      if (err || !Array.isArray(tabs)) return
+      for (const tab of tabs) {
+        if (tab && typeof tab.id === 'number') {
+          chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: WB_CONTENT_BUNDLE
+          }).catch(() => {})
+        }
+      }
+    }
+  )
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
   const defaults = {
     enabled: true,
@@ -130,9 +175,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
   if (!details || details.reason === 'install') {
     globalThis.wbSafeStorageLocal.set(defaults)
-    return
-  }
-  if (details.reason === 'update') {
+  } else if (details.reason === 'update') {
     globalThis.wbSafeStorageLocal.get(Object.keys(defaults), (existing) => {
       const patch = {}
       for (const k of Object.keys(defaults)) {
@@ -145,10 +188,11 @@ chrome.runtime.onInstalled.addListener((details) => {
       }
     })
   }
+  reinjectOpenAiTabs()
 })
 
 void function attachEnterpriseOffscreenBridge(root) {
-  if (typeof chrome === 'undefined' || !chrome.runtime || root.__wbOffscreenOcrBridge) return
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.onMessage || root.__wbOffscreenOcrBridge) return
   root.__wbOffscreenOcrBridge = true
 
   let creatingOffscreen = null
@@ -159,17 +203,22 @@ void function attachEnterpriseOffscreenBridge(root) {
       if (exists) return true
     }
     if (creatingOffscreen) {
-      await creatingOffscreen
-      return true
+      const pendingOk = await creatingOffscreen
+      return Boolean(pendingOk)
     }
     creatingOffscreen = chrome.offscreen.createDocument({
       url: 'src/extension/offscreen.html',
       reasons: ['BLOBS'],
       justification: 'Local zero-cloud OCR bounding-box detection on pasted images and scanned PDFs'
-    }).catch(() => {})
-    await creatingOffscreen
+    }).then(() => true).catch(async () => {
+      if (typeof chrome.offscreen.hasDocument === 'function') {
+        return Boolean(await chrome.offscreen.hasDocument().catch(() => false))
+      }
+      return false
+    })
+    const readyOk = await creatingOffscreen
     creatingOffscreen = null
-    return true
+    return Boolean(readyOk)
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

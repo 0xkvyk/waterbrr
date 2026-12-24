@@ -54,9 +54,16 @@ void function initWaterbrrEnterpriseDlp(root) {
   const AZURE_KEY_RE = /(AccountKey=)([A-Za-z0-9+/=]{32,})/gi
   const COOKIE_SEC_RE = /(\b(?:session_?id|sessionid|connect\.sid|auth_?token|jwt_?token|xsrf-token|csrf_?token)\s*=\s*)([^\s\x3b"',<>]{10,})/gi
 
-  const piiHandleByRaw = new Map()
-  const piiRawByHandle = new Map()
-  let piiSeq = 0
+  const fallbackPiiByScope = new Map()
+  const fallbackRawByScope = new Map()
+  const fallbackSeqByScope = new Map()
+
+  function getFallbackPiiScope() {
+    if (root.location && root.location.hostname) {
+      return String(root.location.hostname) + '::' + String(root.location.pathname || '/')
+    }
+    return 'global'
+  }
 
   const policyState = {
     enterpriseForceDlp: false,
@@ -202,24 +209,61 @@ void function initWaterbrrEnterpriseDlp(root) {
     return kept.join(' ')
   }
 
+  function resolveVaultAdapter() {
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (!v || typeof v !== 'object') return null
+    if (typeof v.getOrCreateHandle === 'function' || (typeof v.findExistingHandle === 'function' && typeof v.nextIndex === 'function' && typeof v.saveMapping === 'function')) {
+      return v
+    }
+    return null
+  }
+
+  function findCommittedPiiHandle(rawVal) {
+    const v = resolveVaultAdapter()
+    if (v && typeof v.findExistingHandle === 'function') {
+      return v.findExistingHandle(rawVal)
+    }
+    const sc = getFallbackPiiScope()
+    const m = fallbackPiiByScope.get(sc)
+    return m && m.has(rawVal) ? m.get(rawVal) : null
+  }
+
+  function lookupPiiHandleUnified(handle) {
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (v && typeof v.lookupSync === 'function') {
+      const hit = v.lookupSync(handle)
+      if (typeof hit === 'string') return hit
+    }
+    const sc = getFallbackPiiScope()
+    const m = fallbackRawByScope.get(sc)
+    return m && m.has(handle) ? m.get(handle) : undefined
+  }
+
   function allocPiiHandle(rawVal, commitToVault, redactMode) {
     if (redactMode) return null
-    if (piiHandleByRaw.has(rawVal)) return piiHandleByRaw.get(rawVal)
-    const v = root.Waterbrr && root.Waterbrr.vault
-    if (commitToVault && v && typeof v.allocateHandle === 'function') {
-      const vh = v.allocateHandle('k', rawVal)
-      if (vh) {
-        piiHandleByRaw.set(rawVal, vh)
-        piiRawByHandle.set(vh, rawVal)
-        return vh
+    const existing = findCommittedPiiHandle(rawVal)
+    if (existing) return existing
+    const v = resolveVaultAdapter()
+    if (v) {
+      if (commitToVault) {
+        if (typeof v.getOrCreateHandle === 'function') {
+          return v.getOrCreateHandle('e', rawVal)
+        }
+        const h = '_e' + v.nextIndex('e')
+        v.saveMapping(h, rawVal)
+        return h
       }
+      return '_e' + v.nextIndex('e')
     }
-    const nextN = piiSeq + 1
-    const candidate = '_k' + (200 + nextN)
+    const sc = getFallbackPiiScope()
+    const nextN = (fallbackSeqByScope.get(sc) || 0) + 1
+    const candidate = '_e' + nextN
     if (commitToVault) {
-      piiSeq = nextN
-      piiHandleByRaw.set(rawVal, candidate)
-      piiRawByHandle.set(candidate, rawVal)
+      fallbackSeqByScope.set(sc, nextN)
+      if (!fallbackPiiByScope.has(sc)) fallbackPiiByScope.set(sc, new Map())
+      if (!fallbackRawByScope.has(sc)) fallbackRawByScope.set(sc, new Map())
+      fallbackPiiByScope.get(sc).set(rawVal, candidate)
+      fallbackRawByScope.get(sc).set(candidate, rawVal)
     }
     return candidate
   }
@@ -233,7 +277,11 @@ void function initWaterbrrEnterpriseDlp(root) {
     const cats = {}
     let totalCount = 0
     const localMap = new Map()
-    let previewCounter = 0
+    const v = resolveVaultAdapter()
+    const basePreviewStart = (v && typeof v.nextIndex === 'function')
+      ? (v.nextIndex('e') - 1)
+      : (fallbackSeqByScope.get(getFallbackPiiScope()) || 0)
+    let previewCounter = basePreviewStart
 
     const bumpCat = (label) => {
       cats[label] = (cats[label] || 0) + 1
@@ -245,10 +293,15 @@ void function initWaterbrrEnterpriseDlp(root) {
     const tokenFor = (rawVal, labelTag) => {
       if (redactMode) return '[REDACTED_' + labelTag + ']'
       if (commitToVault) return allocPiiHandle(rawVal, true, false)
-      if (piiHandleByRaw.has(rawVal)) return piiHandleByRaw.get(rawVal)
+      const known = findCommittedPiiHandle(rawVal)
+      if (known) return known
       if (localMap.has(rawVal)) return localMap.get(rawVal)
       previewCounter += 1
-      const h = '_k' + (200 + previewCounter)
+      let h = '_e' + previewCounter
+      while (working.includes(h)) {
+        previewCounter += 1
+        h = '_e' + previewCounter
+      }
       localMap.set(rawVal, h)
       return h
     }
@@ -509,12 +562,38 @@ void function initWaterbrrEnterpriseDlp(root) {
     }
   }
 
-  async function decompressSlice(compBytes, formatName) {
-    if (typeof DecompressionStream === 'undefined') return null
+  async function decompressSlice(compBytes, formatName, maxBytes) {
+    if (typeof DecompressionStream === 'undefined') return { bytes: null, overflow: false }
+    const cap = maxBytes || MAX_ARCHIVE_UNCOMPRESSED
     const ds = new DecompressionStream(formatName)
     const stream = new Blob([compBytes]).stream().pipeThrough(ds)
-    const ab = await new Response(stream).arrayBuffer()
-    return new Uint8Array(ab)
+    const reader = stream.getReader()
+    const chunks = []
+    let total = 0
+    try {
+      while (true) {
+        const step = await reader.read()
+        if (step.done) break
+        const val = step.value
+        if (val && val.byteLength) {
+          total += val.byteLength
+          if (total > cap) {
+            try { await reader.cancel() } catch (e) {}
+            return { bytes: null, overflow: true }
+          }
+          chunks.push(val)
+        }
+      }
+    } finally {
+      try { reader.releaseLock() } catch (e) {}
+    }
+    const out = new Uint8Array(total)
+    let off = 0
+    for (const c of chunks) {
+      out.set(c, off)
+      off += c.byteLength
+    }
+    return { bytes: out, overflow: false }
   }
 
   function unescapeXmlText(s) {
@@ -559,7 +638,11 @@ void function initWaterbrrEnterpriseDlp(root) {
 
     const sheetPaths = Array.from(xmlByPath.keys())
       .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
-      .sort()
+      .sort((a, b) => {
+        const na = Number((a.match(/(\d+)/) || []).at(1) || 0)
+        const nb = Number((b.match(/(\d+)/) || []).at(1) || 0)
+        return na - nb
+      })
 
     const sheetOutputs = []
     const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/gi
@@ -636,25 +719,32 @@ void function initWaterbrrEnterpriseDlp(root) {
       cdPos += 46 + nameLen + extraLen + commentLen
 
       const isTargetXml =
-        /^(?:word\/(?:document|header\d*|footer\d*|comments)\.xml|xl\/(?:sharedStrings|worksheets\/sheet\d+)\.xml|ppt\/slides\/slide\d+\.xml|docProps\/core\.xml)$/i.test(entryName)
+        /^(?:word\/(?:document|header\d*|footer\d*|comments|footnotes|endnotes)\.xml|xl\/(?:sharedStrings|worksheets\/sheet\d+|comments\d*|tables\/table\d*)\.xml|ppt\/(?:slides\/slide\d+|notesSlides\/notesSlide\d+)\.xml|docProps\/core\.xml|content\.xml|meta\.xml)$/i.test(entryName)
       if (!isTargetXml) continue
-
-      cumulativeBytes += uncompSize
-      if (cumulativeBytes > MAX_ARCHIVE_UNCOMPRESSED) {
-        throw new Error('Archive exceeds 25 MB safety ceiling')
-      }
 
       if (lhOff + 30 > len || view.getUint32(lhOff, true) !== 0x04034b50) continue
       const lhNameLen = view.getUint16(lhOff + 26, true)
       const lhExtraLen = view.getUint16(lhOff + 28, true)
       const dataStart = lhOff + 30 + lhNameLen + lhExtraLen
       const compSlice = u8.subarray(dataStart, dataStart + compSize)
+      const remainingBudget = MAX_ARCHIVE_UNCOMPRESSED - cumulativeBytes
+      if (remainingBudget <= 0) return null
 
       let rawBytes = null
-      if (method === 0) rawBytes = compSlice
-      else if (method === 8) rawBytes = await decompressSlice(compSlice, 'deflate-raw').catch(() => null)
+      if (method === 0) {
+        if (compSlice.byteLength > remainingBudget) return null
+        rawBytes = compSlice
+      } else if (method === 8) {
+        const inf = await decompressSlice(compSlice, 'deflate-raw', remainingBudget).catch(() => ({ bytes: null, overflow: false }))
+        if (inf.overflow) return null
+        rawBytes = inf.bytes
+      } else {
+        return null
+      }
 
       if (rawBytes) {
+        cumulativeBytes += rawBytes.byteLength
+        if (cumulativeBytes > MAX_ARCHIVE_UNCOMPRESSED) return null
         xmlByPath.set(entryName, dec.decode(rawBytes))
       }
     }
@@ -715,7 +805,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h
-    const ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
     ctx.drawImage(bmp, 0, 0)
 
     const ocrRes = await detectOcrBoxesOnBlob(imgBlob, bmp)
@@ -748,7 +838,14 @@ void function initWaterbrrEnterpriseDlp(root) {
 
     const outBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
     const cleanName = fileName.replace(/\.[^.]+$/, '') + '_sanitized.png'
-    const sanitizedFile = new File([outBlob], cleanName, { type: 'image/png' })
+    let sanitizedFile = new File([outBlob], cleanName, { type: 'image/png' })
+    const ipEng = root.Waterbrr && root.Waterbrr.imagepack
+    if (ipEng && typeof ipEng.optimizeImageFile === 'function') {
+      const fpRes = await ipEng.optimizeImageFile(sanitizedFile).catch(() => null)
+      if (fpRes && fpRes.changed && fpRes.file) {
+        sanitizedFile = fpRes.file
+      }
+    }
 
     if (findings === 0 && ocrRes.supported && !forceStudioOnNoOcr) {
       return {
@@ -785,7 +882,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     const mime = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
 
     const isTextLike =
-      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html)$/i.test(lowName) ||
+      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|pem|key|crt|cer|eml|rtf)$/i.test(lowName) ||
       mime.startsWith('text/') ||
       mime === 'application/json'
 
@@ -811,7 +908,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       }
     }
 
-    if (/\.(?:docx|xlsx|pptx)$/i.test(lowName)) {
+    if (/\.(?:docx|xlsx|pptx|odt|ods|odp)$/i.test(lowName)) {
       const ab = await fileObj.arrayBuffer()
       const docText = await extractOfficeOpenXmlText(ab)
       if (docText === null) {
@@ -854,9 +951,63 @@ void function initWaterbrrEnterpriseDlp(root) {
           summary: 'Password-encrypted PDF cannot be inspected locally (Fail-closed hold)'
         }
       }
+      if (pdfAudit.truncatedUnverified) {
+        return {
+          blocked: true,
+          unscannable: true,
+          findings: 1,
+          summary: 'Oversized or stream-capped PDF exceeds local 25 MB / 2,000-stream inspection bound (Fail-closed hold)'
+        }
+      }
+
+      const stitchScanBlobs = async (blobsArr) => {
+        if (!blobsArr || blobsArr.length === 0) return null
+        if (blobsArr.length === 1 || typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+          return blobsArr.at(0)
+        }
+        const bmps = []
+        let maxW = 0
+        let totalH = 0
+        const gap = 8
+        for (const b of blobsArr) {
+          try {
+            const bm = await createImageBitmap(b)
+            bmps.push(bm)
+            if (bm.width > maxW) maxW = bm.width
+            totalH += bm.height
+          } catch (e) {}
+        }
+        if (bmps.length === 0) return blobsArr.at(0)
+        if (bmps.length === 1) {
+          bmps.at(0).close()
+          return blobsArr.at(0)
+        }
+        totalH += gap * (bmps.length - 1)
+        const cappedScale = totalH > 8192 ? (8192 / totalH) : 1
+        const cW = Math.max(1, Math.round(maxW * cappedScale))
+        const cH = Math.max(1, Math.round(totalH * cappedScale))
+        const stitchCvs = document.createElement('canvas')
+        stitchCvs.width = cW
+        stitchCvs.height = cH
+        const sCtx = stitchCvs.getContext('2d', { willReadFrequently: true })
+        sCtx.fillStyle = '#070b14'
+        sCtx.fillRect(0, 0, cW, cH)
+        let curY = 0
+        for (const bm of bmps) {
+          const dw = Math.max(1, Math.round(bm.width * cappedScale))
+          const dh = Math.max(1, Math.round(bm.height * cappedScale))
+          sCtx.drawImage(bm, 0, curY, dw, dh)
+          curY += dh + Math.round(gap * cappedScale)
+          bm.close()
+        }
+        const merged = await new Promise((res) => stitchCvs.toBlob(res, 'image/png'))
+        return merged || blobsArr.at(0)
+      }
+
       if (pdfAudit.scannedUnverified) {
         if (pdfAudit.scanBlobs && pdfAudit.scanBlobs.length > 0) {
-          const studio = await inspectAndPrepareImageStudio(pdfAudit.scanBlobs.at(0), name, true)
+          const mergedScan = await stitchScanBlobs(pdfAudit.scanBlobs)
+          const studio = await inspectAndPrepareImageStudio(mergedScan, name, true)
           studio.summary = 'Scanned image-based PDF detected (' + pdfAudit.scanBlobs.length + ' page scan). ' + studio.summary
           return studio
         }
@@ -869,21 +1020,62 @@ void function initWaterbrrEnterpriseDlp(root) {
       }
 
       const scan = scanFullEnterpriseText(pdfAudit.text, { commit: true, redactLabels: false })
-      if (scan.totalFindings === 0) return { blocked: false, findings: 0, summary: '' }
-
       const baseStem = name.replace(/\.pdf$/i, '')
-      const txtFile = new File([scan.text], baseStem + '_sanitized.txt', { type: 'text/plain' })
-      return {
-        blocked: true,
-        findings: scan.totalFindings,
-        summary: scan.summary + ' (PDF CMap/TJ decoded & XMP stripped)',
-        sanitizedFile: txtFile,
-        sanitizedPromptText: '[Handles _u1/_k1/_t1/_e1: keep exact]\n[Sanitized PDF ' + name + ']:\n' + scan.text
+
+      if (scan.totalFindings > 0) {
+        const txtFile = new File([scan.text], baseStem + '_sanitized.txt', { type: 'text/plain' })
+        const imgNote = pdfAudit.imageCount > 0 ? ' + embedded images stripped' : ''
+        return {
+          blocked: true,
+          findings: scan.totalFindings,
+          summary: scan.summary + ' (PDF CMap/TJ decoded' + imgNote + ')',
+          sanitizedFile: txtFile,
+          sanitizedPromptText: '[Handles _u1/_k1/_t1/_e1: keep exact]\n[Sanitized PDF ' + name + ']:\n' + scan.text
+        }
       }
+
+      if (pdfAudit.imageCount > 0) {
+        if (pdfAudit.scanBlobs && pdfAudit.scanBlobs.length > 0) {
+          const mergedHybrid = await stitchScanBlobs(pdfAudit.scanBlobs)
+          const imgCheck = await inspectAndPrepareImageStudio(mergedHybrid, name, reviewImages || pdfAudit.imageCount > pdfAudit.scanBlobs.length)
+          if (imgCheck.blocked) {
+            if (scan.text) {
+              imgCheck.sanitizedPromptText = '[Sanitized PDF ' + name + ' (text-only)]:\n' + scan.text
+            }
+            imgCheck.summary = 'Hybrid PDF contains ' + pdfAudit.imageCount + ' embedded image(s). ' + imgCheck.summary
+            return imgCheck
+          }
+          if (pdfAudit.imageCount === pdfAudit.scanBlobs.length) {
+            return { blocked: false, findings: 0, summary: '' }
+          }
+        }
+        const safeTextOnly = new File([scan.text], baseStem + '_text_only.txt', { type: 'text/plain' })
+        return {
+          blocked: true,
+          findings: 1,
+          summary: 'Hybrid PDF contains ' + pdfAudit.imageCount + ' embedded non-JPEG image stream(s) that cannot be verified locally. Upload text-only copy or review.',
+          sanitizedFile: safeTextOnly,
+          sanitizedPromptText: '[Sanitized PDF ' + name + ' (text-only)]:\n' + scan.text
+        }
+      }
+
+      return { blocked: false, findings: 0, summary: '' }
     }
 
-    if (mime.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(lowName)) {
+    if (mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(lowName)) {
       return inspectAndPrepareImageStudio(fileObj, name, reviewImages)
+    }
+
+    if (
+      /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz|doc|xls|ppt|msg|sqlite|sqlite3|db|parquet|pfx|p12|kdbx)$/i.test(lowName) ||
+      /^(?:application\/(?:zip|x-zip-compressed|x-7z-compressed|x-rar-compressed|x-tar|gzip|msword|vnd\.ms-excel|vnd\.ms-powerpoint))$/i.test(mime)
+    ) {
+      return {
+        blocked: true,
+        unscannable: true,
+        findings: 1,
+        summary: 'Opaque archive or legacy binary container (' + name + ') cannot be verified locally (Fail-closed Zero-Trust hold)'
+      }
     }
 
     return { blocked: false, findings: 0, summary: '' }
@@ -902,6 +1094,11 @@ void function initWaterbrrEnterpriseDlp(root) {
     recordAuditEvent,
     syncManagedPolicy,
     getPolicyState: () => policyState,
-    lookupPiiHandle: (h) => piiRawByHandle.get(h)
+    resetFallbackPii: () => {
+      fallbackPiiByScope.clear()
+      fallbackRawByScope.clear()
+      fallbackSeqByScope.clear()
+    },
+    lookupPiiHandle: lookupPiiHandleUnified
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

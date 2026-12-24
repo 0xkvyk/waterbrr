@@ -230,6 +230,10 @@ void function () {
       if (changes.enabled) uiState.enabled = Boolean(changes.enabled.newValue)
       if (changes.savedTokens && typeof changes.savedTokens.newValue === 'number') uiState.savedTokens = changes.savedTokens.newValue
       if (changes.compressionMode && typeof changes.compressionMode.newValue === 'string') uiState.compressionMode = changes.compressionMode.newValue
+      if (changes.maskSecretsInDom && typeof changes.maskSecretsInDom.newValue === 'boolean') uiState.maskSecretsInDom = changes.maskSecretsInDom.newValue
+      if (changes.dlpAutoBlock && typeof changes.dlpAutoBlock.newValue === 'boolean') uiState.dlpAutoBlock = changes.dlpAutoBlock.newValue
+      if (changes.piiAutoShield && typeof changes.piiAutoShield.newValue === 'boolean') uiState.piiAutoShield = changes.piiAutoShield.newValue
+      if (changes.fileDlpEnabled && typeof changes.fileDlpEnabled.newValue === 'boolean') uiState.fileDlpEnabled = changes.fileDlpEnabled.newValue
       if (changes.dlpAuditLog && Array.isArray(changes.dlpAuditLog.newValue)) uiState.auditLog = changes.dlpAuditLog.newValue
       renderControls()
     })

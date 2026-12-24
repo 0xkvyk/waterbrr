@@ -469,7 +469,8 @@ export async function runFullPipelineE2E() {
     const ta = env.getTextarea()
     ta.value = specRaw
     ta.dispatchEvent(new env.sandbox.Event('input', { bubbles: true }))
-    assert.ok(pillBtn.textContent.includes('ready'), 'Pill must advertise trimmable tokens before click')
+    await new Promise((r) => setTimeout(r, 90))
+    assert.ok(pillBtn.textContent.includes('Trim -'), 'Pill must advertise live trimmable tokens before click')
 
     pillBtn.click()
     await new Promise((r) => setTimeout(r, 120))
@@ -483,7 +484,7 @@ export async function runFullPipelineE2E() {
     assert.equal(undoBtn.style.display, 'none', 'Undo button must hide after restoration')
     assertions += 5
 
-    // 4b. Test Chrysalis Compact -> SPA New Chat Auto-Inject -> Undo Navigates Back to Original Thread
+    // 4b. Test Chrysalis Compact -> 1-Click Capsule Copy with Superseded Code Excised
     const makeTurnNode = (role, txt) => ({
       tagName: 'DIV',
       getAttribute: (k) => (k === 'data-message-author-role' ? role : null),
@@ -497,22 +498,15 @@ export async function runFullPipelineE2E() {
     ])
     ta.value = ''
     ta.dispatchEvent(new env.sandbox.Event('input', { bubbles: true }))
-    await new Promise((r) => setTimeout(r, 700))
+    await new Promise((r) => setTimeout(r, 150))
     assert.equal(compactBtn.style.display, 'inline-flex', 'Compact button must appear on 4-turn ChatGPT thread')
 
     compactBtn.click()
-    await new Promise((r) => setTimeout(r, 900))
-    assert.equal(env.sandbox.location.href, 'https://chatgpt.com/', 'Compact must navigate to fresh chat URL')
-    const newTa = env.getTextarea()
-    assert.ok(newTa.value.includes('cap = 25') && newTa.value.includes('Follow-up question:'), 'Fresh chat composer must auto-receive compacted capsule + Follow-up prompt')
-    assert.ok(env.getCopied().includes('cap = 25'), 'Clipboard backup must also receive compacted capsule')
-    assert.equal(undoBtn.style.display, 'inline-flex', 'Undo must arm on compacted capsule')
-
-    undoBtn.click()
     await new Promise((r) => setTimeout(r, 150))
-    assert.equal(newTa.value, '', 'Undo after Compact must clear fresh composer')
-    assert.equal(env.sandbox.location.href, 'https://chatgpt.com/c/old-thread-123', 'Undo after Compact must navigate right back to original thread URL')
-    assertions += 7
+    assert.ok(env.getCopied().includes('cap = 25') && env.getCopied().includes('Follow-up question:'), 'Clipboard must receive compacted capsule + Follow-up prompt')
+    assert.ok(!env.getCopied().includes('cap = 10'), 'Compacted capsule must excise superseded iteration 1 code')
+    assert.ok(pillBtn.textContent.includes('Capsule copied'), 'Pill must confirm capsule copied')
+    assertions += 4
   } finally {
     env.cleanup()
   }

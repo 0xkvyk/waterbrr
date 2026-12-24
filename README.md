@@ -1,143 +1,131 @@
-# waterbrr
+# waterbrr (v1.2.5 Enterprise)
 
-### Fit 3x more context into ChatGPT, Claude & Gemini. Never leak an API key. 100% local.
+**Zero-Cloud Enterprise AI Data Loss Prevention (DLP) & Local Prompt Compression for ChatGPT, Claude, and Gemini.**
 
-**`waterbrr`** is a lightweight, zero-server browser extension that trims bloated prompts, tables, logs, webpages, screenshots, and multi-turn code pastes **by 65%–80% in one click** - right inside your AI chat box, in under a millisecond, without sending a single byte to an external server.
-
----
-
-## Why Teams & Builders Use waterbrr
-
-| Business Benefit | Without `waterbrr` | With `waterbrr` |
-|:---|:---|:---|
-| **Stretch Rate Limits & Cut Token Costs** | Indented JSON, Markdown tables, and full-file code edits eat up Claude Pro / ChatGPT limits in a few turns. | **Fit ~3x more data** into every chat session and slash token consumption by **65%–80%**. |
-| **Sharper, More Accurate AI Replies** | Models miss critical clues buried in repetitive logs ("lost-in-the-middle") and hallucinate decimal sums. | **Isolates anomalies & pre-computes exact totals** so the AI nails root causes and financial math on the first try. |
-| **Stop Accidental Secret Leaks (Local DLP)** | Live API keys (`sk-live-...`), JWTs, and database passwords get pasted straight to cloud LLM providers. | **Real-time Pre-Send Leak Interceptor + `AES-256` Vault** blocks accidental `Enter`/Send leaks and vaults 20+ vendor, `.env`, and `key=`/`password=` secrets as `_k1` / `_t1` handles - and auto-restores safe URLs in replies. |
-| **Zero Friction, Zero Cloud Middlemen** | "Prompt optimizer" websites require accounts, subscriptions, and routing proprietary code through their servers. | **100% offline inside Chrome** (`connect-src 'none'`). One click to **Trim**, one click to **Undo**. |
+`waterbrr` is a local-first, zero-server Chrome Manifest V3 extension that protects sensitive enterprise data (PII/PHI, credentials, source secrets, CSVs, Office documents, PDFs, and screenshots) and compresses bloated prompts inside the browser before a single byte leaves the tab.
 
 ---
 
-## Built for Daily High-Context Workflows
+## Core Security & Privacy Guarantees
 
-| Role | Everyday Use Case | Typical Token Cut |
-|:---|:---|:---|
-| **Software Engineers** | Paste a 200-line file on Turn 1, tweak 3 lines on Turn 2 - `waterbrr` sends only the exact function diff. | **~80% saved** |
-| **SRE & DevOps** | Paste 500 lines of Kubernetes/API logs - `waterbrr` folds `/healthz` noise while keeping silent `HTTP 429` & failover clues. | **~83% saved** |
-| **Data & Finance Analysts** | Paste JSON payloads or Markdown/Excel tables - `waterbrr` packs repeated keys once and verifies exact cent/micro-decimal sums. | **~64%–81% saved** |
-| **Security & Enterprise Teams** | Scrub `.env` files, AWS keys, Bearer tokens, and Postgres URIs in the isolated **Private Paste** shield before anything touches a webpage. | **Zero raw secrets sent** |
-
----
-
-## Quick Start (30 Seconds)
-
-1. Clone or download this repository.
-2. Open `chrome://extensions` in Chrome, Edge, or Brave and turn on **Developer mode** (top-right).
-3. Click **Load unpacked** and select the `waterbrr` folder.
-4. Open **ChatGPT** (`chatgpt.com`), **Claude** (`claude.ai`), or **Gemini** (`gemini.google.com`), paste any data-heavy prompt, and click the bottom-right **`waterbrr`** pill!
-   - Need **Undo**? Click **`Undo`** right beside the pill to restore your original text bit-for-bit.
-   - Want to change settings or scrub `.env` files? Click the **`W`** icon in Chrome's top-right toolbar to open the **Command Deck**.
+| Guarantee | Enforcement Mechanism |
+| :--- | :--- |
+| **Zero Cloud / Zero Telemetry** | Extension pages enforce `content_security_policy` with `connect-src 'none'` and `object-src 'none'`. Zero external APIs, analytics beacons, or remote workers exist anywhere in the codebase. |
+| **Unified O(1) Non-Extractable Vault** | Vaulted secrets and PII (`_e1`, `_k1`, `_t1`, `_u1`, `_p1`, `_i1`, `_a1`, `_h1`) are isolated per `host::pathname` conversation scope and encrypted in `IndexedDB` using a **non-extractable WebCrypto `AES-256-GCM` `CryptoKey`** with URL Additional Authenticated Data (AAD) binding. Raw key bytes are never exported to `chrome.storage` or `localStorage`. |
+| **Triple-Lock Outbound DLP Shield** | Combines Slot-0 `document_start` capture (`Enter`, `Ctrl/Cmd+Enter`, `submit`, `paste`, `drop`, `change`, send-button pointer events), synchronous `0 ms` paste arming, and a `MAIN`-world `fetch`/`XMLHttpRequest` wire firewall. |
+| **Masked DOM + Working Local Copy** | Keep `_k1` / `_t1` / `_e1` handles masked inside the live chat DOM for screen-share safety while automatically restoring working values onto your local clipboard on `Ctrl+C` or `<pre><code>` **Copy code** clicks. |
+| **Deterministic Zero-Semicolon JS** | Entire `src/`, `tests/`, and `benchmarks/` JavaScript tree is dependency-free vanilla JS verified under strict syntax and zero-exfiltration gates. |
 
 ---
 
-## See the Difference (Before vs. After 1 Click)
+## Optimization Tiers
 
-**Before (`494 tokens` - repetitive keys, whitespace, and raw credentials):**
-```json
-[
-  { "tx_id": "TX-0091", "region": "ap-southeast-1", "amount_sgd": 0.00001, "status": 200 },
-  { "tx_id": "TX-0094", "region": "ap-southeast-1", "amount_sgd": 0.00004, "status": 503 }
-]
-```
+Switch tiers anytime from the top-right **`W` Command Deck** popup:
 
-**After 1 Click (`257 tokens` - schema-once table + exact decimal math, zero data lost):**
-```text
-rows[2]{tx_id,region,amount_sgd,status}:
-TX-0091,ap-southeast-1,0.00001,200
-TX-0094,ap-southeast-1,0.00004,503
-[Exact stats across all 2 rows: amount_sgd: count=2 sum=0.00005 ...]
-```
-
----
----
-
-# Technical Architecture & Benchmarks (Under the Hood)
-
-Everything below documents the internal engineering, cryptographic guarantees, and live V8 benchmark results powering `waterbrr` v1.0.0.
-
-## 1. Two-Surface UI Architecture
-
-- **Top-Right Command Deck (`src/extension/private.html`):** Set-and-forget control center featuring a Master Power Switch, cumulative saved-token counter, 3 Optimization Tiers (`Safe`, `Balanced`, `Max Cut`), DOM Secret Masking toggle, isolated **Private Paste** credential redactor, and 1-click launchers for the **7-Engine Workbench** and **1,000-Test Live Stress Audit**.
-- **Bottom-Right 1-Click Action Pill (`src/extension/content.js`):** Mounted inside a closed Shadow DOM (`#waterbrr-host`) with block-aware ProseMirror and Quill DOM adapters, verified write-readback checks, 1-click **Undo**, contextual **Clean HTML** web-paste chip, and **Compact** thread-capsule chip.
-
-### Optimization Tiers
-
-| Tier | Engine Behavior | Ideal Scenario |
-|:---|:---|:---|
-| **Safe** | Lossless RFC-8259 JSON whitespace minification only. Leaves prose, logs, tables, and code untouched. | Strict API schema validation and verbatim copyediting. |
-| **Balanced** *(Default)* | Lossless schema-once TOON tables + `BigInt` math, heartbeat log folding, upstream AES-256 secret vaulting, cross-turn code diffs, and negation-safe prose pruning. | Daily engineering, debugging, and analysis with full recall. |
-| **Max Cut** | Adds constant-column factoring (`meta:`), query-targeted column projection, and tighter submodular prose budgets while keeping negation/recall locks active. | Tight context windows and maximum token savings. |
+| Tier | What Runs | Best Use Case |
+| :--- | :--- | :--- |
+| **Balanced (Default)** | Full Enterprise PII/Secret DLP + lossless schema-once TOON table packing (keeps all columns) + template-frequency log folding + semantic HTML cleanup + polite-fluff pruning + `FoveaPack` margin crop. | Daily engineering, clinical, and enterprise chat where follow-up questions may reference other columns. |
+| **Max Cut** | Everything in Balanced **plus** query-anchored column/row projection on wide JSON/Pipe/TSV tables (`allowProjection: true`), tighter submodular prose budgets, and telegraphic prose compression. | One-shot high-token analytical queries over wide tables, telemetry dumps, and long incident briefings. |
+| **Safe (Lossless + DLP)** | **100% of Enterprise PII/Secret & File DLP** + lexical JSON whitespace minification only. Zero lossy text, table, or image transformations. | Strict compliance, legal/contract review, and verbatim code editing. |
 
 ---
 
-## 2. Live 1,000-Test Chrome V8 Stress Audit
+## Seven Local Compression Engines + Enterprise File DLP
 
-Executed live inside Chrome's MV3 V8 runtime (`src/extension/stress-suite.html`, zero mocked outputs) across 950 procedurally randomized workloads + 50 adversarial hands-off safety guards:
-
-- **Invariant Pass Rate:** **1,000 / 1,000** (`0` monotonicity violations, `0` dropped negations/anomalies, `0` secret leaks)
-- **Median Latency:** **`0.30 ms` P50** | `13.30 ms` P95 | `~1.56 s` total wall time for all 1,000 runs
-- **Verified Reduction:** **`66.4%`** in default lossless `Balanced` tier (`683,495 -> 231,641` tokens) and **`74.6%`** across text suites in `Max Cut` tier
-
-| Randomized Engine Suite | Cases | Input Tokens | Output Tokens | Saved (%) | P50 / P95 Latency |
-|:---|:---|:---|:---|:---|:---|
-| 1. JSON & Nested Envelopes (TOON + BigInt) | 150 | 260,108 | 94,804 *(Balanced)* / 50,693 *(Max)* | **63.6% - 80.7%** | 0.40 / 0.90 ms |
-| 2. Markdown Pipe & Wide TSV Tables | 150 | 74,146 | 52,497 *(Balanced)* / 35,477 *(Max)* | **29.2% - 48.1%** | 0.10 / 0.30 ms |
-| 3. SRE Heartbeat Logs & Stack Traces | 150 | 187,265 | 32,250 | **82.8%** | 0.20 / 0.60 ms |
-| 4. Prose + Negations + Multi-Part Recall | 150 | 28,764 | 9,000 | **68.7%** | 1.00 / 1.40 ms |
-| 5. SpliceBPE + AES-256 Vault + Redact | 100 | 17,503 | 7,900 | **54.9%** | 0.70 / 1.50 ms |
-| 6. DeltaSpike Cross-Turn Code Diffs | 100 | 54,404 | 10,500 | **80.7%** | 0.10 / 0.30 ms |
-| 7. Chrysalis Threads & XylemDOM HTML | 100 | 35,590 | 17,120 | **51.9%** | 0.10 / 0.30 ms |
-| 8. FoveaPack Vision PNGs (28x28 Patches) | 50 | 22,815 | 4,670 | **79.5%** | 16.50 / 33.80 ms |
-| 9. Adversarial Hands-Off Guards (`validate json` / `translate`) | 50 | 2,900 | 2,900 *(Untouched)* | **0.0% (Pass)** | 0.10 / 0.20 ms |
+| Layer | Module | Responsibility |
+| :--- | :--- | :--- |
+| **1. Enterprise DLP & Deep File Inspector** | `src/core/enterprise-dlp.js` `src/core/pdf-dlp-engine.js` | Checksum-verified PII/PHI & secret detection (SG NRIC/FIN mod-11, Luhn payment cards, ISO-13616 IBAN mod-97, SSN, MyKad, emails, phones, MRNs, PEM/API/DB keys). Inspects `.csv`/`.json`/`.txt`/`.env`/`.pem`/`.eml`/`.rtf`, streaming-capped `.docx`/`.xlsx`/`.pptx`/`.odt`/`.ods`/`.odp` XML archives (including footnotes & speaker notes), `2,000`-stream `/FlateDecode` + `/ToUnicode` CMap + `TJ`-kerned PDFs (including Hybrid text+image & multi-page JPEG scans), and places opaque `.zip`/`.7z`/`.doc`/`.xls`/`.sqlite` containers under a **Fail-Closed Zero-Trust Hold**. |
+| **2. Interactive Canvas Redaction Studio** | `src/extension/content.js` `src/extension/offscreen.js` | Strips EXIF/GPS metadata, runs CSP-safe local OCR bounding-box detection when supported by the host OS/browser, and provides drag-to-blackout canvas redaction on screenshots and scanned PDF pages prior to upload. |
+| **3. XylemDOM** | `src/engines/xylem.js` | Strips `<nav>`, `<footer>`, ads, tracking parameters (`utm_*`, `fbclid`), and hidden prompt-injection nodes (`display:none`, `opacity:0`, `font-size:0`, `aria-hidden`) from rich HTML pastes while linearizing tables and infoboxes. |
+| **4. ChromaMorph & LosslessPack** | `src/engines/chromamorph.js` `src/core/lossless-pack.js` | Transcodes homogeneous JSON arrays, nested JSON envelopes, JSONL, Markdown pipe tables, and wide Excel TSV grids into compact `rows[N]{cols}:` TOON schemas with round-trip verification and exact `BigInt` decimal statistics (`sum`, `avg`, `min`, `max`). |
+| **5. OccamSink & SubMod-Operon** | `src/engines/pruner.js` `src/core/submod-operon.js` | Dynamic noise-floor BM25+ prose pruner with Porter stemming, normative/negation/modal hard locks, redundant constraint clone deduplication, shared-subject operon factoring, and `Max Cut` telegraphic compression. |
+| **6. SpliceBPE & Unified Vault** | `src/engines/splicer.js` `src/core/vault.js` | Replaces high-token URLs, file paths, UUIDs, ARNs, secrets, and PII with compact 2-token handles (`_u1`, `_k1`, `_t1`, `_e1`) backed by `O(1)` scoped RAM + encrypted `IndexedDB` persistence and streaming-safe DOM restoration. |
+| **7. DeltaSpike, Chrysalis & FoveaPack** | `src/engines/differ.js` `src/engines/chrysalis.js` `src/engines/imagepack.js` | **DeltaSpike** emits minimal `[SUPERSEDES]` line diffs across turns. **Chrysalis** compacts multi-turn chat threads into a portable capsule while excising superseded `fn:`/`cls:`/`sql:` code revisions. **FoveaPack** crops uniform screenshot borders, collapses empty interior dead-bands, and snaps dimensions to `28px`/`32px` VLM patch grids. |
 
 ---
 
-## 3. Deep Dive: The 7 Local Engines
-
-| Engine | Source Modules | Technical Mechanism & Safety Guarantees |
-|:---|:---|:---|
-| **1. ChromaMorph + LosslessPack** | `src/engines/chromamorph.js`<br>`src/core/lossless-pack.js` | Encodes uniform JSON arrays, envelopes, and Markdown/TSV tables into schema-once **TOON** (`rows[N]{cols}:`) with in-memory round-trip verification, lexical guards for `>53`-bit Snowflake IDs and duplicate keys, and exact `BigInt` decimal statistics. |
-| **2. SubMod-Operon + Pruner** | `src/core/router.js`<br>`src/core/submod-operon.js`<br>`src/engines/pruner.js` | Content-aware router + submodular sentence selection, intra-sentence Telegraphic Phrase & Damerau-Levenshtein Fuzzy-Clause compression, hard negation/modal locks, multi-part query recall repair, and log/vendor stack folding (`node_modules`, `site-packages`, `java.base`). |
-| **3. SpliceBPE + Vault** | `src/core/tokenizer.js`<br>`src/core/vault.js`<br>`src/engines/splicer.js` | Upstream BPE-cost-verified substitution into 2-token handles (`_uN`, `_pN`, `_iN`, `_aN`, `_tN`, `_kN`, `_eN`, `_hN`) backed by non-extractable WebCrypto `AES-256-GCM` keys with origin+handle AAD binding in `IndexedDB` and streaming-safe `TreeWalker` DOM restoration. |
-| **4. DeltaSpike** | `src/engines/differ.js` | 64-bit FNV-1a SimHash cross-turn code matching + Myers `O(ND)` unified diffing (`[SUPERSEDES #cN]`) preserving enclosing function headers and Python indentation. |
-| **5. Chrysalis** | `src/engines/chrysalis.js` | Distills multi-turn coding/architecture chats into a handoff capsule, dropping superseded code revisions while retaining initial constraints and latest verified code. |
-| **6. XylemDOM** | `src/engines/xylem.js` | Sanitizes clipboard `text/html`, strips `<nav>`/`<footer>` chrome and tracking params (`utm_*`, `fbclid`, `gclid`), flattens tables, and strips hidden-CSS prompt injections (`display:none`, `opacity:0`, `font-size:0`). |
-| **7. FoveaPack** | `src/engines/imagepack.js` | Crops uniform screenshot borders and collapses empty interior dead-bands on an HTML5 `<canvas>`, snapping dimensions to `28px`/`32px` VLM patch grids. |
-
----
-
-## 4. Repository Layout & Developer Verification
+## Repository Layout
 
 ```text
 waterbrr/
-|-- manifest.json                  # Chrome Manifest V3 (strict CSP: connect-src 'none')
-|-- README.md                      # Product overview, benchmarks, and technical spec
+|-- manifest.json                       # Chrome MV3 manifest (v1.2.5, strict CSP, managed schema)
+|-- .github/workflows/ci.yml            # Node 22 syntax gate + full 10-suite automated CI runner
 |-- src/
-|   |-- core/                      # Tokenizer, AES-256 Vault, Router, SubMod-Operon, LosslessPack
-|   |-- engines/                   # XylemDOM, ChromaMorph, Pruner, SpliceBPE, DeltaSpike, Chrysalis, FoveaPack
-|   `-- extension/                 # DOM Adapters, 1-Click Pill HUD, Command Deck, Workbench & Stress Runner
-|-- tests/                         # Unit, stress, triad, and Playwright E2E test suites
-`-- benchmarks/                    # Token reduction & latency benchmark scripts
+|   |-- core/
+|   |   |-- tokenizer.js                # Offline token estimator + structural/secret DLP patterns
+|   |   |-- pdf-dlp-engine.js           # Streaming FlateDecode, ToUnicode CMap & TJ PDF inspector
+|   |   |-- enterprise-dlp.js           # Checksummed PII/PHI, OOXML/ODF archive & Hybrid PDF DLP
+|   |   |-- private-redact.js           # Stateless [REDACTED_*] scrubber for popup Private Paste
+|   |   |-- vault.js                    # Unified O(1) scoped AES-256-GCM IndexedDB handle vault
+|   |   |-- router.js                   # Prose / code / table / log block-type router
+|   |   |-- submod-operon.js            # Submodular coverage selector + operon subject factoring
+|   |   `-- lossless-pack.js            # Bijective TOON codec, O(N) TSV packer & safe log folder
+|   |-- engines/
+|   |   |-- xylem.js                    # XylemDOM semantic HTML cleaner & injection stripper
+|   |   |-- chromamorph.js              # ChromaMorph JSON/Pipe/TSV transcoder & Max Cut projector
+|   |   |-- pruner.js                   # OccamSink BM25+ pruner & Max Cut telegraphic compressor
+|   |   |-- splicer.js                  # SpliceBPE handle splicer & streaming-safe DOM rehydrator
+|   |   |-- differ.js                   # DeltaSpike cross-turn code/config diff engine
+|   |   |-- chrysalis.js                # Chrysalis multi-turn thread capsule compactor
+|   |   `-- imagepack.js                # FoveaPack 2D contrast cropper & VLM tile snapper
+|   `-- extension/
+|       |-- file-hook-main.js           # MAIN-world outbound fetch/XHR firewall & file-input bridge
+|       |-- dlp-early-shield.js         # Isolated-world document_start Slot-0 event shield
+|       |-- adapters.js                 # ProseMirror, Quill & textarea list-safe DOM adapters
+|       |-- content.js                  # Single-instance Pill HUD, File Hold Modal & Canvas Studio
+|       |-- background.js               # MV3 service worker, tab reload sync & Offscreen bridge
+|       |-- offscreen.html / .js        # CSP-safe local Offscreen OCR worker
+|       |-- private.html / .css / .js   # Toolbar Command Deck, Compliance Log & Private Paste
+|       |-- workbench.html / .css / .js # Live Split Studio across all 7 engines & File DLP
+|       |-- stress-suite.html / .js     # 1,500-case Live V8 Zero-Fallback & 3-Tier Delta Audit
+|       |-- managed-schema.json         # Enterprise MDM policy schema (chrome.storage.managed)
+|       `-- icons/                      # 16x16, 48x48, and 128x128 extension icons
+|-- tests/
+|   |-- run-tests.mjs                   # Unified runner for all 10 unit, stress, and E2E suites
+|   |-- unit/                           # Core engines, SubMod-Operon, Vault isolation, Enterprise v1.2, Triad, Chrysalis
+|   |-- stress/                         # 300-sentence & 200x12 latency/idempotency + 24-turn marathon suites
+|   `-- e2e/                            # Full pipeline DOM HUD E2E + Deep cryptographic/wire audit suite
+`-- benchmarks/
+    |-- run-bench.mjs                   # Token reduction & latency benchmark runner
+    `-- monte-carlo-stress.mjs          # Procedural Monte Carlo invariant & fuzzing harness
 ```
 
-### Run Tests (Browser or CLI)
-- **No Node.js Required (In-Browser):** Click the **`W`** toolbar icon -> **Run 1,000-Test Live Stress Audit**.
-- **CLI (Node.js 20+ & Playwright):**
+---
+
+## Installation (Unpacked Chrome Extension)
+
+1. Open `chrome://extensions` in Google Chrome, Brave, or Microsoft Edge.
+2. Enable **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select the `waterbrr` root directory.
+4. Pin **waterbrr** (`W` gem icon) in the browser toolbar to access Optimization Tiers, Enterprise DLP controls, the **Live Split Workbench**, and the **1,500-Test Live Stress Audit**.
+
+---
+
+## Enterprise MDM Policy (`chrome.storage.managed`)
+
+IT administrators can lock organization-wide enforcement via Group Policy / MDM using `src/extension/managed-schema.json`:
+
+| Policy Key | Type | Effect When `true` |
+| :--- | :--- | :--- |
+| `enterpriseForceDlp` | `boolean` | Locks Master Protection, Pre-Send Secret/PII Interception, and File Upload DLP ON across all managed browsers. |
+| `disallowRawBypass` | `boolean` | Removes the **Allow Raw** override button on held files and disables raw send bypasses for unscannable/sensitive items. |
+| `forceReviewScreenshots` | `boolean` | Requires interactive Canvas Redaction Studio inspection on every pasted or dropped screenshot. |
+
+---
+
+## Verification & Testing
+
+Run the complete 10-suite Node.js automated test harness (zero external npm packages required, Node 20/22+):
+
 ```bash
-node tests/unit/integrated-engines.test.mjs
-node tests/unit/release-json.test.mjs
-node tests/stress/stress-v060.mjs
-node tests/triad/triad-v060.mjs
-node tests/e2e/e2e-v060.mjs
+# Run all 10 unit, stress, vault-isolation, Enterprise v1.2 DLP, and E2E suites
+node tests/run-tests.mjs
+
+# Run procedural Monte Carlo benchmark harness
+node benchmarks/monte-carlo-stress.mjs
 ```
 
-- **Code Style Invariants:** Strict zero-semicolon (no `;`) and zero-em-dash ES6+ across `src/`, `tests/`, and `benchmarks/`, UTF-8 without BOM, `LF` line endings.
+To run the **4,500-run Live Browser V8 Differential Audit** (`Safe` vs. `Balanced` vs. `Max Cut` across 14 real engine, PDF/Office/ZIP, Canvas, and adversarial guard suites):
+1. Click the **`W`** toolbar icon in Chrome.
+2. Click **`Run 1,500-Test Live Stress Audit`**.
+3. Click **`Compare All 3 Tiers Live (4,500 Runs)`** to compute the live side-by-side token delta matrix.
