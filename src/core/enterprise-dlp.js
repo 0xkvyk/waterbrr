@@ -19,7 +19,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     'to','in','on','at','by','for','with','from','into','about','and','or','but','so',
     'the','a','an','this','that','who','whom','which','said','says','told','asked',
     'latency','timeout','error','status','server','client','request','response','none',
-    'null','missing','invalid','valid','expired','wrong','recovering','stable','admitted'
+    'null','missing','invalid','valid','expired','wrong','recovering','stable','admitted','plan','drill','test','site','mode','node','cluster','pepper','clean'
   ])
 
   const LABELED_NRIC_RE = /(\b(?:my\s+|the\s+|patient\s+|staff\s+|applicant\s+)?(?:nric|fin|ic(?:\s+no|\s+number)?)\s*(?:is\s+|[:=]\s*|\s+))([STFGM][\s-]?\d{7}[\s-]?[A-Z])\b/gi
@@ -366,7 +366,15 @@ void function initWaterbrrEnterpriseDlp(root) {
     })
 
     UK_NINO_RE.lastIndex = 0
-    working = working.replace(UK_NINO_RE, (full) => {
+    working = working.replace(UK_NINO_RE, (full, offset, whole) => {
+      const compact = full.replace(/[\s-]+/g, '')
+      const p2 = compact.slice(0, 2).toUpperCase()
+      if (/^(?:BG|GB|NK|KN|TN|NT|ZZ)$/.test(p2)) return full
+      const hasSep = /[\s-]/.test(full)
+      const isUpper = full === full.toUpperCase()
+      const beforeWin = whole.slice(Math.max(0, offset - 32), offset)
+      const hasNiCtx = /\b(?:nino|ni\s*(?:no|number)|national\s+insurance)\b/i.test(beforeWin)
+      if (!hasNiCtx && (!hasSep || !isUpper)) return full
       bumpCat('UK NINO')
       return tokenFor(full, 'NINO')
     })
@@ -385,7 +393,13 @@ void function initWaterbrrEnterpriseDlp(root) {
     })
 
     PASSPORT_SG_RE.lastIndex = 0
-    working = working.replace(PASSPORT_SG_RE, (full) => {
+    working = working.replace(PASSPORT_SG_RE, (full, offset, whole) => {
+      const beforeWin = whole.slice(Math.max(0, offset - 28), offset)
+      if (/\b(?:capacitor|resistor|part|sku|model|board|pcb|chip|err|error|code)\b/i.test(beforeWin)) return full
+      const digs = full.slice(1, 8)
+      const chk = full.slice(8, 9)
+      const hasTravelCtx = /\b(?:passport|ica|travel|holder|citizen|nationality)\b/i.test(beforeWin)
+      if (!hasTravelCtx && !isValidSgNric('S', digs, chk)) return full
       bumpCat('Passport')
       return tokenFor(full, 'PASSPORT')
     })
@@ -449,8 +463,15 @@ void function initWaterbrrEnterpriseDlp(root) {
 
     PHONE_INTL_RE.lastIndex = 0
     working = working.replace(PHONE_INTL_RE, (full, offset, whole) => {
-      const beforeCtx = whole.slice(Math.max(0, offset - 6), offset)
+      const beforeCtx = whole.slice(Math.max(0, offset - 18), offset)
       if (/[-./:T_k]$/.test(beforeCtx)) return full
+      if (/\b(?:port|ports|range|rfc|iso|err|error|code|id|build|ver|version|lines?|rows?)\s*$/i.test(beforeCtx)) return full
+      const rangeParts = full.match(/^([689]\d{3})-(\d{4})$/)
+      if (rangeParts) {
+        const n1 = Number(rangeParts.at(1))
+        const n2 = Number(rangeParts.at(2))
+        if (n1 % 10 === 0 && n2 >= n1 && (n2 - n1) <= 200) return full
+      }
       bumpCat('Phone')
       return tokenFor(full, 'PHONE')
     })
@@ -469,6 +490,11 @@ void function initWaterbrrEnterpriseDlp(root) {
 
     STREET_ADDR_RE.lastIndex = 0
     working = working.replace(STREET_ADDR_RE, (full) => {
+      if (/\b(?:google\s+drive|onedrive|hard\s+drive|solid\s+state|nvme|ssd|hdd|usb|flash\s+drive|disk\s+drive|pcie|files?\b|bytes?|gb|tb|mb|bays?|ports?|slots?)\b/i.test(full)) {
+        return full
+      }
+      const afterNum = full.replace(/^\d{1,5}\s+/, '')
+      if (!/^[A-Z]/.test(afterNum)) return full
       bumpCat('Address')
       return tokenFor(full, 'ADDRESS')
     })
@@ -707,6 +733,8 @@ void function initWaterbrrEnterpriseDlp(root) {
     let eIdx = -1
     while ((eIdx += 1) < totalEntries && cdPos + 46 <= len) {
       if (view.getUint32(cdPos, true) !== 0x02014b50) break
+      const gpFlag = view.getUint16(cdPos + 8, true)
+      if ((gpFlag & 1) !== 0) return null
       const method = view.getUint16(cdPos + 10, true)
       const compSize = view.getUint32(cdPos + 20, true)
       const uncompSize = view.getUint32(cdPos + 24, true)
@@ -742,13 +770,13 @@ void function initWaterbrrEnterpriseDlp(root) {
         return null
       }
 
-      if (rawBytes) {
-        cumulativeBytes += rawBytes.byteLength
-        if (cumulativeBytes > MAX_ARCHIVE_UNCOMPRESSED) return null
-        xmlByPath.set(entryName, dec.decode(rawBytes))
-      }
+      if (!rawBytes) return null
+      cumulativeBytes += rawBytes.byteLength
+      if (cumulativeBytes > MAX_ARCHIVE_UNCOMPRESSED) return null
+      xmlByPath.set(entryName, dec.decode(rawBytes))
     }
 
+    if (xmlByPath.size === 0) return null
     const isExcel = Array.from(xmlByPath.keys()).some((k) => k.startsWith('xl/worksheets/'))
     if (isExcel) {
       return reconstructExcelWorkbookTsv(xmlByPath)
@@ -795,7 +823,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     return { supported: false, boxes: [] }
   }
 
-  async function inspectAndPrepareImageStudio(imgBlob, fileName, forceStudioOnNoOcr) {
+  async function inspectAndPrepareImageStudio(imgBlob, fileName, forceStudioOnNoOcr, compressionMode) {
     if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
       return { blocked: false, findings: 0, summary: '' }
     }
@@ -839,9 +867,10 @@ void function initWaterbrrEnterpriseDlp(root) {
     const outBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
     const cleanName = fileName.replace(/\.[^.]+$/, '') + '_sanitized.png'
     let sanitizedFile = new File([outBlob], cleanName, { type: 'image/png' })
+    const effImgMode = String(compressionMode || 'balanced').toLowerCase()
     const ipEng = root.Waterbrr && root.Waterbrr.imagepack
-    if (ipEng && typeof ipEng.optimizeImageFile === 'function') {
-      const fpRes = await ipEng.optimizeImageFile(sanitizedFile).catch(() => null)
+    if (effImgMode !== 'safe' && ipEng && typeof ipEng.optimizeImageFile === 'function') {
+      const fpRes = await ipEng.optimizeImageFile(sanitizedFile, { mode: effImgMode }).catch(() => null)
       if (fpRes && fpRes.changed && fpRes.file) {
         sanitizedFile = fpRes.file
       }
@@ -874,17 +903,131 @@ void function initWaterbrrEnterpriseDlp(root) {
     }
   }
 
+  function detectMagicContainerKind(headU8, totalByteSize) {
+    if (!headU8 || headU8.byteLength === 0) return 'none'
+    const n = headU8.byteLength
+    if (n >= 4 && headU8.at(0) === 0x50 && headU8.at(1) === 0x4b && (
+      (headU8.at(2) === 0x03 && headU8.at(3) === 0x04) ||
+      (headU8.at(2) === 0x05 && headU8.at(3) === 0x06) ||
+      (headU8.at(2) === 0x07 && headU8.at(3) === 0x08)
+    )) {
+      return 'zip'
+    }
+    const headLatin = new TextDecoder('latin1').decode(headU8)
+    if (headLatin.includes('%PDF-')) return 'pdf'
+    if (
+      n >= 8 &&
+      headU8.at(0) === 0x89 && headU8.at(1) === 0x50 &&
+      headU8.at(2) === 0x4e && headU8.at(3) === 0x47 &&
+      headU8.at(4) === 0x0d && headU8.at(5) === 0x0a &&
+      headU8.at(6) === 0x1a && headU8.at(7) === 0x0a
+    ) {
+      return 'image'
+    }
+    if (n >= 3 && headU8.at(0) === 0xff && headU8.at(1) === 0xd8 && headU8.at(2) === 0xff) return 'image'
+    if (n >= 6 && (headLatin.startsWith('GIF87a') || headLatin.startsWith('GIF89a'))) return 'image'
+    if (n >= 12 && headLatin.startsWith('RIFF') && headLatin.slice(8, 12) === 'WEBP') return 'image'
+    if (n >= 18 && headU8.at(0) === 0x42 && headU8.at(1) === 0x4d) {
+      const dv = new DataView(headU8.buffer, headU8.byteOffset, headU8.byteLength)
+      const dibSz = dv.getUint32(14, true)
+      if (dv.getUint32(6, true) === 0 && (dv.getUint32(2, true) === totalByteSize || [12, 40, 52, 56, 108, 124].includes(dibSz))) {
+        return 'image'
+      }
+    }
+    if (n >= 4 && (
+      (headU8.at(0) === 0x49 && headU8.at(1) === 0x49 && headU8.at(2) === 0x2a && headU8.at(3) === 0x00) ||
+      (headU8.at(0) === 0x4d && headU8.at(1) === 0x4d && headU8.at(2) === 0x00 && headU8.at(3) === 0x2a) ||
+      (headU8.at(0) === 0x00 && headU8.at(1) === 0x00 && headU8.at(2) === 0x01 && headU8.at(3) === 0x00)
+    )) {
+      return 'image'
+    }
+    if (n >= 12 && headLatin.slice(4, 8) === 'ftyp' && /^(?:avif|avis|heic|heix|mif1)/i.test(headLatin.slice(8, 12))) {
+      return 'image'
+    }
+    if (
+      (n >= 6 && headU8.at(0) === 0x37 && headU8.at(1) === 0x7a && headU8.at(2) === 0xbc && headU8.at(3) === 0xaf && headU8.at(4) === 0x27 && headU8.at(5) === 0x1c) ||
+      (n >= 6 && headU8.at(0) === 0x52 && headU8.at(1) === 0x61 && headU8.at(2) === 0x72 && headU8.at(3) === 0x21 && headU8.at(4) === 0x1a && headU8.at(5) === 0x07) ||
+      (n >= 2 && headU8.at(0) === 0x1f && headU8.at(1) === 0x8b) ||
+      (n >= 6 && headU8.at(0) === 0xfd && headU8.at(1) === 0x37 && headU8.at(2) === 0x7a && headU8.at(3) === 0x58 && headU8.at(4) === 0x5a && headU8.at(5) === 0x00) ||
+      (n >= 8 && headU8.at(0) === 0xd0 && headU8.at(1) === 0xcf && headU8.at(2) === 0x11 && headU8.at(3) === 0xe0 && headU8.at(4) === 0xa1 && headU8.at(5) === 0xb1) ||
+      (n >= 16 && headLatin.startsWith('SQLite format 3') && headU8.at(15) === 0x00) ||
+      (n >= 4 && headU8.at(0) === 0x03 && headU8.at(1) === 0xd9 && headU8.at(2) === 0xa2 && headU8.at(3) === 0x9a)
+    ) {
+      return 'opaque_binary'
+    }
+    const hasUtf16Bom = n >= 2 && (
+      (headU8.at(0) === 0xff && headU8.at(1) === 0xfe) ||
+      (headU8.at(0) === 0xfe && headU8.at(1) === 0xff)
+    )
+    if (!hasUtf16Bom) {
+      let nulCount = 0
+      let bIdx = -1
+      while ((bIdx += 1) < n) {
+        if (headU8.at(bIdx) === 0) nulCount += 1
+      }
+      if (nulCount >= 4) return 'binary_nul'
+    }
+    return 'none'
+  }
+
+  async function readMagicPrefixBytes(fileObj) {
+    try {
+      if (fileObj && typeof fileObj.slice === 'function') {
+        const sub = fileObj.slice(0, 512)
+        if (sub && typeof sub.arrayBuffer === 'function') {
+          const ab = await sub.arrayBuffer()
+          return new Uint8Array(ab)
+        }
+      }
+      if (fileObj && typeof fileObj.arrayBuffer === 'function') {
+        const fullAb = await fileObj.arrayBuffer()
+        return new Uint8Array(fullAb, 0, Math.min(512, fullAb.byteLength))
+      }
+    } catch (e) {}
+    return null
+  }
+
   async function inspectUploadedFile(fileObj, opts) {
     const compressionMode = (opts && opts.mode) || 'balanced'
     const reviewImages = Boolean(opts && opts.reviewImages)
     const name = String(fileObj && fileObj.name ? fileObj.name : 'upload')
     const lowName = name.toLowerCase()
     const mime = String(fileObj && fileObj.type ? fileObj.type : '').toLowerCase()
+    const isOfficeExt = /\.(?:docx|xlsx|pptx|odt|ods|odp)$/i.test(lowName)
+
+    const headU8 = await readMagicPrefixBytes(fileObj)
+    const magicKind = detectMagicContainerKind(headU8, fileObj && typeof fileObj.size === 'number' ? fileObj.size : -1)
+
+    const claimsTextDocOrArchive =
+      isOfficeExt ||
+      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|pem|key|crt|cer|eml|rtf|pdf|zip|7z|rar|tar|gz|tgz|bz2|xz|doc|xls|ppt|msg|sqlite|sqlite3|db|parquet|pfx|p12|kdbx)$/i.test(lowName) ||
+      mime.startsWith('text/') ||
+      mime === 'application/json' ||
+      mime === 'application/pdf'
+
+    if (magicKind === 'opaque_binary' || (magicKind === 'binary_nul' && claimsTextDocOrArchive)) {
+      return {
+        blocked: true,
+        unscannable: true,
+        findings: 1,
+        summary: 'Opaque or disguised binary container (' + name + ') cannot be verified locally (Fail-closed Zero-Trust hold)'
+      }
+    }
+    if (magicKind === 'zip' && !isOfficeExt) {
+      return {
+        blocked: true,
+        unscannable: true,
+        findings: 1,
+        summary: 'Disguised or opaque ZIP archive (' + name + ') cannot be verified locally (Fail-closed Zero-Trust hold)'
+      }
+    }
 
     const isTextLike =
-      /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|pem|key|crt|cer|eml|rtf)$/i.test(lowName) ||
-      mime.startsWith('text/') ||
-      mime === 'application/json'
+      magicKind === 'none' && (
+        /\.(?:csv|tsv|json|jsonl|txt|md|log|env|yml|yaml|xml|sql|ini|conf|cfg|py|js|mjs|ts|tsx|jsx|sh|ps1|html|pem|key|crt|cer|eml|rtf)$/i.test(lowName) ||
+        mime.startsWith('text/') ||
+        mime === 'application/json'
+      )
 
     if (isTextLike) {
       const rawText = await fileObj.text()
@@ -939,7 +1082,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       }
     }
 
-    if (/\.pdf$/i.test(lowName) || mime === 'application/pdf') {
+    if (magicKind === 'pdf' || /\.pdf$/i.test(lowName) || mime === 'application/pdf') {
       const ab = await fileObj.arrayBuffer()
       const pdfEng = root.Waterbrr.pdfEngine
       const pdfAudit = await pdfEng.inspectPdfBuffer(ab)
@@ -1007,7 +1150,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       if (pdfAudit.scannedUnverified) {
         if (pdfAudit.scanBlobs && pdfAudit.scanBlobs.length > 0) {
           const mergedScan = await stitchScanBlobs(pdfAudit.scanBlobs)
-          const studio = await inspectAndPrepareImageStudio(mergedScan, name, true)
+          const studio = await inspectAndPrepareImageStudio(mergedScan, name, true, compressionMode)
           studio.summary = 'Scanned image-based PDF detected (' + pdfAudit.scanBlobs.length + ' page scan). ' + studio.summary
           return studio
         }
@@ -1037,7 +1180,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       if (pdfAudit.imageCount > 0) {
         if (pdfAudit.scanBlobs && pdfAudit.scanBlobs.length > 0) {
           const mergedHybrid = await stitchScanBlobs(pdfAudit.scanBlobs)
-          const imgCheck = await inspectAndPrepareImageStudio(mergedHybrid, name, reviewImages || pdfAudit.imageCount > pdfAudit.scanBlobs.length)
+          const imgCheck = await inspectAndPrepareImageStudio(mergedHybrid, name, reviewImages || pdfAudit.imageCount > pdfAudit.scanBlobs.length, compressionMode)
           if (imgCheck.blocked) {
             if (scan.text) {
               imgCheck.sanitizedPromptText = '[Sanitized PDF ' + name + ' (text-only)]:\n' + scan.text
@@ -1062,8 +1205,8 @@ void function initWaterbrrEnterpriseDlp(root) {
       return { blocked: false, findings: 0, summary: '' }
     }
 
-    if (mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(lowName)) {
-      return inspectAndPrepareImageStudio(fileObj, name, reviewImages)
+    if (magicKind === 'image' || mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(lowName)) {
+      return inspectAndPrepareImageStudio(fileObj, name, reviewImages, compressionMode)
     }
 
     if (

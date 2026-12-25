@@ -180,6 +180,12 @@ void function initWaterbrrUnifiedWorkbench(root) {
     }
 
     const wb = root.Waterbrr || {}
+    if (tailPart && wb.losslessPack && typeof wb.losslessPack.optimizeStructuredOrLogs === 'function') {
+      const fullRes = wb.losslessPack.optimizeStructuredOrLogs(trimmed, { mode })
+      if (fullRes && fullRes.savedTokens > 0 && typeof fullRes.text === 'string') {
+        return { text: fullRes.text, label: 'TOON Pack (' + parsed.length + ' rows)' }
+      }
+    }
     const fenced = FENCE + 'json\n' + jsonPart + '\n' + FENCE
     const lpOut = callEngineMethod(wb.losslessPack, ['optimizeStructuredOrLogs', 'tryEncodeLosslessToon', 'minifyJSONLexically'], [[jsonPart, { mode }], [fenced, { mode }]], jsonPart)
     if (lpOut) {
@@ -223,17 +229,23 @@ void function initWaterbrrUnifiedWorkbench(root) {
     return { text: tailPart ? (minFallback + '\n\n' + tailPart) : minFallback, label: 'JSON Minify (' + parsed.length + ' rows)' }
   }
 
-  function computeSingleBoxDiff(raw) {
+  function computeSingleBoxDiff(raw, mode) {
     const m = String(raw || '').match(/^===\s*TURN\s*1[^\n]*===\n([\s\S]*?)\n===\s*TURN\s*2[^\n]*===\n([\s\S]*)$/i)
     if (!m) return null
     const baseStr = m.at(1).trim()
     const nextStr = m.at(2).trim()
     if (!baseStr || !nextStr) return null
+    if (mode === 'safe') {
+      return { text: nextStr, baseForTok: nextStr, label: 'Safe Passthrough (Turn 2)' }
+    }
 
     const wb = root.Waterbrr || {}
-    if (wb.differ) {
-      const d = callEngineMethod(wb.differ, ['diff', 'computeDelta', 'buildDelta', 'compressFollowUp'], [[baseStr, nextStr, { baselineConfirmed: true }]], nextStr)
-      if (d) return { text: d, baseForTok: nextStr, label: 'DeltaSpike Patch' }
+    if (wb.differ && typeof wb.differ.recordSentPrompt === 'function' && typeof wb.differ.previewDiff === 'function') {
+      wb.differ.recordSentPrompt(baseStr)
+      const p = wb.differ.previewDiff(nextStr, { mode })
+      if (p && p.savedTokens > 0 && typeof p.text === 'string') {
+        return { text: p.text, baseForTok: nextStr, label: 'DeltaSpike Patch' }
+      }
     }
 
     if (baseStr === nextStr) return { text: '[Identical: 0 lines changed vs Turn 1]', baseForTok: nextStr, label: 'DeltaSpike (0 changes)' }
@@ -256,7 +268,7 @@ void function initWaterbrrUnifiedWorkbench(root) {
     return { text: out.join('\n'), baseForTok: nextStr, label: 'DeltaSpike (' + edits + ' lines)' }
   }
 
-  function compactChatThread(raw) {
+  function compactChatThread(raw, mode) {
     const blocks = String(raw || '').split(/\n(?=(?:USER|ASSISTANT|Human|AI)\s*:)/i).map((s) => s.trim()).filter(Boolean)
     if (blocks.length < 3) return null
     const wb = root.Waterbrr || {}
@@ -272,7 +284,7 @@ void function initWaterbrrUnifiedWorkbench(root) {
           div.textContent = m.at(2).trim()
           main.appendChild(div)
         }
-        const audit = wb.chrysalis.inspectCurrentThread(vDoc, 'chatgpt.com')
+        const audit = wb.chrysalis.inspectCurrentThread(vDoc, 'chatgpt.com', { mode })
         if (audit && typeof audit.capsule === 'string' && audit.capsule.trim()) {
           return { text: audit.capsule, label: 'Chrysalis (' + blocks.length + ' turns)' }
         }
@@ -318,14 +330,14 @@ void function initWaterbrrUnifiedWorkbench(root) {
       return { text: '', inText: '', firedStages: [], vaultPairs: [], hasDlp: false }
     }
 
-    const diffOut = computeSingleBoxDiff(working)
+    const diffOut = computeSingleBoxDiff(working, mode)
     if (diffOut) {
       working = diffOut.text
       effectiveInText = diffOut.baseForTok
       firedStages.push(diffOut.label)
     }
 
-    if (!diffOut && /<(?:header|nav|main|article|footer|aside|script|style)\b[\s\S]*>/i.test(working)) {
+    if (!diffOut && mode !== 'safe' && /<(?:header|nav|main|article|footer|aside|script|style)\b[\s\S]*>/i.test(working)) {
       if (wb.xylem && typeof wb.xylem.extractSemanticText === 'function') {
         const cleaned = wb.xylem.extractSemanticText(working, '')
         if (cleaned && cleaned.trim() && cleaned.length < working.length) {
@@ -363,7 +375,7 @@ void function initWaterbrrUnifiedWorkbench(root) {
         working = packed.text
         firedStages.push(packed.label)
       } else if (/^(?:USER|ASSISTANT)\s*:/im.test(working) && mode !== 'safe') {
-        const cap = compactChatThread(working)
+        const cap = compactChatThread(working, mode)
         if (cap && cap.text.length < working.length) {
           working = cap.text
           firedStages.push(cap.label)
@@ -679,7 +691,11 @@ void function initWaterbrrUnifiedWorkbench(root) {
       tb.addEventListener('click', () => {
         mode = tb.getAttribute('data-mode') || 'balanced'
         for (const x of tierBtns) x.classList.toggle('is-active', x === tb)
-        runLiveText()
+        if (!imageGrid.hidden && curImgBlob) {
+          renderImageOptimizer(curImgBlob, curImgName)
+        } else {
+          runLiveText()
+        }
       })
     }
 

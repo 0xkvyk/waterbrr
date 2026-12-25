@@ -402,8 +402,14 @@ void function initWaterbrrLosslessPack(root) {
     const jsonColStrings = activeKeys.map((k) => {
       const list = []
       for (const rObj of rows) {
-        if (typeof rObj[k] !== 'string') return null
-        list.push(rObj[k])
+        const v = rObj[k]
+        if (v === null || typeof v === 'undefined') {
+          list.push(null)
+        } else if (typeof v === 'string') {
+          list.push(v)
+        } else {
+          return null
+        }
       }
       return list
     })
@@ -412,7 +418,7 @@ void function initWaterbrrLosslessPack(root) {
       allKeys.length,
       jsonColStrings,
       encodedMatrix,
-      (s) => encodeCell(s, true)
+      formatCsvCellVerbatim
     )
     const bodyLines = encodedMatrix.map((rowArr) => rowArr.join(','))
 
@@ -638,57 +644,60 @@ void function initWaterbrrLosslessPack(root) {
       const vals = colStringLists.at(pos)
       if (!Array.isArray(vals) || vals.length !== gridRows.length) continue
 
-      let minLen = 999999
-      let eligible = true
+      const nonNullStrs = []
+      let invalidType = false
       for (const s of vals) {
-        if (typeof s !== 'string' || s.length < 7 || PURE_NUM_RE.test(s) || HANDLE_RE.test(s)) {
-          eligible = false
+        if (s === null || typeof s === 'undefined') continue
+        if (typeof s !== 'string' || PURE_NUM_RE.test(s) || HANDLE_RE.test(s)) {
+          invalidType = true
           break
         }
-        if (s.length < minLen) minLen = s.length
+        if (s.length >= 7) nonNullStrs.push(s)
       }
-      if (!eligible) continue
+      const minMatchedRows = Math.max(5, Math.ceil(vals.length * 0.72))
+      if (invalidType || nonNullStrs.length < minMatchedRows) continue
 
-      const f0 = vals.at(0)
-      let pLen = f0.length
-      let rIdx = 0
-      while ((rIdx += 1) < vals.length) {
-        const cur = vals.at(rIdx)
-        const lim = Math.min(pLen, cur.length)
-        let k = 0
-        while (k < lim && f0.charCodeAt(k) === cur.charCodeAt(k)) k += 1
-        pLen = k
-        if (pLen === 0) break
+      const prefixCounts = new Map()
+      for (const s of nonNullStrs) {
+        let d = -1
+        while ((d += 1) < s.length - 1) {
+          if (DELIM_SET.includes(s.charAt(d)) && d >= 2) {
+            const candP = s.slice(0, d + 1)
+            prefixCounts.set(candP, (prefixCounts.get(candP) || 0) + 1)
+          }
+        }
+        if (/^(?:sha)?[\da-f]{12,}$/i.test(s)) {
+          const hexP = s.slice(0, s.length - 4)
+          if (hexP.length >= 10 && HEX_PFX_RE.test(hexP)) {
+            prefixCounts.set(hexP, (prefixCounts.get(hexP) || 0) + 1)
+          }
+        }
       }
 
-      const rawP = f0.slice(0, pLen)
       let snapP = ''
-      let lastD = -1
-      let d = -1
-      while ((d += 1) < rawP.length) {
-        if (DELIM_SET.includes(rawP.charAt(d))) lastD = d
-      }
-      if (lastD >= 2) {
-        snapP = rawP.slice(0, lastD + 1)
-      } else if (rawP.length >= 10 && HEX_PFX_RE.test(rawP)) {
-        const keepL = Math.min(rawP.length, minLen - 1)
-        if (keepL >= 10) snapP = rawP.slice(0, keepL)
+      for (const pair of prefixCounts.entries()) {
+        const cand = pair.at(0)
+        const cnt = pair.at(1)
+        if (cnt >= minMatchedRows && cand.length > snapP.length) {
+          snapP = cand
+        }
       }
 
-      const rem0 = f0.slice(snapP.length)
+      const matchingAfterP = nonNullStrs.filter((s) => !snapP || s.startsWith(snapP))
+      if (matchingAfterP.length < minMatchedRows) continue
+
+      let snapS = ''
+      const rem0 = matchingAfterP.at(0).slice(snapP.length)
       let sLen = rem0.length
-      rIdx = 0
-      while ((rIdx += 1) < vals.length) {
-        const rem = vals.at(rIdx).slice(snapP.length)
+      let mIdx = 0
+      while ((mIdx += 1) < matchingAfterP.length) {
+        const rem = matchingAfterP.at(mIdx).slice(snapP.length)
         const lim = Math.min(sLen, rem.length)
         let k = 0
         while (k < lim && rem0.charCodeAt(rem0.length - 1 - k) === rem.charCodeAt(rem.length - 1 - k)) k += 1
         sLen = k
-        if (sLen === 0) break
       }
-
       const rawS = sLen > 0 ? rem0.slice(rem0.length - sLen) : ''
-      let snapS = ''
       if (rawS.length >= 3) {
         let firstD = -1
         let si = -1
@@ -706,39 +715,62 @@ void function initWaterbrrLosslessPack(root) {
       if (snapP && !SAFE_AFFIX_RE.test(snapP)) continue
       if (snapS && !SAFE_AFFIX_RE.test(snapS)) continue
 
-      const encodedMids = []
+      const nextCells = []
       let origCost = 0
-      let midCost = 0
+      let newCost = 0
+      let matchedCnt = 0
+      let outlierCnt = 0
       let roundOk = true
-      for (const s of vals) {
-        if (s.length <= totAffix || (snapP && !s.startsWith(snapP)) || (snapS && !s.endsWith(snapS))) {
-          roundOk = false
-          break
+
+      let rPtr = -1
+      while ((rPtr += 1) < vals.length) {
+        const s = vals.at(rPtr)
+        if (s === null || typeof s === 'undefined') {
+          nextCells.push(gridRows.at(rPtr).at(pos))
+          continue
         }
-        const ePos = snapS ? (s.length - snapS.length) : s.length
-        const mid = s.slice(snapP.length, ePos)
-        if (!mid || (snapP + mid + snapS) !== s) {
-          roundOk = false
-          break
+        const fitsAffix = s.length > totAffix && (!snapP || s.startsWith(snapP)) && (!snapS || s.endsWith(snapS))
+        if (fitsAffix) {
+          const ePos = snapS ? (s.length - snapS.length) : s.length
+          const mid = s.slice(snapP.length, ePos)
+          if (!mid || mid.startsWith('=') || mid === 'null' || mid === '~' || (snapP + mid + snapS) !== s) {
+            roundOk = false
+            break
+          }
+          const encMid = cellEncoder(mid)
+          if (encMid === null) {
+            roundOk = false
+            break
+          }
+          nextCells.push(encMid)
+          origCost += estTok(s)
+          newCost += estTok(encMid)
+          matchedCnt += 1
+        } else {
+          outlierCnt += 1
+          if (outlierCnt > Math.max(2, Math.floor(vals.length * 0.2))) {
+            roundOk = false
+            break
+          }
+          const escOutlier = cellEncoder('=' + s)
+          if (escOutlier === null) {
+            roundOk = false
+            break
+          }
+          nextCells.push(escOutlier)
+          origCost += estTok(s)
+          newCost += estTok(escOutlier)
         }
-        const encMid = cellEncoder(mid)
-        if (encMid === null) {
-          roundOk = false
-          break
-        }
-        encodedMids.push(encMid)
-        origCost += estTok(s)
-        midCost += estTok(encMid)
       }
-      if (!roundOk) continue
+      if (!roundOk || matchedCnt < minMatchedRows) continue
 
       const spec = '(' + snapP + '*' + snapS + ')'
-      if (origCost - (estTok(spec) + midCost) < 8) continue
+      if (origCost - (estTok(spec) + newCost) < 8) continue
 
       outHdrs.splice(pos, 1, colName + spec)
       let gIdx = -1
       while ((gIdx += 1) < gridRows.length) {
-        gridRows.at(gIdx).splice(pos, 1, encodedMids.at(gIdx))
+        gridRows.at(gIdx).splice(pos, 1, nextCells.at(gIdx))
       }
     }
     return outHdrs
@@ -957,7 +989,7 @@ void function initWaterbrrLosslessPack(root) {
       const firstCell = rawMatrix.at(0).at(cIdx)
       const allSame = rawMatrix.every((r) => r.at(cIdx) === firstCell)
 
-      if (allSame && !ID_KEY_RE.test(h) && !matchesQ && rawMatrix.length >= 5) {
+      if (allSame && cIdx > 0 && headers.length >= 6 && !ID_KEY_RE.test(h) && !matchesQ && rawMatrix.length >= 5) {
         constantPairs.push(h + '=' + formatCsvCellVerbatim(firstCell))
         continue
       }

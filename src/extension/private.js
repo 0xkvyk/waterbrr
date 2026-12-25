@@ -88,6 +88,12 @@ void function () {
       if (fileDlpCheck) fileDlpCheck.disabled = true
       if (policyBadge) policyBadge.textContent = 'Policy: Enforced by Organization MDM / GPO (Locked).'
     }
+    if (pol.forcedCompressionMode) {
+      uiState.compressionMode = pol.forcedCompressionMode
+      for (const b of tierBtns) {
+        b.disabled = b.getAttribute('data-mode') !== pol.forcedCompressionMode
+      }
+    }
 
     if (masterBtn) masterBtn.setAttribute('aria-checked', uiState.enabled ? 'true' : 'false')
     if (subState) {
@@ -127,6 +133,9 @@ void function () {
 
   if (masterBtn) {
     masterBtn.addEventListener('click', () => {
+      const ent = globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp
+      const pol = ent && typeof ent.getPolicyState === 'function' ? ent.getPolicyState() : {}
+      if (pol.enterpriseForceDlp) return
       uiState.enabled = !uiState.enabled
       if (storage) storage.set({ enabled: uiState.enabled })
       renderControls()
@@ -135,11 +144,18 @@ void function () {
 
   for (const btn of tierBtns) {
     btn.addEventListener('click', () => {
+      const ent = globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp
+      const pol = ent && typeof ent.getPolicyState === 'function' ? ent.getPolicyState() : {}
+      if (pol.forcedCompressionMode) return
       const nextMode = btn.getAttribute('data-mode') || 'balanced'
       uiState.compressionMode = nextMode
       if (storage) storage.set({ compressionMode: nextMode, v1StableReady: true })
       renderControls()
     })
+  }
+
+  if (globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp && typeof globalThis.Waterbrr.enterpriseDlp.syncManagedPolicy === 'function') {
+    globalThis.Waterbrr.enterpriseDlp.syncManagedPolicy(() => renderControls())
   }
 
   if (dlpBlockCheck) {
@@ -249,6 +265,11 @@ void function () {
 
   get('redact').addEventListener('click', () => {
     const out = globalThis.WaterbrrPrivate.redact(source.value)
+    if (out === null) {
+      resetResult()
+      status.textContent = 'Input exceeds 100,000-character offline paste limit.'
+      return
+    }
     if (!out || !out.count) {
       resetResult()
       status.textContent = 'No supported credential or PII patterns detected.'

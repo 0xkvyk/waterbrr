@@ -715,14 +715,15 @@ void function upgradePrunerWithOccamTriad(root) {
             let lastToonJ = i
             while (j < n) {
               const tj = lines[j].trim()
+              const isExSt = (s) => s.startsWith('[Exact dataset stats') || s.startsWith('[Exact stats across all ')
               if (!tj) {
-                if (j + 1 < n && lines[j + 1].trim().startsWith('[Exact dataset stats')) {
+                if (j + 1 < n && isExSt(lines[j + 1].trim())) {
                   j += 1
                   continue
                 }
                 break
               }
-              if (tj.startsWith('[Exact dataset stats')) {
+              if (isExSt(tj)) {
                 lastToonJ = j
                 j += 1
                 break
@@ -1479,7 +1480,7 @@ void function attachRecallSafeV102ToPruner(root) {
   function repairUncoveredQueryConcepts(rawInput, prunedText, porterFn) {
     if (!rawInput || !prunedText || prunedText === rawInput) return prunedText
     const fenceSig = String.fromCharCode(96, 96, 96)
-    if (rawInput.includes(fenceSig) || /(?:^|\n)[A-Za-z_]\w*\[\d+\]\{/.test(prunedText)) {
+    if (rawInput.includes(fenceSig) || /(?:^|\n)[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{/.test(prunedText)) {
       return prunedText
     }
 
@@ -1602,7 +1603,7 @@ void function attachTelegraphicEngineV1(root) {
   const CONTRACT_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/
 
   const VERBATIM_INTENT_RE = /\b(?:proofread|grammar|spellcheck|spelling|fix\s+typos?|translate|translation|rewrite|rephrase|paraphrase|polite|politely|formal|empathetic|tone|email\s+to|letter\s+to|reply\s+to|message\s+to|verbatim|exact\s+wording|validate\s+json|pretty-print|prettify|format\s+json)\b/i
-  const STRUCTURED_SKIP_RE = /(?:^|\n)(?:[A-Za-z_]\w*\[\d+\]\{|\[SUPERSEDES|\[THREAD CAPSULE|log_date:\s*\d{4}|\s*\|.*\|.*\|)/
+  const STRUCTURED_SKIP_RE = /(?:^|\n)(?:[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{|\[Envelope meta:|\[SUPERSEDES|\[THREAD CAPSULE|routine log lines habituated|vendor stack frames|log_date:\s*\d{4}|\s*\|.*\|.*\|)/
   const LOG_LINE_CHECK_RE = /^(?:\d{4}-\d{2}-\d{2}[T ]|\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\[\d{2}:\d{2}:\d{2})/m
 
   const LOCK_CLAUSE_RE = /\b(?:not|never|no|none|nobody|nothing|neither|nor|without|unless|except|only|instead|however|but|although|though|yet|otherwise|if|whether|until|before|after|must|cannot|can't|won't|shouldn't|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|forbid|forbidden|prohibit|prohibited)\b|\d|\?|\x02S\d+\x03/i
@@ -1827,6 +1828,7 @@ void function attachTelegraphicEngineV1(root) {
 
     if (VERBATIM_INTENT_RE.test(bodySrc)) return null
     if (STRUCTURED_SKIP_RE.test(bodySrc)) return null
+    if (/[\u3000-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff]/.test(bodySrc)) return null
 
     const nonEmptyLines = bodySrc.split('\n').filter((l) => l.trim())
     let logHits = 0
@@ -1912,7 +1914,21 @@ void function attachMetaShieldIdempotencyV13(root) {
   const prevPrune = wb.pruner.pruneText.bind(wb.pruner)
   const META_TOON_PAIR_RE = /(?:^|\n)(meta:\s+[^\n]+)\n([A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:)/g
 
+  const STATUS_TAG_GUARD_RE = /\((?:DEPRECATED|OBSOLETE|SUPERSEDED|DO NOT USE|REQUIRED|MANDATORY)[^)]*\)/gi
   wb.pruner.pruneText = function metaSafePruneV13(raw, opts) {
+    if (typeof raw === 'string' && STATUS_TAG_GUARD_RE.test(raw)) {
+      STATUS_TAG_GUARD_RE.lastIndex = 0
+      const tags = []
+      const masked = raw.replace(STATUS_TAG_GUARD_RE, (m) => {
+        const k = 'WBKEEPTAG' + tags.length + 'Z'
+        tags.push(m)
+        return k
+      })
+      const innerRes = metaSafePruneV13(masked, opts)
+      const innerStr = typeof innerRes === 'string' ? innerRes : (innerRes && innerRes.text ? innerRes.text : masked)
+      const unmasked = innerStr.replace(/WBKEEPTAG(\d+)Z/g, (_m, idx) => tags.at(Number(idx)) || '')
+      return typeof innerRes === 'string' ? unmasked : Object.assign({}, innerRes, { text: unmasked })
+    }
     if (typeof raw !== 'string' || !raw.includes('meta: ')) {
       return prevPrune(raw, opts)
     }

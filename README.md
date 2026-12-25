@@ -1,4 +1,4 @@
-# waterbrr (v1.3.0)
+# waterbrr (v1.3.2)
 
 Local-first Chrome extension (Manifest V3) for client-side Data Loss Prevention (DLP) and prompt token compression on ChatGPT, Claude, and Gemini.
 
@@ -42,7 +42,7 @@ Switch tiers from the toolbar popup (`W` icon):
 
 ---
 
-## Live Browser V8 Benchmark (v1.3.0)
+## Live Browser V8 Benchmark (v1.3.2)
 
 Measured live in Chromium V8 (`src/extension/stress-suite.html`, Seed `3049406932`, `1,500` cases per tier / `4,500` total runs, zero fallbacks, `0.10 ms` P50 / `1.80 ms` P95):
 
@@ -70,7 +70,7 @@ Measured live in Chromium V8 (`src/extension/stress-suite.html`, Seed `304940693
 
 ```text
 waterbrr/
-|-- manifest.json                       # Chrome MV3 manifest (v1.3.0, connect-src 'none')
+|-- manifest.json                       # Chrome MV3 manifest (v1.3.2, connect-src 'none')
 |-- .github/workflows/ci.yml            # Node 22 syntax gate + 10-suite test runner
 |-- src/
 |   |-- core/                           # Tokenizer, PDF/Enterprise DLP, AES-GCM vault, router, lossless-pack
@@ -101,11 +101,11 @@ waterbrr/
 
 Administrators can enforce settings via Group Policy / MDM (`src/extension/managed-schema.json`):
 
-| Key | Type | Effect When `true` |
+| Key | Type | Policy Effect |
 | :--- | :--- | :--- |
-| `enterpriseForceDlp` | `boolean` | Locks master protection, pre-send secret/PII interception, and file DLP on. |
-| `disallowRawBypass` | `boolean` | Hides the **Allow Raw** button on held files and blocks raw send overrides. |
-| `forceReviewScreenshots` | `boolean` | Opens the Canvas Redaction Studio on every pasted or dropped image. |
+| `enterpriseForceDlp` | `boolean` | Locks master protection, pre-send secret/PII interception, screenshot review, and file DLP on. |
+| `disallowBypass` | `boolean` | Hides the **Allow Raw** button on held files and blocks `Undo` raw send overrides. |
+| `forcedCompressionMode` | `string` | Locks the optimization tier across popup and tabs (`"safe"`, `"balanced"`, or `"max"`). |
 
 ---
 

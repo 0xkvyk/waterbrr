@@ -440,7 +440,7 @@ void function initWaterbrrChrysalis(root) {
         }
       }
 
-      work = work.replace(/(^(?:rows|table)\[\d+(?:\/\d+)?\]\{[^\n]+\}:(?:\n(?![\n])[^\n]+)+(?:\n\[Exact dataset stats[^\n]+\])?)/gm, (toonMatch) => {
+      work = work.replace(/((?:^meta:\s+[^\n]+\n)?^[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:(?:\n(?![\n])[^\n]+)+(?:\n\[Exact (?:dataset )?stats[^\n]+\])?)/gm, (toonMatch) => {
         const sig = computeCodeSignature('toon', toonMatch) || ('toon_' + dataBlocks.length)
         dataBlocks.push({ turnIdx: tIdx, sig, body: toonMatch.trim() })
         return ''
@@ -650,12 +650,12 @@ void function initWaterbrrChrysalis(root) {
     }
   }
 
-  function inspectCurrentThread(doc, hostHint) {
+  function inspectCurrentThread(doc, hostHint, opts) {
     const turns = extractThreadTurns(doc, hostHint)
     if (turns.length < 2) {
       return { eligible: false, turnCount: turns.length, savedTokens: 0 }
     }
-    const res = consolidateTurns(turns, { minTurns: 2, minSavedTokens: 10 })
+    const res = consolidateTurns(turns, Object.assign({ minTurns: 2, minSavedTokens: 10 }, opts || {}))
     return {
       eligible: res.changed,
       turnCount: res.turnCount,
@@ -694,11 +694,14 @@ void function attachChrysalisModeTiersV13(root) {
       const seg = segments.at(idx)
       if (!seg || seg.startsWith(FENCE_MARK)) continue
       const compactSeg = seg
-        .replace(/\[THREAD CAPSULE[^\]]*\]:?/gi, '[CAPSULE]:')
-        .replace(/\bKey constraints & decisions:/gi, 'Rules:')
-        .replace(/\bConsolidated context:/gi, 'Context:')
-        .replace(/\bCurrent objective \/ latest state:/gi, 'State:')
-        .replace(/\bFollow-up question:/gi, 'Next:')
+        .replace(/\[Chrysalis Compacted Thread:\s*(\d+)\s*turns[^\]]*\]/gi, '[Capsule $1t]')
+        .replace(/\[Thread Capsule:\s*(\d+)\s*turns\]/gi, '[Capsule $1t]')
+        .replace(/\[THREAD CAPSULE[^\]]*\]:?/gi, '[Capsule]:')
+        .replace(/## Constraints & Decisions/gi, '## Rules')
+        .replace(/## Active Code & Data/gi, '## Code')
+        .replace(/## Latest Context/gi, '## Latest')
+        .replace(/\bUser:\s+/g, 'U: ')
+        .replace(/\bAssistant:\s+/g, 'A: ')
         .replace(/\b(?:Start with|Locked in:|Added automatic)\s+/gi, '')
         .replace(/\b(?:at all times|in order to|for a period of)\b/gi, '')
         .replace(/\b(?:the|a|an)\s+(?=[a-z]{4,})/gi, '')

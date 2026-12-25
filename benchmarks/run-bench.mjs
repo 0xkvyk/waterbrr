@@ -119,7 +119,7 @@ function regexBaseline(str) {
   return str.replace(/\s{2,}/g, ' ').trim()
 }
 
-console.log('### waterbrr v0.8.0 (SubMod-Operon) Benchmark Results\n')
+console.log('### waterbrr v1.3.2 Benchmark Results\n')
 console.log('| Modality Workload | Raw (tok) | Whitespace Baseline | waterbrr (tok) | Input Saved (%) | Latency (ms) |')
 console.log('|:---|---:|---:|---:|---:|---:|')
 

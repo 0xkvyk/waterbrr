@@ -60,7 +60,8 @@ void function initWaterbrrDifferentialV12Audit(root) {
       Array.of(nextStr)
     )
     const baseTrim = nextStr.trim()
-    for (const fn of Object.keys(differMod)) {
+    const orderedFns = ['previewDiff'].concat(Object.keys(differMod).filter((k) => k !== 'previewDiff'))
+    for (const fn of orderedFns) {
       if (typeof differMod[fn] !== 'function' || skipRe.test(fn)) continue
       for (const args of argVariants) {
         try {
@@ -858,7 +859,7 @@ void function initWaterbrrDifferentialV12Audit(root) {
       }
 
       const mdLines = Array.of(
-        '### waterbrr v1.3 Differential V8 & Enterprise DLP Audit (1,500 Cases)',
+        '### waterbrr v1.3.2 Differential V8 & Enterprise DLP Audit (1,500 Cases)',
         '- **Seed:** `' + res.seedNum + '` | **Tier:** `' + res.tier + '` | **Wall Time:** `' + res.wallMs + ' ms`',
         '- **Invariant Pass Rate:** `' + res.totalPassed + ' / ' + res.totalCases + '` (`1,400 active + 100 negative guards`)',
         '- **Net Tokens Saved:** `' + res.netSaved.toLocaleString('en-US') + ' tok` (`' + res.compPct.toFixed(1) + '%` active / `' + res.overallPct.toFixed(1) + '%` overall)',
@@ -909,7 +910,7 @@ void function initWaterbrrDifferentialV12Audit(root) {
 
       compareSec.hidden = false
       const mdCompare = Array.of(
-        '### waterbrr v1.3 Live 3-Tier Differential Matrix (4,500 Zero-Fallback Runs · Seed ' + seedNum + ')',
+        '### waterbrr v1.3.2 Live 3-Tier Differential Matrix (4,500 Zero-Fallback Runs · Seed ' + seedNum + ')',
         '- **Safe Total Saved:** `' + rSafe.netSaved.toLocaleString('en-US') + ' tok` (`' + rSafe.compPct.toFixed(1) + '%` active) · `' + rSafe.totalPassed + '/' + rSafe.totalCases + '` passed',
         '- **Balanced Total Saved:** `' + rBal.netSaved.toLocaleString('en-US') + ' tok` (`' + rBal.compPct.toFixed(1) + '%` active) · `' + rBal.totalPassed + '/' + rBal.totalCases + '` passed',
         '- **Max Cut Total Saved:** `' + rMax.netSaved.toLocaleString('en-US') + ' tok` (`' + rMax.compPct.toFixed(1) + '%` active) · `' + rMax.totalPassed + '/' + rMax.totalCases + '` passed',

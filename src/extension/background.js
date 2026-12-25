@@ -158,6 +158,11 @@ function reinjectOpenAiTabs() {
         if (tab && typeof tab.id === 'number') {
           chrome.scripting.executeScript({
             target: { tabId: tab.id },
+            files: ['src/extension/file-hook-main.js'],
+            world: 'MAIN'
+          }).catch(() => {})
+          chrome.scripting.executeScript({
+            target: { tabId: tab.id },
             files: WB_CONTENT_BUNDLE
           }).catch(() => {})
         }

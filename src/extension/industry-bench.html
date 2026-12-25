@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>waterbrr v1.3.2 · 2026 Industry Benchmark Suite (o200k BPE + Pareto + 100-Case DLP F1)</title>
+  <style>
+    :root { color-scheme: dark; --bg:#05080f; --card:#0b111e; --line:rgba(255,255,255,0.09); --mint:#2dd4bf; --sky:#38bdf8; --amber:#fbbf24; --red:#f87171; --text:#f1f5f9; --muted:#8b9bb4; }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:24px; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
+    .wrap { max-width:1320px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+    .eyebrow { font-size:11px; font-weight:800; letter-spacing:0.08em; color:var(--sky); }
+    h1 { margin:4px 0 6px; font-size:23px; font-weight:800; }
+    .sub { margin:0; font-size:13px; color:var(--muted); line-height:1.5; max-width:1080px; }
+    .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    button { height:34px; padding:0 15px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-weight:700; font-size:12.5px; cursor:pointer; }
+    button.primary { background:linear-gradient(135deg,#2dd4bf,#38bdf8); color:#03131a; border:none; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+    h2 { margin:0; font-size:15px; font-weight:700; }
+    table { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+    th, td { padding:9px 10px; text-align:left; border-bottom:1px solid var(--line); }
+    th { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
+    .good { color:var(--mint); font-weight:700; }
+    .warn { color:var(--amber); font-weight:700; }
+    .bad { color:var(--red); font-weight:700; }
+    textarea { width:100%; min-height:220px; background:#04070d; color:#cbd5e1; border:1px solid var(--line); border-radius:8px; padding:12px; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">WATERBRR v1.3.2 · 600-CASE INDEPENDENT BENCHMARK PROXY · ZERO HARDCODED METRICS</div>
+      <h1>o200k_base BPE vs. Baselines, Unique-Distractor 2-Hop QA &amp; 100-Case DLP F1</h1>
+      <p class="sub">Evaluates live waterbrr engines against JSON.stringify, Standard Vanilla TOON v1, and Naive Slicing across 500 compression cases (including sparse/nullable JSON, 48-unique-sentence 2-hop proper-noun &amp; tech-ID prose, and contradictory RFC specs) plus 100 DLP cases (50 true positives + 50 adversarial developer hard negatives).</p>
+    </div>
+    <div class="bar">
+      <button id="run-btn" class="primary" type="button">Re-Run 600-Case Benchmark</button>
+      <button id="copy-btn" type="button">Copy Full Markdown Report</button>
+      <button id="back-btn" type="button">Back to 1,500-Case Stress Suite</button>
+      <span id="status-txt" style="font-size:12.5px;color:var(--mint);font-weight:700;">Initializing...</span>
+    </div>
+    <section class="card">
+      <h2>1. Compression &amp; Task-Recall Pareto Matrix (o200k_base BPE · 500 Cases Across 5 Tracks)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Industry Track (100 Cases Each)</th>
+            <th>B0: JSON.stringify</th>
+            <th>B1: Vanilla TOON v1</th>
+            <th>B2: Naive Drop (Recall)</th>
+            <th>waterbrr Balanced (Recall)</th>
+            <th>waterbrr Max Cut (Recall)</th>
+            <th>Tokenizer Bias (wb - o200k)</th>
+          </tr>
+        </thead>
+        <tbody id="comp-tbody"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>2. Enterprise AI DLP Precision / Recall / F1 &amp; Hard-Negative FPR (100 Cases: 50 TP + 50 Hard Negatives)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>DLP Metric (Presidio / AI4Privacy Protocol)</th>
+            <th>Status</th>
+            <th>Measured Value</th>
+            <th>Diagnostic Detail</th>
+          </tr>
+        </thead>
+        <tbody id="dlp-tbody"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2>3. Copyable Benchmark Report</h2>
+      <textarea id="report-box" readonly spellcheck="false"></textarea>
+    </section>
+  </div>
+  <script src="../core/tokenizer.js"></script>
+  <script src="../core/pdf-dlp-engine.js"></script>
+  <script src="../core/enterprise-dlp.js"></script>
+  <script src="../core/private-redact.js"></script>
+  <script src="../core/vault.js"></script>
+  <script src="../core/router.js"></script>
+  <script src="../core/submod-operon.js"></script>
+  <script src="../engines/xylem.js"></script>
+  <script src="../engines/chromamorph.js"></script>
+  <script src="../core/lossless-pack.js"></script>
+  <script src="../engines/pruner.js"></script>
+  <script src="../engines/splicer.js"></script>
+  <script src="../engines/differ.js"></script>
+  <script src="../engines/chrysalis.js"></script>
+  <script src="industry-bench.js"></script>
+</body>
+</html>

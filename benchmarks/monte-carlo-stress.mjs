@@ -97,6 +97,7 @@ let cachedPasteRt = null
 function getSharedLivePasteRuntime() {
   if (cachedPasteRt) return cachedPasteRt
   const docListeners = new Map()
+  const winListeners = new Map()
   class PasteEl {
     constructor(tag) {
       this.tagName = String(tag || 'DIV').toUpperCase()
@@ -130,6 +131,7 @@ function getSharedLivePasteRuntime() {
       ev.stopPropagation = ev.stopPropagation || (() => {})
       for (const fn of this.listeners.get(ev.type) || new Array()) fn(ev)
       if (ev.bubbles !== false) {
+        for (const fn of winListeners.get(ev.type) || new Array()) fn(ev)
         for (const fn of docListeners.get(ev.type) || new Array()) fn(ev)
       }
       return true
@@ -179,7 +181,12 @@ function getSharedLivePasteRuntime() {
     setInterval: () => 0,
     clearInterval: () => {},
     requestAnimationFrame: () => 0,
+    addEventListener: (t, fn) => {
+      if (!winListeners.has(t)) winListeners.set(t, new Array())
+      winListeners.get(t).push(fn)
+    },
     document: {
+      documentElement: new PasteEl('HTML'),
       body,
       activeElement: ta,
       createElement: (t) => new PasteEl(t),
@@ -200,8 +207,10 @@ function getSharedLivePasteRuntime() {
   for (const extRel of Array.of('src/extension/adapters.js', 'src/extension/content.js')) {
     vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, extRel), 'utf8'), sb, { filename: extRel })
   }
-  const undoBtn = sb.document.getElementById('waterbrr-host').shadow.children.at(0).children.at(1)
-  cachedPasteRt = { sb, ta, undoBtn }
+  const hostShadow = sb.document.getElementById('waterbrr-host').shadow
+  const undoBtn = hostShadow.children.at(0).children.at(1)
+  const webBtn = hostShadow.children.at(1).children.at(0)
+  cachedPasteRt = { sb, ta, undoBtn, webBtn }
   return cachedPasteRt
 }
 
@@ -1215,7 +1224,7 @@ async function runSeedCohort(seedVal, cli, archetypes, aggResults, threadTraceSt
 
     // 15. Live Ctrl+V Web HTML Paste + CSS Injection Shield + Undo + VS Code Safe-Bypass
     {
-      const { ta, undoBtn } = getSharedLivePasteRuntime()
+      const { ta, undoBtn, webBtn } = getSharedLivePasteRuntime()
       const poison = 'POISON_' + synthWord(rng, SIGNAL_LATIN, 3, 3).toUpperCase()
       const factVal = synthWord(rng, SIGNAL_LATIN, 3, 3)
       const navFiller = synthSentence(rng, NOISE_LATIN, 16, 22, null)
@@ -1227,7 +1236,7 @@ async function runSeedCohort(seedVal, cli, archetypes, aggResults, threadTraceSt
         '<footer>' + navFiller + '</footer>'
       ).join('\n')
       const plainClip = navFiller + ' ' + poison + ' Rule Code ' + factVal + ' https://docs.example.org/item?id=42&utm_source=ads ' + navFiller
-      ta.value = ''
+      ta.value = plainClip
       const t0 = performance.now()
       ta.dispatchEvent({
         type: 'paste',
@@ -1237,6 +1246,7 @@ async function runSeedCohort(seedVal, cli, archetypes, aggResults, threadTraceSt
           getData: (mime) => (mime === 'text/html' ? htmlClip : (mime === 'text/plain' ? plainClip : ''))
         }
       })
+      webBtn.dispatchEvent({ type: 'click', bubbles: false })
       const dt = performance.now() - t0
       await new Promise((r) => setTimeout(r, 0))
       const pastedClean = ta.value
@@ -1453,7 +1463,7 @@ async function main() {
   const heapDeltaMb = (process.memoryUsage().heapUsed - heapStart) / (1024 * 1024)
   const totalProceduralRuns = seedList.length * (cli.trials * archetypes.length + cli.fuzzTrials)
 
-  console.log(`### waterbrr v0.8.5 Multi-Seed SHA-256 Soak Audit (${seedList.length} Independent Seeds | ${totalProceduralRuns.toLocaleString()} Unseen Runs)\n`)
+  console.log(`### waterbrr v1.3.2 Multi-Seed SHA-256 Soak Audit (${seedList.length} Independent Seeds | ${totalProceduralRuns.toLocaleString()} Unseen Runs)\n`)
   console.log('| Cohort # | SHA-256 Seed | Runs | Unweighted Saved | Weighted Saved | Fact & Pixel Recall | Monotonic | Idempotent | Fuzz | Wall Time |')
   console.log('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
 

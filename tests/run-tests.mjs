@@ -18,7 +18,7 @@ async function main() {
   await runStressV070Suite()
   await runFullPipelineE2E()
   await runDeepAuditSuite()
-  console.log('[ALL 10 SUITES GREEN] 100% of waterbrr v1.2.5 Enterprise modules, engines, vault & DLP verified')
+  console.log('[ALL 10 SUITES GREEN] 100% of waterbrr v1.3.2 Enterprise modules, engines, vault & DLP verified')
 }
 
 main().catch((err) => {

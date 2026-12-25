@@ -249,7 +249,7 @@ async function optimizeImageFile(file, opts = {}) {
   const outCanvas = document.createElement('canvas')
   outCanvas.width = finalW
   outCanvas.height = finalH
-  const outCtx = outCanvas.getContext('2d')
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true })
 
   const lastYSpan = ySpans.at(-1)
   const lastXSpan = xSpans.at(-1)

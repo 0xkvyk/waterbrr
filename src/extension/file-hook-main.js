@@ -32,6 +32,46 @@ void function initWaterbrrMainWorldFirewall() {
     }
   }
 
+  if (typeof window.showOpenFilePicker === 'function') {
+    const origPicker = window.showOpenFilePicker
+    window.showOpenFilePicker = async function wbGuardedOpenFilePicker() {
+      const handles = await origPicker.apply(this, arguments)
+      try {
+        const de = document.documentElement
+        const bridgeOff = de && de.getAttribute('data-wb-file-dlp') === '0'
+        if (!bridgeOff && Array.isArray(handles) && handles.length > 0 && typeof DataTransfer === 'function') {
+          const dt = new DataTransfer()
+          for (const h of handles) {
+            if (h && typeof h.getFile === 'function') {
+              const f = await h.getFile()
+              if (f) dt.items.add(f)
+            }
+          }
+          if (dt.files && dt.files.length > 0) {
+            const box = ensureHolder()
+            if (box) {
+              const proxyInp = document.createElement('input')
+              proxyInp.type = 'file'
+              proxyInp.multiple = true
+              proxyInp.style.display = 'none'
+              box.appendChild(proxyInp)
+              proxyInp.files = dt.files
+              const cEvt = new Event('change', { bubbles: true, cancelable: true })
+              proxyInp.dispatchEvent(cEvt)
+              proxyInp.remove()
+              if (cEvt.defaultPrevented) {
+                throw new DOMException('Held by waterbrr Enterprise DLP', 'AbortError')
+              }
+            }
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err
+      }
+      return handles
+    }
+  }
+
   const CHAT_SEND_URL_RE = /StreamGenerate|BardFrontendService|\/backend-(?:api|anon)\/(?:f\/)?conversation|\/api\/organizations\/[^/]+\/chat_conversations\/|\/chat_conversations\/|\/completion\b|\/append_message\b/i
 
   function isDlpSendArmed() {

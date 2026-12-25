@@ -860,8 +860,15 @@ void function initSubModOperon(root) {
       }
     }
 
+    const asksHistorical = /\b(?:deprecated|obsolete|historical|legacy|20\d\d\s+draft|old\s+draft)\b/i.test(activeQ)
     for (const bs of bodySents) {
       const isQuotedBlock = /^\s*>/.test(bs.text)
+      if (isQuotedBlock && !asksHistorical && /\b(?:deprecated|obsolete|superseded|do\s+not\s+use)\b/i.test(bs.text)) {
+        bs.tokens = []
+        bs.stems = new Set()
+        bs.hasAnyQHit = false
+        continue
+      }
       const hardRule = bs.inv.isNormativeRule || bs.inv.hasStrictModal || (bs.inv.hasNegation && (isBroadQuery || bs.hasAnyQHit || bs.inv.nums.length > 0))
       if (!hardRule || isQuotedBlock) continue
       if (mode !== 'safe' && isRedundantConstraintClone(bs, lockedSents, stemCache)) continue
@@ -948,12 +955,16 @@ void function initSubModOperon(root) {
     if (queryRecords.length > 0 && nBody >= 5) {
       const bridgeDfCap = Math.max(3, Math.floor(nBody * 0.08))
       const rareTechRe = /(?:[A-Za-z]+[-_]\w+|\w*\d+\w*|[A-Z]{2,})/
+      const properMidRe = /^[A-Z][a-z]{3,}$/
       const seedBridges = new Set()
       for (const s of bodySents) {
         if (!s.keep || !s.hasAnyQHit) continue
         const rawWords = s.text.match(/[A-Za-z\d_-]{3,}/g) || []
-        for (const rw of rawWords) {
-          if (!rareTechRe.test(rw)) continue
+        let wPos = -1
+        while ((wPos += 1) < rawWords.length) {
+          const rw = rawWords.at(wPos)
+          const isEntity = rareTechRe.test(rw) || (wPos > 0 && properMidRe.test(rw))
+          if (!isEntity) continue
           const st = rw.toLowerCase()
           const freq = df.get(st) || 0
           if (freq >= 2 && freq <= bridgeDfCap) seedBridges.add(st)
@@ -1022,9 +1033,21 @@ void function initSubModOperon(root) {
           flushPara()
           outBlocks.push(mode === 'safe' ? rec.text : tightenQuerySentence(rec.text))
         } else if (rec.keep) {
-          const tightened = mode === 'safe'
+          const statusParenRe = /\((?:DEPRECATED|OBSOLETE|SUPERSEDED|DO NOT USE|REQUIRED|MANDATORY|EXPERIMENTAL|DRAFT)[^)]*\)/gi
+          const savedParens = []
+          const maskedSent = mode === 'safe'
             ? rec.text
-            : exciseInternalIES(rec.text, rec.inv, Boolean(rec.locked), activeQ)
+            : rec.text.replace(statusParenRe, (m) => {
+              const tok = 'WBSTATPAREN' + savedParens.length + 'END'
+              savedParens.push(m)
+              return tok
+            })
+          const rawTight = mode === 'safe'
+            ? maskedSent
+            : exciseInternalIES(maskedSent, rec.inv, Boolean(rec.locked), activeQ)
+          const tightened = savedParens.length > 0
+            ? rawTight.replace(/WBSTATPAREN(\d+)END/g, (_m, d) => savedParens.at(Number(d)) || '')
+            : rawTight
           if (/^[\p{L}\p{N} _-]{2,30}:\s+\S/u.test(tightened) || tightened.startsWith('- ')) {
             flushPara()
             outBlocks.push(tightened)
@@ -1066,19 +1089,20 @@ void function initSubModOperon(root) {
         let i = 0
         while (i < n) {
           const ti = lines.at(i).trim()
+          const isExactStatsLn = (s) => s.startsWith(LBRK + 'Exact dataset stats') || s.startsWith(LBRK + 'Exact stats across all ')
           if (ti.startsWith(LBRK + 'Envelope meta:') || TOON_HDR_LINE_RE.test(ti)) {
             let j = i + 1
             let lastJ = i
             while (j < n) {
               const tj = lines.at(j).trim()
               if (!tj) {
-                if (j + 1 < n && (lines.at(j + 1).trim().startsWith(LBRK + 'Exact dataset stats') || TOON_HDR_LINE_RE.test(lines.at(j + 1).trim()))) {
+                if (j + 1 < n && (isExactStatsLn(lines.at(j + 1).trim()) || TOON_HDR_LINE_RE.test(lines.at(j + 1).trim()))) {
                   j += 1
                   continue
                 }
                 break
               }
-              if (tj.startsWith(LBRK + 'Exact dataset stats')) {
+              if (isExactStatsLn(tj)) {
                 lastJ = j
                 j += 1
                 if (j < n && TOON_HDR_LINE_RE.test(lines.at(j).trim())) continue

@@ -60,6 +60,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     webCleanTimer: null,
     isArmedForWire: false,
     isInternalWrite: false,
+    isDispatchingApproved: false,
     lastSeenHref: location.href,
     hostEl: null,
     bar: null,
@@ -125,6 +126,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       state.undoRaw = null
       state.pendingWebClean = null
       if (state.fileModal) state.fileModal.style.display = 'none'
+      if (root.Waterbrr && root.Waterbrr.adapters && typeof root.Waterbrr.adapters.resetComposerCache === 'function') {
+        root.Waterbrr.adapters.resetComposerCache()
+      }
       const v = root.Waterbrr && root.Waterbrr.vault
       if (v && typeof v.promotePendingScope === 'function') {
         v.promotePendingScope()
@@ -305,7 +309,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
 
     if (wb.differ && typeof wb.differ.previewDiff === 'function') {
-      const dRes = wb.differ.previewDiff(working)
+      const dRes = wb.differ.previewDiff(working, { mode: state.compressionMode })
       if (dRes && dRes.savedTokens > 0 && typeof dRes.text === 'string') {
         working = dRes.text
         if (totalSens === 0) label = 'diffed'
@@ -415,6 +419,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (state.armObs) {
       try { state.armObs.disconnect() } catch (e) {}
       state.armObs = null
+    }
+    if (root.__wbEarlyHooks && typeof root.__wbEarlyHooks === 'object') {
+      for (const hk of Object.keys(root.__wbEarlyHooks)) {
+        root.__wbEarlyHooks[hk] = null
+      }
     }
     if (state.hostEl && typeof state.hostEl.remove === 'function') {
       try { state.hostEl.remove() } catch (e) {}
@@ -563,7 +572,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   }
 
   async function trimNow(opts) {
-    if (!state.enabled || state.isInternalWrite) return
+    if (!isExtensionAliveAndCurrent() || !state.enabled || state.isInternalWrite) return
     const fromAuto = Boolean(opts && opts.fromAutoIntercept)
     const adapters = root.Waterbrr.adapters
     const el = adapters.findComposer()
@@ -635,11 +644,14 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       if (ok) {
         state.undoRaw = null
         state.undoSaved = 0
+        const origHasSens = scanPromptSensitiveItems(orig, false).totalSensitive > 0
         state.appliedSnapshot = ''
-        state.bypassDlpSnapshot = pol.disallowBypass ? '' : orig.trim()
-        syncArmedAttribute(Boolean(pol.disallowBypass))
+        state.bypassDlpSnapshot = (!pol.disallowBypass && origHasSens) ? orig.trim() : ''
+        syncArmedAttribute(Boolean(pol.disallowBypass && origHasSens))
         state.savedTotal = Math.max(0, state.savedTotal - rollback)
-        state.lastNote = pol.disallowBypass ? 'Restored (Org policy blocks raw send)' : 'Restored (Send unlocked once)'
+        state.lastNote = origHasSens
+          ? (pol.disallowBypass ? 'Restored (Org policy blocks raw send)' : 'Restored (Send unlocked once)')
+          : 'Restored original prompt'
         setPrefs({ savedTokens: state.savedTotal })
         renderPill()
         setTimeout(() => {
@@ -672,6 +684,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     state.isArmedForWire = shouldArm
     const de = document.documentElement
     if (!de) return
+    if (typeof de.setAttribute === 'function') {
+      de.setAttribute('data-wb-file-dlp', (state.enabled && state.fileDlpEnabled) ? '1' : '0')
+    }
     if (shouldArm) {
       if (de.getAttribute('data-wb-dlp-armed') !== '1') {
         de.setAttribute('data-wb-dlp-armed', '1')
@@ -1466,9 +1481,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         const rawTxt = await firstFile.text().catch(() => '')
         const comp = root.Waterbrr.adapters.findComposer()
         if (rawTxt && comp) {
+          await commitVerifiedWrite('', rawTxt, 0, 'Injected raw ' + firstFile.name + ' (login needed for file chip)')
           state.bypassDlpSnapshot = rawTxt.trim()
           syncArmedAttribute(false)
-          await commitVerifiedWrite('', rawTxt, 0, 'Injected raw ' + firstFile.name + ' (login needed for file chip)')
           return
         }
       }
@@ -1613,7 +1628,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }, true)
 
     const onPasteCap = (e) => {
-      if (state.isInternalWrite) return
+      if (!isExtensionAliveAndCurrent() || state.isInternalWrite) return
       if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) {
         if (interceptFileUploadVector(e, e.clipboardData.files, null)) return
       }
@@ -1727,7 +1742,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
 
     const onMouseSendCap = (evType, e) => {
-      if (!state.enabled || state.isInternalWrite) return
+      if (!isExtensionAliveAndCurrent() || !state.enabled || state.isInternalWrite) return
       if (evType === 'click') maybeRehydrateCodeCopyButton(e.target)
       if (!isHostSendButton(e.target)) return
       if (checkAndBlockRawSecretSend(e)) return
@@ -1735,7 +1750,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
 
     const onKeydownCap = (e) => {
-      if (!state.enabled || state.isInternalWrite) return
+      if (!isExtensionAliveAndCurrent() || !state.enabled || state.isInternalWrite) return
+      if (e && e.target && e.target.tagName === 'INPUT') {
+        const compCheck = root.Waterbrr.adapters.findComposer()
+        if (compCheck && e.target !== compCheck) return
+      }
       if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
         if (checkAndBlockRawSecretSend(e)) return
         recordPostSendAndReset()
@@ -1782,7 +1801,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       root.__wbEarlyHooks.keydown = onKeydownCap
       root.__wbEarlyHooks.submit = onSubmitCap
       root.__wbEarlyHooks.beforeinput = onBeforeInputCap
-    } else {
+    } else if (typeof window.addEventListener === 'function') {
       window.addEventListener('change', onChangeCap, true)
       window.addEventListener('drop', onDropCap, true)
       window.addEventListener('paste', onPasteCap, true)
@@ -1796,9 +1815,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
     document.addEventListener('copy', onCopyRehydrate, true)
 
-    window.addEventListener('wb-dlp-wire-blocked', () => {
-      if (!state.isInternalWrite) trimNow({ fromAutoIntercept: true })
-    })
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('wb-dlp-wire-blocked', () => {
+        if (isExtensionAliveAndCurrent() && !state.isInternalWrite) trimNow({ fromAutoIntercept: true })
+      })
+    }
 
     let restoreScheduled = false
     let settleTimer = null

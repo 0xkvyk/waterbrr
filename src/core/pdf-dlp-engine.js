@@ -271,6 +271,9 @@ void function initWaterbrrPdfEngine(root) {
   async function inspectPdfBuffer(arrayBuf) {
     const u8 = new Uint8Array(arrayBuf)
     const latin = new TextDecoder('latin1').decode(u8)
+    if (!latin.slice(0, 1024).includes('%PDF-')) {
+      return { encrypted: false, scannedUnverified: false, truncatedUnverified: true, imageCount: 0, text: '', scanBlobs: [] }
+    }
     if (/\/Encrypt\b/.test(latin)) {
       return { encrypted: true, scannedUnverified: false, truncatedUnverified: false, imageCount: 0, text: '', scanBlobs: [] }
     }
@@ -294,6 +297,10 @@ void function initWaterbrrPdfEngine(root) {
       const endPos = latin.indexOf('endstream', sStart)
       if (endPos === -1) break
       const dictWin = latin.slice(Math.max(0, sm.index - 320), sm.index)
+      if (/\/(?:LZWDecode|ASCII85Decode|ASCIIHexDecode|RunLengthDecode|Crypt|JBIG2Decode|JPXDecode)\b/.test(dictWin) && !/\/Subtype\s*\/Image\b/.test(dictWin)) {
+        truncatedUnverified = true
+        break
+      }
       if (/\/FlateDecode\b/.test(dictWin) && !/\/Subtype\s*\/Image\b|\/DCTDecode\b/.test(dictWin)) {
         if (streamCount >= MAX_PDF_STREAMS) {
           truncatedUnverified = true
@@ -307,6 +314,10 @@ void function initWaterbrrPdfEngine(root) {
         const remainingCap = Math.max(1024, MAX_PDF_INFLATED - totalBytes)
         const infRes = await inflatePdfStream(compSlice, Math.min(MAX_SINGLE_STREAM_INFLATED, remainingCap))
         if (infRes.overflow) {
+          truncatedUnverified = true
+          break
+        }
+        if (!infRes.bytes) {
           truncatedUnverified = true
           break
         }

@@ -37,8 +37,11 @@ void function initWaterbrrPrivate(root) {
         return '[REDACTED_CREDENTIAL]'
       })
     }
+    const PRIV_SKIP_SET = new Set(['none','null','true','false','undefined','expired','invalid','valid','missing','wrong','empty','unset','required','default','example','placeholder','password','secret'])
     text = text.replace(ENV_KV_SECRET_RE, (m, pre, val, post) => {
-      if (!val || val.startsWith('[REDACTED_')) return m
+      const cleanV = String(val || '').replace(/[.?!]+$/, '')
+      if (!cleanV || cleanV.startsWith('[REDACTED_') || PRIV_SKIP_SET.has(cleanV.toLowerCase())) return m
+      if (/^(?:process\.env|os\.environ|os\.getenv|config\.|settings\.|self\.|this\.)/i.test(cleanV)) return m
       count += 1
       return pre + '[REDACTED_SECRET]' + post
     })
@@ -54,7 +57,9 @@ void function enhancePrivateRedactV1(root) {
   root.WaterbrrPrivate.wbEnhancedDlp = true
   const baseRedact = root.WaterbrrPrivate.redact.bind(root.WaterbrrPrivate)
   root.WaterbrrPrivate.redact = function enhancedRedact(rawText) {
-    const firstPass = baseRedact(rawText) || { text: String(rawText || ''), count: 0 }
+    if (typeof rawText === 'string' && rawText.length > 100000) return null
+    const firstPass = baseRedact(rawText)
+    if (firstPass === null) return null
     const dlp = root.Waterbrr && root.Waterbrr.dlp
     if (!dlp || typeof dlp.redactExtraSecrets !== 'function') {
       return firstPass
@@ -72,7 +77,9 @@ void function attachEnterprisePiiToPrivatePaste(root) {
   root.WaterbrrPrivate.wbEnterprisePiiHook = true
   const prevRedact = root.WaterbrrPrivate.redact.bind(root.WaterbrrPrivate)
   root.WaterbrrPrivate.redact = function enterprisePrivateRedact(raw) {
-    const r1 = prevRedact(raw) || { text: String(raw || ''), count: 0 }
+    if (typeof raw === 'string' && raw.length > 100000) return null
+    const r1 = prevRedact(raw)
+    if (r1 === null) return null
     const ent = root.Waterbrr && root.Waterbrr.enterpriseDlp
     if (!ent || typeof ent.scanAndProtectPii !== 'function') return r1
     const r2 = ent.scanAndProtectPii(r1.text, { commit: false, redactLabels: true })

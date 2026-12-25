@@ -105,7 +105,50 @@ export async function runEnterpriseV120Tests() {
   const zipAudit = await wb.enterpriseDlp.inspectUploadedFile(zipBlob, { mode: 'balanced', reviewImages: false })
   assert.equal(zipAudit.blocked, true, 'Opaque .zip archive must trigger fail-closed Zero-Trust hold')
   assert.equal(zipAudit.unscannable, true)
-  assertions += 6
+
+  // Magic-byte spoofing regressions: zip->txt, zip->docx, zip->pdf, pdf->txt, port-range, MDM policy & Private Paste >100k
+  const pkHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00])
+  const zipAsTxt = new File(Array.of(pkHeader, enc.encode('secret payload')), 'notes.txt', { type: 'text/plain' })
+  const zipTxtAud = await wb.enterpriseDlp.inspectUploadedFile(zipAsTxt, { mode: 'balanced', reviewImages: false })
+  assert.equal(zipTxtAud.blocked, true, 'ZIP archive disguised as .txt must be held fail-closed')
+  assert.equal(zipTxtAud.unscannable, true)
+
+  const zipAsDocx = new File(Array.of(pkHeader, enc.encode('no word xml here')), 'spoofed.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+  const zipDocxAud = await wb.enterpriseDlp.inspectUploadedFile(zipAsDocx, { mode: 'balanced', reviewImages: false })
+  assert.equal(zipDocxAud.blocked, true, 'ZIP archive disguised as .docx without OOXML parts must be held fail-closed')
+  assert.equal(zipDocxAud.unscannable, true)
+
+  const zipAsPdf = new File(Array.of(pkHeader, enc.encode('not a pdf')), 'invoice.pdf', { type: 'application/pdf' })
+  const zipPdfAud = await wb.enterpriseDlp.inspectUploadedFile(zipAsPdf, { mode: 'balanced', reviewImages: false })
+  assert.equal(zipPdfAud.blocked, true, 'Non-PDF disguised as .pdf (<18KB) must be held fail-closed')
+  assert.equal(zipPdfAud.unscannable, true)
+
+  const pdfAsTxt = new File(Array.of(head, comp, foot), 'disguised_clinical.txt', { type: 'text/plain' })
+  const pdfTxtAud = await wb.enterpriseDlp.inspectUploadedFile(pdfAsTxt, { mode: 'balanced', reviewImages: false })
+  assert.equal(pdfTxtAud.blocked, true, 'PDF disguised as .txt must route to PDF Flate+TJ scanner and hold split NRIC')
+  assert.ok(!pdfTxtAud.sanitizedPromptText.includes('S9311833B'), 'Disguised PDF must still vault split NRIC')
+
+  const cleanBmiTxt = new File(Array.of(enc.encode('BMI: 24.5\nAll vitals normal on port 8080-8089.')), 'vitals.txt', { type: 'text/plain' })
+  const cleanBmiAud = await wb.enterpriseDlp.inspectUploadedFile(cleanBmiTxt, { mode: 'balanced', reviewImages: false })
+  assert.equal(cleanBmiAud.blocked, false, 'Clean BMI text and port range 8080-8089 must not false-positive as BMP or Phone')
+
+  sb.chrome = {
+    runtime: {},
+    storage: {
+      managed: {
+        get: (_keys, cb) => cb({ enterpriseForceDlp: true, disallowBypass: true, forcedCompressionMode: 'safe' })
+      }
+    }
+  }
+  await new Promise((res) => wb.enterpriseDlp.syncManagedPolicy(res))
+  const syncedPol = wb.enterpriseDlp.getPolicyState()
+  assert.equal(syncedPol.enterpriseForceDlp, true, 'MDM enterpriseForceDlp must sync')
+  assert.equal(syncedPol.disallowBypass, true, 'MDM disallowBypass must sync')
+  assert.equal(syncedPol.forcedCompressionMode, 'safe', 'MDM forcedCompressionMode must sync')
+
+  assert.equal(sb.WaterbrrPrivate.redact('x'.repeat(100005)), null, 'Private Paste >100,000-char ReDoS guard must return null')
+  assert.equal(sb.WaterbrrPrivate.redact('HTTP 401 password: expired').count, 0, 'Private Paste must skip placeholder word expired')
+  assertions += 19
 
   const wbHtml = fs.readFileSync('src/extension/workbench.html', 'utf8')
   for (const m of wbHtml.matchAll(/<script src="([^"]+)"/g)) {
@@ -132,6 +175,11 @@ export async function runEnterpriseV120Tests() {
   const cfOut = wb.losslessPack.optimizeStructuredOrLogs(cfRaw, { mode: 'balanced' })
   assert.ok(cfOut && cfOut.text.includes('meta: ') && cfOut.text.includes('vpc_cidr(10.188.*.0/24)'), 'CircumfixSchema must factor constant cols and CIDR circumfixes')
   assert.ok(cfOut.text.includes('018950') && cfOut.text.includes('_e10'), 'Leading-zero postal codes and _e vault handles must stay untouched')
+  assert.ok(cfOut.text.includes(',400') && !cfOut.text.includes('"400"'), 'JSON CircumfixSchema numeric remainders must stay unquoted')
+  const avifHead = new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00, 0x00])
+  const avifFile = new File(Array.of(avifHead), 'screen.avif', { type: 'image/avif' })
+  const avifAud = await wb.enterpriseDlp.inspectUploadedFile(avifFile, { mode: 'balanced', reviewImages: false })
+  assert.equal(Boolean(avifAud.unscannable), false, 'AVIF image with NUL header bytes must route to Image Studio rather than opaque binary hold')
   assertions += 2
 
   console.log('[PASS] tests/unit/enterprise-v120.test.mjs: ' + assertions + ' unified vault, PII checksum, PDF Flate+TJ, and fail-closed archive assertions passed')

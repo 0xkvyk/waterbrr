@@ -80,18 +80,19 @@ void function initWbRouter(root) {
           let j = i + 1
           while (j < n) {
             const tj = lines[j].trim()
+            const isExactFooter = (s) => s.startsWith('[Exact dataset stats') || s.startsWith('[Exact stats across all ')
             if (!tj) {
-              if (j + 1 < n && lines[j + 1].trim().startsWith('[Exact dataset stats')) {
+              if (j + 1 < n && isExactFooter(lines[j + 1].trim())) {
                 buf.push(lines[j])
                 j += 1
                 continue
               }
               break
             }
-            if (tj.startsWith('[Exact dataset stats') || (!tj.endsWith('?') && (tj.includes(',') || /^\S+$/.test(tj)))) {
+            if (isExactFooter(tj) || (!tj.endsWith('?') && (tj.includes(',') || /^\S+$/.test(tj)))) {
               buf.push(lines[j])
               j += 1
-              if (tj.startsWith('[Exact dataset stats')) break
+              if (isExactFooter(tj)) break
             } else {
               break
             }
