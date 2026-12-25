@@ -474,3 +474,96 @@ if (typeof raw0 === 'string' && raw0.includes(FENCE)) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachMaxSurgicalDiffV13(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.differ || wb.differ.wbMaxSurgicalDiffV13) return
+  wb.differ.wbMaxSurgicalDiffV13 = true
+
+  let baselineCounts = new Map()
+
+  function indexBaseText(baseStr) {
+    const counts = new Map()
+    if (typeof baseStr !== 'string' || !baseStr) return counts
+    for (const ln of baseStr.split('\n')) {
+      const t = ln.trim()
+      if (t) counts.set(t, (counts.get(t) || 0) + 1)
+    }
+    return counts
+  }
+
+  function compactUnifiedDiffForMax(diffText, countsMap) {
+    if (typeof diffText !== 'string' || !diffText.startsWith('[SUPERSEDES #c')) return diffText
+    const lines = diffText.split('\n')
+    const out = []
+    const hdr = lines.at(0) || ''
+    const mHdr = hdr.match(/^\[SUPERSEDES #c\d+/)
+    const compactHdr = mHdr ? (mHdr.at(0) + ']:') : hdr
+    out.push(compactHdr)
+
+    let i = 1
+    while (i < lines.length) {
+      const cur = lines.at(i)
+      if (cur.startsWith('@@')) {
+        const hunk = [cur]
+        const minusTrimmed = []
+        let j = i + 1
+        while (j < lines.length && !lines.at(j).startsWith('@@')) {
+          const hLn = lines.at(j)
+          hunk.push(hLn)
+          if (hLn.startsWith('-') && !hLn.startsWith('---')) {
+            minusTrimmed.push(hLn.slice(1).trim())
+          }
+          j += 1
+        }
+        const hasUniqueAnchor = minusTrimmed.length > 0 && minusTrimmed.some((m) => m && (!countsMap.size || countsMap.get(m) === 1))
+        for (const hLn of hunk) {
+          if (hasUniqueAnchor && hLn.startsWith(' ')) continue
+          out.push(hLn)
+        }
+        i = j
+      } else {
+        out.push(cur)
+        i += 1
+      }
+    }
+    return out.join('\n')
+  }
+
+  const tokEst = (s) => (wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function'
+    ? wb.tokenizer.estimateTokens(s)
+    : Math.max(1, Math.ceil(String(s || '').length / 4)))
+
+  for (const key of Object.keys(wb.differ)) {
+    if (typeof wb.differ[key] !== 'function') continue
+    const orig = wb.differ[key].bind(wb.differ)
+    if (/^record/i.test(key)) {
+      wb.differ[key] = function wrappedRecordBase() {
+        const first = Array.from(arguments).at(0)
+        if (typeof first === 'string') baselineCounts = indexBaseText(first)
+        return orig.apply(wb.differ, arguments)
+      }
+    } else if (!/^(?:reset|clear|is|has|get|set)/i.test(key)) {
+      wb.differ[key] = function wrappedDiffMethod() {
+        const args = Array.from(arguments)
+        const optsArg = args.find((a) => a && typeof a === 'object')
+        const res = orig.apply(wb.differ, arguments)
+        if (!optsArg || String(optsArg.mode || '').toLowerCase() !== 'max' || !res) return res
+
+        const strArgs = args.filter((a) => typeof a === 'string')
+        const activeCounts = strArgs.length >= 2 ? indexBaseText(strArgs.at(0)) : baselineCounts
+        const rawDiff = typeof res === 'string' ? res : (typeof res.text === 'string' ? res.text : '')
+        if (!rawDiff || !rawDiff.startsWith('[SUPERSEDES #c')) return res
+
+        const tighter = compactUnifiedDiffForMax(rawDiff, activeCounts)
+        if (tighter === rawDiff) return res
+        const extraSaved = Math.max(0, tokEst(rawDiff) - tokEst(tighter))
+        if (typeof res === 'string') return tighter
+        return Object.assign({}, res, {
+          text: tighter,
+          savedTokens: (typeof res.savedTokens === 'number' ? res.savedTokens : 0) + extraSaved
+        })
+      }
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

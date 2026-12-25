@@ -114,6 +114,26 @@ export async function runEnterpriseV120Tests() {
     assertions += 1
   }
 
+  // 5. CircumfixSchema v1.3 + Leading-Zero Postal & Vault Handle Safety Guards
+  const cfRows = []
+  let rIdx = -1
+  while ((rIdx += 1) < 8) {
+    cfRows.push({
+      host_id: 'edge-node-' + (10 + rIdx),
+      postal: '01895' + rIdx,
+      pii_ref: '_e' + (10 + rIdx),
+      vpc_cidr: '10.188.' + (20 + rIdx) + '.0/24',
+      pod_uid: 'k8s-ap-se1-worker-pool-' + (400 + rIdx),
+      owner_squad: 'platform-reliability-apac',
+      ami_build: 'al2023-x86_64-kernel-6.1'
+    })
+  }
+  const cfRaw = JSON.stringify(cfRows, null, 2)
+  const cfOut = wb.losslessPack.optimizeStructuredOrLogs(cfRaw, { mode: 'balanced' })
+  assert.ok(cfOut && cfOut.text.includes('meta: ') && cfOut.text.includes('vpc_cidr(10.188.*.0/24)'), 'CircumfixSchema must factor constant cols and CIDR circumfixes')
+  assert.ok(cfOut.text.includes('018950') && cfOut.text.includes('_e10'), 'Leading-zero postal codes and _e vault handles must stay untouched')
+  assertions += 2
+
   console.log('[PASS] tests/unit/enterprise-v120.test.mjs: ' + assertions + ' unified vault, PII checksum, PDF Flate+TJ, and fail-closed archive assertions passed')
   return assertions
 }

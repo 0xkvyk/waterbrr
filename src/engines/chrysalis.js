@@ -675,3 +675,76 @@ void function initWaterbrrChrysalis(root) {
     inspectCurrentThread
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachChrysalisModeTiersV13(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.chrysalis || wb.chrysalis.wbChrysalisMaxV13) return
+  wb.chrysalis.wbChrysalisMaxV13 = true
+
+  const FENCE_MARK = String.fromCharCode(96, 96, 96)
+  const tokEst = (s) => (wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function'
+    ? wb.tokenizer.estimateTokens(s)
+    : Math.max(1, Math.ceil(String(s || '').length / 4)))
+
+  function tightenCapsuleForMax(capsuleStr) {
+    if (typeof capsuleStr !== 'string' || !capsuleStr.trim()) return capsuleStr
+    const segments = capsuleStr.split(new RegExp('(' + FENCE_MARK + '[\\s\\S]*?' + FENCE_MARK + ')', 'g'))
+    let idx = -1
+    while ((idx += 1) < segments.length) {
+      const seg = segments.at(idx)
+      if (!seg || seg.startsWith(FENCE_MARK)) continue
+      const compactSeg = seg
+        .replace(/\[THREAD CAPSULE[^\]]*\]:?/gi, '[CAPSULE]:')
+        .replace(/\bKey constraints & decisions:/gi, 'Rules:')
+        .replace(/\bConsolidated context:/gi, 'Context:')
+        .replace(/\bCurrent objective \/ latest state:/gi, 'State:')
+        .replace(/\bFollow-up question:/gi, 'Next:')
+        .replace(/\b(?:Start with|Locked in:|Added automatic)\s+/gi, '')
+        .replace(/\b(?:at all times|in order to|for a period of)\b/gi, '')
+        .replace(/\b(?:the|a|an)\s+(?=[a-z]{4,})/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+      segments.splice(idx, 1, compactSeg)
+    }
+    return segments.join('')
+  }
+
+  if (typeof wb.chrysalis.consolidateTurns === 'function') {
+    const origConsolidate = wb.chrysalis.consolidateTurns.bind(wb.chrysalis)
+    wb.chrysalis.consolidateTurns = function modeAwareConsolidateTurns(turns, opts) {
+      const base = origConsolidate(turns, opts)
+      if (!base || !base.changed || !opts || String(opts.mode || '').toLowerCase() !== 'max') return base
+      const tighter = tightenCapsuleForMax(base.capsule)
+      const oldTok = tokEst(base.capsule)
+      const newTok = tokEst(tighter)
+      if (newTok >= oldTok) return base
+      const beforeT = typeof base.beforeTokens === 'number' ? base.beforeTokens : (oldTok + (base.savedTokens || 0))
+      const savedT = Math.max(0, beforeT - newTok)
+      return Object.assign({}, base, {
+        capsule: tighter,
+        afterTokens: newTok,
+        savedTokens: savedT,
+        reductionRatio: beforeT > 0 ? (savedT / beforeT) : base.reductionRatio
+      })
+    }
+  }
+
+  if (typeof wb.chrysalis.inspectCurrentThread === 'function') {
+    const origInspect = wb.chrysalis.inspectCurrentThread.bind(wb.chrysalis)
+    wb.chrysalis.inspectCurrentThread = function modeAwareInspectThread(doc, host, opts) {
+      const aud = origInspect(doc, host, opts)
+      if (!aud || !aud.capsule || !opts || String(opts.mode || '').toLowerCase() !== 'max') return aud
+      const tighter = tightenCapsuleForMax(aud.capsule)
+      const oldTok = tokEst(aud.capsule)
+      const newTok = tokEst(tighter)
+      if (newTok >= oldTok) return aud
+      const delta = oldTok - newTok
+      const newSaved = (aud.savedTokens || 0) + delta
+      const totalOrig = newTok + newSaved
+      return Object.assign({}, aud, {
+        capsule: tighter,
+        savedTokens: newSaved,
+        reductionPct: totalOrig > 0 ? Math.round((newSaved / totalOrig) * 100) : aud.reductionPct
+      })
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

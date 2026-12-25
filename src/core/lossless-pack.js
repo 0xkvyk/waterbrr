@@ -328,36 +328,63 @@ void function initWaterbrrLosslessPack(root) {
 
     let activeKeys = allKeys
     const constantPairs = []
-    if (allowMaxProj && queryContext && queryContext.trim().length >= 8 && allKeys.length >= 4) {
-      const qLow = queryContext.toLowerCase()
-      const qWords = new Set(qLow.match(/[a-z0-9]+/g) || [])
-      const hasExplicitCol = allKeys.some((k) => keyMatchesQuery(k, qLow, qWords))
-      if (hasExplicitCol) {
-        const kept = []
-        let idKept = false
-        for (const k of allKeys) {
-          const matchesQ = keyMatchesQuery(k, qLow, qWords)
-          const firstVal = rows.at(0)[k]
-          const allSame = rows.every((r) => Object.prototype.hasOwnProperty.call(r, k) && Object.is(r[k], firstVal))
-          if (allSame && !matchesQ) {
-            const cCell = encodeCell(firstVal, true)
-            if (cCell !== null) constantPairs.push(k + '=' + cCell)
-            continue
-          }
-          if (matchesQ || STATUS_KEY_RE.test(k) || (!idKept && ID_KEY_RE.test(k))) {
-            kept.push(k)
-            if (ID_KEY_RE.test(k)) idKept = true
-          }
+    const qTrim = queryContext ? queryContext.trim() : ''
+    const qLow = qTrim.toLowerCase()
+    const qWords = new Set(qLow.match(/[a-z\d]+/g) || [])
+    const hasExplicitCol = qTrim.length >= 8 && allKeys.length >= 4 && allKeys.some((k) => keyMatchesQuery(k, qLow, qWords))
+
+    if (allowMaxProj && hasExplicitCol) {
+      const kept = []
+      let idKept = false
+      let kIdx = -1
+      while ((kIdx += 1) < allKeys.length) {
+        const k = allKeys.at(kIdx)
+        const matchesQ = keyMatchesQuery(k, qLow, qWords)
+        const firstVal = rows.at(0)[k]
+        const allSame = rows.every((r) => Object.prototype.hasOwnProperty.call(r, k) && Object.is(r[k], firstVal))
+        if (allSame && kIdx > 0 && !ID_KEY_RE.test(k) && !matchesQ) {
+          const cCell = encodeCell(firstVal, true)
+          if (cCell !== null) constantPairs.push(k + '=' + cCell)
+          continue
         }
-        if (kept.length >= 2 && kept.length < allKeys.length) {
-          activeKeys = kept
-        } else {
-          constantPairs.length = 0
+        if (matchesQ || STATUS_KEY_RE.test(k) || (!idKept && (kIdx === 0 || ID_KEY_RE.test(k)))) {
+          kept.push(k)
+          if (kIdx === 0 || ID_KEY_RE.test(k)) idKept = true
         }
+      }
+      if (kept.length >= 2 && kept.length < allKeys.length) {
+        activeKeys = kept
+      } else {
+        constantPairs.length = 0
       }
     }
 
-    const bodyLines = []
+    if (activeKeys === allKeys && allKeys.length >= 6 && rows.length >= 5) {
+      const nonConstKeys = []
+      let kIdx = -1
+      while ((kIdx += 1) < allKeys.length) {
+        const k = allKeys.at(kIdx)
+        const matchesQ = qTrim.length >= 4 && keyMatchesQuery(k, qLow, qWords)
+        const firstVal = rows.at(0)[k]
+        const allSame = rows.every((r) => Object.prototype.hasOwnProperty.call(r, k) && Object.is(r[k], firstVal))
+        if (allSame && kIdx > 0 && !ID_KEY_RE.test(k) && !matchesQ) {
+          const cCell = encodeCell(firstVal, true)
+          if (cCell !== null) {
+            constantPairs.push(k + '=' + cCell)
+            continue
+          }
+        }
+        nonConstKeys.push(k)
+      }
+      if (nonConstKeys.length >= 1 && nonConstKeys.length < allKeys.length) {
+        activeKeys = nonConstKeys
+      } else {
+        constantPairs.length = 0
+      }
+    }
+
+    const encodedMatrix = []
+    const baseBodyLines = []
     for (const item of rows) {
       const encodedCells = []
       for (const k of activeKeys) {
@@ -366,15 +393,33 @@ void function initWaterbrrLosslessPack(root) {
         if (cell === null) return null
         encodedCells.push(cell)
       }
-      bodyLines.push(encodedCells.join(','))
+      encodedMatrix.push(encodedCells)
+      baseBodyLines.push(encodedCells.join(','))
     }
 
-    if (!verifyToonRoundTrip(rows, activeKeys, bodyLines)) return null
+    if (!verifyToonRoundTrip(rows, activeKeys, baseBodyLines)) return null
+
+    const jsonColStrings = activeKeys.map((k) => {
+      const list = []
+      for (const rObj of rows) {
+        if (typeof rObj[k] !== 'string') return null
+        list.push(rObj[k])
+      }
+      return list
+    })
+    const displayHeaders = applyCircumfixToColumns(
+      activeKeys,
+      allKeys.length,
+      jsonColStrings,
+      encodedMatrix,
+      (s) => encodeCell(s, true)
+    )
+    const bodyLines = encodedMatrix.map((rowArr) => rowArr.join(','))
 
     const outParts = []
     const allMeta = metaPairs.concat(constantPairs)
     if (allMeta.length > 0) outParts.push('meta: ' + allMeta.join(' '))
-    outParts.push(label + '[' + rows.length + ']{' + activeKeys.join(',') + '}:')
+    outParts.push(label + '[' + rows.length + ']{' + displayHeaders.join(',') + '}:')
     for (const ln of bodyLines) outParts.push(ln)
 
     if (queryContext && AGG_INTENT_RE.test(queryContext)) {
@@ -517,7 +562,45 @@ void function initWaterbrrLosslessPack(root) {
       out.push('[... ' + foldedRun + 'x repeated routine log omitted ...]')
     }
 
-    const candidate = out.join('\n')
+    const extraOpts = Array.from(arguments).at(1)
+    const isMaxLog = Boolean(extraOpts && String(extraOpts.mode || '').toLowerCase() === 'max')
+    const hasMathWord = /\b(?:avg|average|sum|mean|median|exact|every)\b/i.test(src)
+    let finalLines = out
+
+    if (isMaxLog && !hasMathWord && out.length >= 2) {
+      const msVals = []
+      const msRe = /\bms=(\d+(?:\.\d+)?)\b/
+      for (const origLn of lines) {
+        if (/\b(?:INFO|DEBUG|TRACE)\b/.test(origLn)) {
+          const mm = origLn.match(msRe)
+          if (mm) msVals.push(Number(mm.at(1)))
+        }
+      }
+      const rangeTag = msVals.length >= 2
+        ? ('ms=' + Math.min.apply(null, msVals) + '..' + Math.max.apply(null, msVals))
+        : ''
+      const compacted = []
+      let p = -1
+      while ((p += 1) < out.length) {
+        const curOut = out.at(p)
+        const nxtOut = p + 1 < out.length ? out.at(p + 1) : ''
+        const omMatch = nxtOut ? nxtOut.match(/^\[\.\.\.\s*(\d+)x repeated routine log omitted\s*\.\.\.\]$/) : null
+        if (omMatch) {
+          const totalCnt = Number(omMatch.at(1)) + 1
+          let stripped = curOut.replace(/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\s+/, '')
+          if (rangeTag && /\bms=\d+(?:\.\d+)?\b/.test(stripped)) {
+            stripped = stripped.replace(/\bms=\d+(?:\.\d+)?\b/, rangeTag)
+          }
+          compacted.push('[' + totalCnt + 'x ' + stripped + ']')
+          p += 1
+        } else {
+          compacted.push(curOut)
+        }
+      }
+      finalLines = compacted
+    }
+
+    const candidate = finalLines.join('\n')
     const saved = estTok(src) - estTok(candidate)
     return saved >= 6 ? { text: candidate, savedTokens: saved, kind: 'logs folded' } : null
   }
@@ -537,6 +620,128 @@ void function initWaterbrrLosslessPack(root) {
       return '"' + val.replace(/"/g, '""') + '"'
     }
     return val
+  }
+
+  function applyCircumfixToColumns(hdrNames, totalOrigCols, colStringLists, gridRows, cellEncoder) {
+    const outHdrs = hdrNames.slice()
+    if (totalOrigCols < 6 || gridRows.length < 5) return outHdrs
+    const DELIM_SET = '.-/_:'
+    const PURE_NUM_RE = /^[+-]?\d+(?:\.\d+)?$/
+    const HANDLE_RE = /_[tuapihek]\d+\b|\[REDACTED/i
+    const SAFE_AFFIX_RE = /^[A-Za-z\d._:/-]+$/
+    const HEX_PFX_RE = /^(?:sha)?[\da-f]{10,}$/i
+
+    let pos = 0
+    while ((pos += 1) < outHdrs.length) {
+      const colName = outHdrs.at(pos)
+      if (ID_KEY_RE.test(colName)) continue
+      const vals = colStringLists.at(pos)
+      if (!Array.isArray(vals) || vals.length !== gridRows.length) continue
+
+      let minLen = 999999
+      let eligible = true
+      for (const s of vals) {
+        if (typeof s !== 'string' || s.length < 7 || PURE_NUM_RE.test(s) || HANDLE_RE.test(s)) {
+          eligible = false
+          break
+        }
+        if (s.length < minLen) minLen = s.length
+      }
+      if (!eligible) continue
+
+      const f0 = vals.at(0)
+      let pLen = f0.length
+      let rIdx = 0
+      while ((rIdx += 1) < vals.length) {
+        const cur = vals.at(rIdx)
+        const lim = Math.min(pLen, cur.length)
+        let k = 0
+        while (k < lim && f0.charCodeAt(k) === cur.charCodeAt(k)) k += 1
+        pLen = k
+        if (pLen === 0) break
+      }
+
+      const rawP = f0.slice(0, pLen)
+      let snapP = ''
+      let lastD = -1
+      let d = -1
+      while ((d += 1) < rawP.length) {
+        if (DELIM_SET.includes(rawP.charAt(d))) lastD = d
+      }
+      if (lastD >= 2) {
+        snapP = rawP.slice(0, lastD + 1)
+      } else if (rawP.length >= 10 && HEX_PFX_RE.test(rawP)) {
+        const keepL = Math.min(rawP.length, minLen - 1)
+        if (keepL >= 10) snapP = rawP.slice(0, keepL)
+      }
+
+      const rem0 = f0.slice(snapP.length)
+      let sLen = rem0.length
+      rIdx = 0
+      while ((rIdx += 1) < vals.length) {
+        const rem = vals.at(rIdx).slice(snapP.length)
+        const lim = Math.min(sLen, rem.length)
+        let k = 0
+        while (k < lim && rem0.charCodeAt(rem0.length - 1 - k) === rem.charCodeAt(rem.length - 1 - k)) k += 1
+        sLen = k
+        if (sLen === 0) break
+      }
+
+      const rawS = sLen > 0 ? rem0.slice(rem0.length - sLen) : ''
+      let snapS = ''
+      if (rawS.length >= 3) {
+        let firstD = -1
+        let si = -1
+        while ((si += 1) < rawS.length) {
+          if (DELIM_SET.includes(rawS.charAt(si))) {
+            firstD = si
+            break
+          }
+        }
+        if (firstD !== -1 && rawS.length - firstD >= 3) snapS = rawS.slice(firstD)
+      }
+
+      const totAffix = snapP.length + snapS.length
+      if (totAffix < 6) continue
+      if (snapP && !SAFE_AFFIX_RE.test(snapP)) continue
+      if (snapS && !SAFE_AFFIX_RE.test(snapS)) continue
+
+      const encodedMids = []
+      let origCost = 0
+      let midCost = 0
+      let roundOk = true
+      for (const s of vals) {
+        if (s.length <= totAffix || (snapP && !s.startsWith(snapP)) || (snapS && !s.endsWith(snapS))) {
+          roundOk = false
+          break
+        }
+        const ePos = snapS ? (s.length - snapS.length) : s.length
+        const mid = s.slice(snapP.length, ePos)
+        if (!mid || (snapP + mid + snapS) !== s) {
+          roundOk = false
+          break
+        }
+        const encMid = cellEncoder(mid)
+        if (encMid === null) {
+          roundOk = false
+          break
+        }
+        encodedMids.push(encMid)
+        origCost += estTok(s)
+        midCost += estTok(encMid)
+      }
+      if (!roundOk) continue
+
+      const spec = '(' + snapP + '*' + snapS + ')'
+      if (origCost - (estTok(spec) + midCost) < 8) continue
+
+      outHdrs.splice(pos, 1, colName + spec)
+      let gIdx = -1
+      while ((gIdx += 1) < gridRows.length) {
+        gridRows.at(gIdx).splice(pos, 1, encodedMids.at(gIdx))
+      }
+    }
+    return outHdrs
   }
 
   function tryTranscodeMarkdownPipeTable(src, allowMaxProj) {
@@ -600,42 +805,71 @@ void function initWaterbrrLosslessPack(root) {
 
     let keepIndices = headers.map((_, idx) => idx)
     const constantPairs = []
-    if (allowMaxProj && outsideQ.length >= 8 && headers.length >= 4) {
-      const qLow = outsideQ.toLowerCase()
-      const qWords = new Set(qLow.match(/[a-z0-9]+/g) || [])
-      const hasExplicit = headers.some((h) => keyMatchesQuery(h, qLow, qWords))
-      if (hasExplicit) {
-        const chosen = []
-        let idKept = false
-        let cIdx = -1
-        while ((cIdx += 1) < headers.length) {
-          const h = headers.at(cIdx)
-          const matchesQ = keyMatchesQuery(h, qLow, qWords)
-          const firstCell = rawMatrix.at(0).at(cIdx)
-          const allSame = rawMatrix.every((r) => r.at(cIdx) === firstCell)
-          if (allSame && !matchesQ) {
-            constantPairs.push(h + '=' + formatCsvCellVerbatim(firstCell))
-            continue
-          }
-          if (matchesQ || STATUS_KEY_RE.test(h) || (!idKept && ID_KEY_RE.test(h))) {
-            chosen.push(cIdx)
-            if (ID_KEY_RE.test(h)) idKept = true
-          }
+    const qLow = outsideQ.toLowerCase()
+    const qWords = new Set(qLow.match(/[a-z\d]+/g) || [])
+    const hasExplicit = outsideQ.length >= 8 && headers.length >= 4 && headers.some((h) => keyMatchesQuery(h, qLow, qWords))
+
+    if (allowMaxProj && hasExplicit) {
+      const chosen = []
+      let idKept = false
+      let cIdx = -1
+      while ((cIdx += 1) < headers.length) {
+        const h = headers.at(cIdx)
+        const matchesQ = keyMatchesQuery(h, qLow, qWords)
+        const firstCell = rawMatrix.at(0).at(cIdx)
+        const allSame = rawMatrix.every((r) => r.at(cIdx) === firstCell)
+        if (allSame && cIdx > 0 && !ID_KEY_RE.test(h) && !matchesQ) {
+          constantPairs.push(h + '=' + formatCsvCellVerbatim(firstCell))
+          continue
         }
-        if (chosen.length >= 2 && chosen.length < headers.length) {
-          keepIndices = chosen
-        } else {
-          constantPairs.length = 0
+        if (matchesQ || STATUS_KEY_RE.test(h) || (!idKept && (cIdx === 0 || ID_KEY_RE.test(h)))) {
+          chosen.push(cIdx)
+          if (cIdx === 0 || ID_KEY_RE.test(h)) idKept = true
         }
+      }
+      if (chosen.length >= 2 && chosen.length < headers.length) {
+        keepIndices = chosen
+      } else {
+        constantPairs.length = 0
+      }
+    }
+
+    if (keepIndices.length === headers.length && headers.length >= 6 && rawMatrix.length >= 5) {
+      const nonConst = []
+      let cIdx = -1
+      while ((cIdx += 1) < headers.length) {
+        const h = headers.at(cIdx)
+        const matchesQ = outsideQ.length >= 4 && keyMatchesQuery(h, qLow, qWords)
+        const firstCell = rawMatrix.at(0).at(cIdx)
+        const allSame = rawMatrix.every((r) => r.at(cIdx) === firstCell)
+        if (allSame && cIdx > 0 && !ID_KEY_RE.test(h) && !matchesQ) {
+          constantPairs.push(h + '=' + formatCsvCellVerbatim(firstCell))
+          continue
+        }
+        nonConst.push(cIdx)
+      }
+      if (nonConst.length >= 1 && nonConst.length < headers.length) {
+        keepIndices = nonConst
+      } else {
+        constantPairs.length = 0
       }
     }
 
     const activeHeaders = keepIndices.map((idx) => headers.at(idx))
+    const pipeGrid = rawMatrix.map((rCells) => keepIndices.map((idx) => formatCsvCellVerbatim(rCells.at(idx))))
+    const pipeColStrings = keepIndices.map((idx) => rawMatrix.map((rCells) => String(rCells.at(idx) || '')))
+    const dispPipeHeaders = applyCircumfixToColumns(
+      activeHeaders,
+      headers.length,
+      pipeColStrings,
+      pipeGrid,
+      formatCsvCellVerbatim
+    )
     const outTableLines = []
     if (constantPairs.length > 0) outTableLines.push('meta: ' + constantPairs.join(' '))
-    outTableLines.push('rows[' + rawMatrix.length + ']{' + activeHeaders.join(',') + '}:')
-    for (const rCells of rawMatrix) {
-      outTableLines.push(keepIndices.map((idx) => formatCsvCellVerbatim(rCells.at(idx))).join(','))
+    outTableLines.push('rows[' + rawMatrix.length + ']{' + dispPipeHeaders.join(',') + '}:')
+    for (const rCells of pipeGrid) {
+      outTableLines.push(rCells.join(','))
     }
 
     if (outsideQ && AGG_INTENT_RE.test(outsideQ)) {
@@ -740,11 +974,20 @@ void function initWaterbrrLosslessPack(root) {
     }
 
     const activeHeaders = keepIndices.map((idx) => headers.at(idx))
+    const tsvGrid = rawMatrix.map((rCells) => keepIndices.map((idx) => formatCsvCellVerbatim(rCells.at(idx))))
+    const tsvColStrings = keepIndices.map((idx) => rawMatrix.map((rCells) => String(rCells.at(idx) || '')))
+    const dispTsvHeaders = applyCircumfixToColumns(
+      activeHeaders,
+      headers.length,
+      tsvColStrings,
+      tsvGrid,
+      formatCsvCellVerbatim
+    )
     const outTableLines = []
     if (constantPairs.length > 0) outTableLines.push('meta: ' + constantPairs.join(' '))
-    outTableLines.push('rows[' + rawMatrix.length + ']{' + activeHeaders.join(',') + '}:')
-    for (const rCells of rawMatrix) {
-      outTableLines.push(keepIndices.map((idx) => formatCsvCellVerbatim(rCells.at(idx))).join(','))
+    outTableLines.push('rows[' + rawMatrix.length + ']{' + dispTsvHeaders.join(',') + '}:')
+    for (const rCells of tsvGrid) {
+      outTableLines.push(rCells.join(','))
     }
 
     if (outsideQ && AGG_INTENT_RE.test(outsideQ)) {
@@ -775,15 +1018,35 @@ void function initWaterbrrLosslessPack(root) {
         const saved = Math.max(0, estTok(src) - estTok(min))
         return min !== trimmed && saved > 0 ? { text: min, savedTokens: saved, kind: 'minified' } : { text: rawInput, savedTokens: 0, kind: 'optimal' }
       }
+      if (src.includes(FENCE)) {
+        const explicitJsonFenceRe = new RegExp(FENCE + 'json\\s*\\n([\\s\\S]*?)\\n?' + FENCE, 'gi')
+        let safeFenceChanged = false
+        const safeOut = src.replace(explicitJsonFenceRe, (full, inner) => {
+          const innerT = String(inner || '').trim()
+          if (!isCompleteValidJSON(innerT)) return full
+          const minBody = minifyJSONLexically(innerT)
+          const rebuiltFence = FENCE + 'json\n' + minBody + '\n' + FENCE
+          if (estTok(rebuiltFence) < estTok(full)) {
+            safeFenceChanged = true
+            return rebuiltFence
+          }
+          return full
+        })
+        if (safeFenceChanged) {
+          const svSafe = Math.max(0, estTok(src) - estTok(safeOut))
+          if (svSafe > 0) return { text: safeOut, savedTokens: svSafe, kind: 'minified' }
+        }
+      }
       return { text: rawInput, savedTokens: 0, kind: 'untouched' }
     }
 
     const queryCheck = src.replace(FENCED_JSON_RE, ' ')
     if (FORMAT_GUARD_RE.test(queryCheck)) return null
+    if (/(?:^|\n)[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:/.test(queryCheck)) return null
 
     if (isCompleteValidJSON(trimmed)) {
       const min = minifyJSONLexically(trimmed)
-      const toon = tryEncodeLosslessToon(trimmed, '', false)
+      const toon = tryEncodeLosslessToon(trimmed, '', isMax)
       if (toon && estTok(toon) + 4 < estTok(min)) {
         return { text: toon, savedTokens: Math.max(0, estTok(src) - estTok(toon)), kind: 'table packed' }
       }
@@ -852,7 +1115,7 @@ void function initWaterbrrLosslessPack(root) {
       }
     }
 
-    const logFolded = foldRepeatedLogsSafe(src)
+    const logFolded = foldRepeatedLogsSafe(src, opts)
     if (logFolded) return logFolded
 
     return null

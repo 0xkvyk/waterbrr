@@ -861,8 +861,9 @@ void function initSubModOperon(root) {
     }
 
     for (const bs of bodySents) {
+      const isQuotedBlock = /^\s*>/.test(bs.text)
       const hardRule = bs.inv.isNormativeRule || bs.inv.hasStrictModal || (bs.inv.hasNegation && (isBroadQuery || bs.hasAnyQHit || bs.inv.nums.length > 0))
-      if (!hardRule) continue
+      if (!hardRule || isQuotedBlock) continue
       if (mode !== 'safe' && isRedundantConstraintClone(bs, lockedSents, stemCache)) continue
       bs.locked = true
       bs.keep = true
@@ -941,6 +942,34 @@ void function initSubModOperon(root) {
       while (k < fallbackCnt) {
         pool[k].keep = true
         k += 1
+      }
+    }
+
+    if (queryRecords.length > 0 && nBody >= 5) {
+      const bridgeDfCap = Math.max(3, Math.floor(nBody * 0.08))
+      const rareTechRe = /(?:[A-Za-z]+[-_]\w+|\w*\d+\w*|[A-Z]{2,})/
+      const seedBridges = new Set()
+      for (const s of bodySents) {
+        if (!s.keep || !s.hasAnyQHit) continue
+        const rawWords = s.text.match(/[A-Za-z\d_-]{3,}/g) || []
+        for (const rw of rawWords) {
+          if (!rareTechRe.test(rw)) continue
+          const st = rw.toLowerCase()
+          const freq = df.get(st) || 0
+          if (freq >= 2 && freq <= bridgeDfCap) seedBridges.add(st)
+        }
+      }
+      if (seedBridges.size > 0) {
+        let rescued = 0
+        for (const cand of bodySents) {
+          if (cand.keep || rescued >= 2) continue
+          if (cand.inv.nums.length === 0 && cand.inv.codes.length === 0 && !cand.inv.hasNegation) continue
+          const cWords = (cand.text.match(/[A-Za-z\d_-]{3,}/g) || []).map((w) => w.toLowerCase())
+          if (cWords.some((cw) => seedBridges.has(cw))) {
+            cand.keep = true
+            rescued += 1
+          }
+        }
       }
     }
 

@@ -1903,3 +1903,44 @@ void function attachTelegraphicEngineV1(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachMetaShieldIdempotencyV13(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.pruner || wb.pruner.wbMetaShieldV13) return
+  wb.pruner.wbMetaShieldV13 = true
+
+  const prevPrune = wb.pruner.pruneText.bind(wb.pruner)
+  const META_TOON_PAIR_RE = /(?:^|\n)(meta:\s+[^\n]+)\n([A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{[^}\n]+\}:)/g
+
+  wb.pruner.pruneText = function metaSafePruneV13(raw, opts) {
+    if (typeof raw !== 'string' || !raw.includes('meta: ')) {
+      return prevPrune(raw, opts)
+    }
+    const metaByHdr = new Map()
+    const shielded = raw.replace(META_TOON_PAIR_RE, (full, metaLn, hdrLn) => {
+      metaByHdr.set(hdrLn, metaLn)
+      return (full.startsWith('\n') ? '\n' : '') + hdrLn
+    })
+    if (metaByHdr.size === 0) return prevPrune(raw, opts)
+
+    const res = prevPrune(shielded, opts)
+    const outStr = typeof res === 'string' ? res : (res && typeof res.text === 'string' ? res.text : shielded)
+    let restored = outStr
+    for (const pair of metaByHdr.entries()) {
+      const hdr = pair.at(0)
+      const mLn = pair.at(1)
+      if (restored.includes(hdr) && !restored.includes(mLn + '\n' + hdr)) {
+        restored = restored.replace(hdr, mLn + '\n' + hdr)
+      }
+    }
+    if (typeof res === 'string') return restored
+    if (res && typeof res === 'object') {
+      const tokFn = wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function'
+        ? wb.tokenizer.estimateTokens
+        : (s) => Math.ceil(String(s || '').length / 4)
+      const saved = Math.max(0, tokFn(raw) - tokFn(restored))
+      return Object.assign({}, res, { text: restored, savedTokens: saved })
+    }
+    return res
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)

@@ -366,7 +366,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         state.compactBtn.style.display = 'none'
         return
       }
-      const audit = chr.inspectCurrentThread(document, location.hostname)
+      const audit = chr.inspectCurrentThread(document, location.hostname, { mode: state.compressionMode })
       if (audit && audit.eligible) {
         state.compactBtn.textContent = 'Compact -' + audit.reductionPct + '%'
         state.compactBtn.title = 'Copy compacted ' + audit.turnCount + '-turn capsule (-' + audit.savedTokens + ' tok) for a fresh chat'
@@ -657,7 +657,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   async function compactThreadNow() {
     const chr = root.Waterbrr && root.Waterbrr.chrysalis
     if (!chr) return
-    const audit = chr.inspectCurrentThread(document, location.hostname)
+    const audit = chr.inspectCurrentThread(document, location.hostname, { mode: state.compressionMode })
     if (!audit || !audit.eligible || !audit.capsule) return
     const capsuleText = audit.capsule + '\n\nFollow-up question: '
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {

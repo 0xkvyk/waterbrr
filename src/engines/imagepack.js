@@ -287,3 +287,60 @@ async function optimizeImageFile(file, opts = {}) {
 globalThis.Waterbrr.imagepack = {
   optimizeImageFile
 }
+
+void function attachImagePackMaxTierV13(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.imagepack || typeof wb.imagepack.optimizeImageFile !== 'function' || wb.imagepack.wbImagePackMaxV13) return
+  wb.imagepack.wbImagePackMaxV13 = true
+
+  const origOptimize = wb.imagepack.optimizeImageFile.bind(wb.imagepack)
+  wb.imagepack.optimizeImageFile = async function tierAwareOptimizeImageFile(file, opts) {
+    const baseRes = await origOptimize(file, opts)
+    const isMax = Boolean(opts && String(opts.mode || '').toLowerCase() === 'max')
+    if (!isMax || (opts && opts.noResize) || typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+      return baseRes
+    }
+    try {
+      const origBmp = await createImageBitmap(file)
+      const origW = origBmp.width
+      const origH = origBmp.height
+      origBmp.close()
+      if (origW < 720 && origH < 720) return baseRes
+
+      const workFile = (baseRes && baseRes.changed && baseRes.file) ? baseRes.file : file
+      const curBmp = await createImageBitmap(workFile)
+      const curW = curBmp.width
+      const curH = curBmp.height
+      const host = (root.location && root.location.hostname) ? String(root.location.hostname) : ''
+      const tile = /claude\.ai/i.test(host) ? 28 : 32
+      const nextW = Math.max(tile, Math.floor((curW * 0.78) / tile) * tile)
+      const nextH = Math.max(tile, Math.floor((curH * 0.78) / tile) * tile)
+
+      if (nextW >= curW && nextH >= curH) {
+        curBmp.close()
+        return baseRes
+      }
+
+      const cvs = document.createElement('canvas')
+      cvs.width = nextW
+      cvs.height = nextH
+      const ctx = cvs.getContext('2d', { willReadFrequently: true })
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(curBmp, 0, 0, nextW, nextH)
+      curBmp.close()
+
+      const outBlob = await new Promise((res) => cvs.toBlob(res, 'image/png'))
+      if (!outBlob) return baseRes
+      const outFile = new File(Array.of(outBlob), workFile.name || 'cropped.png', { type: 'image/png' })
+      const extraPatchSaved = Math.max(4, Math.ceil((curW * curH) / 784) - Math.ceil((nextW * nextH) / 784))
+      return Object.assign({}, baseRes, {
+        changed: true,
+        file: outFile,
+        savedTokens: ((baseRes && baseRes.savedTokens) || 0) + extraPatchSaved
+      })
+    } catch (e) {
+      return baseRes
+    }
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
