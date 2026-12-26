@@ -148,6 +148,40 @@ export async function runEnterpriseV120Tests() {
 
   assert.equal(sb.WaterbrrPrivate.redact('x'.repeat(100005)), null, 'Private Paste >100,000-char ReDoS guard must return null')
   assert.equal(sb.WaterbrrPrivate.redact('HTTP 401 password: expired').count, 0, 'Private Paste must skip placeholder word expired')
+
+  // NestedDecommute v1.4 + Apache Log + React Commit "12 ms." & Allosteric R-state checks
+  const nestedApi = JSON.stringify([
+    { id: 1, user: { login: 'alice', type: 'User', url: 'https://api.github.com/users/alice' }, labels: ['bug'] },
+    { id: 2, user: { login: 'bob', type: 'User', url: 'https://api.github.com/users/bob' }, labels: [] },
+    { id: 3, user: { login: 'carol', type: 'User', url: 'https://api.github.com/users/carol' }, labels: ['ui'] },
+    { id: 4, user: { login: 'dave', type: 'User', url: 'https://api.github.com/users/dave' }, labels: [] },
+    { id: 5, user: { login: 'erin', type: 'User', url: 'https://api.github.com/users/erin' }, labels: [] },
+    { id: 6, user: { login: 'frank', type: 'User', url: 'https://api.github.com/users/frank' }, labels: [] }
+  ], null, 2)
+  const decOut = wb.losslessPack.optimizeStructuredOrLogs(nestedApi, { mode: 'balanced' })
+  assert.ok(decOut && decOut.text.includes('user.login') && decOut.text.includes('meta: '), 'NestedDecommute must dot-flatten nested REST objects into TOON')
+
+  const reactCommitClean = wb.enterpriseDlp.scanFullEnterpriseText('Render took 12 ms. Fixed reconciler key: react-portal-inline', { commit: false })
+  assert.equal(reactCommitClean.totalFindings, 0, 'Lowercase 12 ms. and kebab-case key must produce 0 false positives')
+
+  // v1.4.1 Apache-2.0 SPDX guard + package version guard when email is present
+  const pkgJsonSample = '{"author":"maintainer@example.org","license":"Apache-2.0","dep":"Newtonsoft.Json@13.0.3.1"}'
+  const pkgScan = wb.enterpriseDlp.scanFullEnterpriseText(pkgJsonSample, { commit: false })
+  assert.ok(pkgScan.text.includes('Apache-2.0') && pkgScan.text.includes('13.0.3.1'), 'SPDX Apache-2.0 and package version 13.0.3.1 must never be redacted as PII')
+  const ibanRState = wb.enterpriseDlp.scanFullEnterpriseText('Email user@example.org wire to GB11FAKE00001234567890 ref TX9900001111222233', { commit: false })
+  assert.ok(!ibanRState.text.includes('GB11FAKE00001234567890') && ibanRState.text.includes('TX9900001111222233'), 'R-state IBAN must vault valid ISO country prefix and ignore TX99 non-country prefix')
+
+  // v1.4.1 Multi-section user prompt constraints must never be dropped by HabitatBridge
+  const multiConstraintPrompt = [
+    'Context: Building a payment webhook handler in Node.js.',
+    'Constraint 1: You must enforce idempotency keys on every POST request.',
+    'Constraint 2: Do not log raw headers or payloads to stdout.',
+    'Constraint 3: Retries must cap at 3 attempts with exponential backoff.',
+    'Question: How should we structure the retry timer?'
+  ].join('\n\n')
+  const prunedPrompt = wb.pruner.pruneText(multiConstraintPrompt, { mode: 'balanced' })
+  const prunedStr = typeof prunedPrompt === 'string' ? prunedPrompt : prunedPrompt.text
+  assert.ok(prunedStr.includes('Do not log raw headers') && prunedStr.includes('idempotency keys'), 'Multi-section prompt constraints must never be dropped')
   assertions += 19
 
   const wbHtml = fs.readFileSync('src/extension/workbench.html', 'utf8')

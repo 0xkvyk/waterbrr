@@ -1463,7 +1463,7 @@ async function main() {
   const heapDeltaMb = (process.memoryUsage().heapUsed - heapStart) / (1024 * 1024)
   const totalProceduralRuns = seedList.length * (cli.trials * archetypes.length + cli.fuzzTrials)
 
-  console.log(`### waterbrr v1.3.2 Multi-Seed SHA-256 Soak Audit (${seedList.length} Independent Seeds | ${totalProceduralRuns.toLocaleString()} Unseen Runs)\n`)
+  console.log(`### waterbrr v1.4.1 Multi-Seed SHA-256 Soak Audit (${seedList.length} Independent Seeds | ${totalProceduralRuns.toLocaleString()} Unseen Runs)\n`)
   console.log('| Cohort # | SHA-256 Seed | Runs | Unweighted Saved | Weighted Saved | Fact & Pixel Recall | Monotonic | Idempotent | Fuzz | Wall Time |')
   console.log('|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
 

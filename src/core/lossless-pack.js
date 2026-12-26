@@ -11,7 +11,7 @@ void function initWaterbrrLosslessPack(root) {
   const STATUS_KEY_RE = /(?:status|state|err|error|fail|code|type|level|flag)/i
   const UNQUOTED_SAFE_STR_RE = /^[A-Za-z_][A-Za-z0-9_./:@-]{0,63}$/
   const RESERVED_LIT_RE = /^(?:null|true|false)$/
-  const LOG_HEAD_RE = /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]|\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+|^(?:\[(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|CRITICAL)\]|(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|CRITICAL)\b[:\s-])/i
+  const LOG_HEAD_RE = /^(?:\[[A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\d{4}\]|\d{1,3}(?:\.\d{1,3}){3}\s+\S+\s+\S+\s+\[\d{1,2}\/[A-Za-z]{3}\/\d{4}:\d{2}:\d{2}:\d{2}[^\]]*\]|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]|\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+|^(?:\[(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|CRITICAL|NOTICE)\]|(?:INFO|DEBUG|TRACE|WARN|WARNING|ERROR|FATAL|CRITICAL|NOTICE)\b[:\s-])/i
   const CRITICAL_LOG_RE = /\b(?:ERROR|WARN|WARNING|FATAL|CRITICAL|PANIC|EXCEPTION|TRACEBACK|FAIL|FAILED|TIMEOUT|REFUSED|STANDBY|FAILOVER|OUT OF MEMORY|OOM|SEGFAULT|DENIED|UNAVAILABLE|CORRUPT|DEADLOCK|4\d\d|5\d\d)\b/i
   const STACK_FRAME_RE = /^\s+(?:at\s+|File\s+"|\.\.\.\s+\d+\s+more)|^(?:Traceback|Caused by:)/
 
@@ -307,15 +307,83 @@ void function initWaterbrrLosslessPack(root) {
 
     if (!Array.isArray(rows) || rows.length < 3) return null
 
-    const keyFreq = new Map()
+    function decommuteNestedRows(srcRows) {
+      const pathObjFreq = new Map()
+      const minExpandCnt = Math.ceil(srcRows.length * 0.75)
+      const countPlainObjects = (node, pfx, depth) => {
+        for (const k of Object.keys(node)) {
+          const fullK = pfx ? (pfx + '.' + k) : k
+          const v = node[k]
+          if (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.keys(v).length <= 24) {
+            pathObjFreq.set(fullK, (pathObjFreq.get(fullK) || 0) + 1)
+            if (depth < 1) countPlainObjects(v, fullK, depth + 1)
+          }
+        }
+      }
+      for (const item of srcRows) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          countPlainObjects(item, '', 0)
+        }
+      }
+
+      const outRows = []
+      for (const item of srcRows) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+        const flat = {}
+        const walk = (node, pfx, depth) => {
+          const ks = Object.keys(node)
+          if (ks.length === 0 && pfx) {
+            flat[pfx] = '{}'
+            return true
+          }
+          for (const k of ks) {
+            const fullK = pfx ? (pfx + '.' + k) : k
+            if (!/^[A-Za-z0-9_.+-]+$/.test(fullK)) return false
+            const v = node[k]
+            const canExpand =
+              v !== null &&
+              typeof v === 'object' &&
+              !Array.isArray(v) &&
+              depth < 2 &&
+              (pathObjFreq.get(fullK) || 0) >= minExpandCnt
+            if (canExpand) {
+              if (!walk(v, fullK, depth + 1)) return false
+            } else if (v !== null && typeof v === 'object') {
+              flat[fullK] = minifyJSONLexically(JSON.stringify(v))
+            } else {
+              flat[fullK] = v
+            }
+          }
+          return true
+        }
+        if (!walk(item, '', 0)) return null
+        if (Object.keys(flat).length === 0 || Object.keys(flat).length > 96) return null
+        outRows.push(flat)
+      }
+      return outRows
+    }
+
+    let needsDecommute = false
     for (const item of rows) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return null
       const ks = Object.keys(item)
       if (ks.length === 0) return null
       for (const k of ks) {
-        if (!/^[A-Za-z0-9_.-]+$/.test(k)) return null
+        if (!/^[A-Za-z0-9_.+-]+$/.test(k)) return null
         const val = item[k]
-        if (val !== null && typeof val === 'object') return null
+        if (val !== null && typeof val === 'object') needsDecommute = true
+      }
+    }
+    if (needsDecommute) {
+      const flatRows = decommuteNestedRows(rows)
+      if (!flatRows) return null
+      rows = flatRows
+    }
+
+    const keyFreq = new Map()
+    for (const item of rows) {
+      const ks = Object.keys(item)
+      for (const k of ks) {
         keyFreq.set(k, (keyFreq.get(k) || 0) + 1)
       }
     }
@@ -484,8 +552,11 @@ void function initWaterbrrLosslessPack(root) {
   function logTemplateSignature(line) {
     return line
       .trim()
+      .replace(/^\[[A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\d{4}\]\s*/, '<TS> ')
       .replace(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*/, '<TS> ')
       .replace(/^\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s*/, '<TS> ')
+      .replace(/\[\d{1,7}\](?=:|\s)/g, '[<PID>]')
+      .replace(/\b(slot|child|pid|uid|euid|tty|port|worker|seq|attempt)\s+\d+\b/gi, '$1 <N>')
       .replace(/\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b/g, '<TIME>')
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<UUID>')
       .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '<IP>')
@@ -593,7 +664,10 @@ void function initWaterbrrLosslessPack(root) {
         const omMatch = nxtOut ? nxtOut.match(/^\[\.\.\.\s*(\d+)x repeated routine log omitted\s*\.\.\.\]$/) : null
         if (omMatch) {
           const totalCnt = Number(omMatch.at(1)) + 1
-          let stripped = curOut.replace(/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\s+/, '')
+          let stripped = curOut
+            .replace(/^\[[A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\d{4}\]\s+/, '')
+            .replace(/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\s+/, '')
+            .replace(/^\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+/, '')
           if (rangeTag && /\bms=\d+(?:\.\d+)?\b/.test(stripped)) {
             stripped = stripped.replace(/\bms=\d+(?:\.\d+)?\b/, rangeTag)
           }
@@ -648,7 +722,7 @@ void function initWaterbrrLosslessPack(root) {
       let invalidType = false
       for (const s of vals) {
         if (s === null || typeof s === 'undefined') continue
-        if (typeof s !== 'string' || PURE_NUM_RE.test(s) || HANDLE_RE.test(s)) {
+        if (typeof s !== 'string' || PURE_NUM_RE.test(s) || HANDLE_RE.test(s) || s.startsWith('[') || s.startsWith('{')) {
           invalidType = true
           break
         }
@@ -712,8 +786,9 @@ void function initWaterbrrLosslessPack(root) {
 
       const totAffix = snapP.length + snapS.length
       if (totAffix < 6) continue
-      if (snapP && !SAFE_AFFIX_RE.test(snapP)) continue
-      if (snapS && !SAFE_AFFIX_RE.test(snapS)) continue
+      if (snapP && !SAFE_AFFIX_RE.test(snapP)) snapP = ''
+      if (snapS && !SAFE_AFFIX_RE.test(snapS)) snapS = ''
+      if (!snapP && !snapS) continue
 
       const nextCells = []
       let origCost = 0

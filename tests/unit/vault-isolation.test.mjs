@@ -86,7 +86,7 @@ assert.ok(clipFull.includes(turn1Url) && clipFull.includes(turn1Jwt), 'Explicit 
 
 // 4. Manifest v1.2 Load Order Check
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'))
-assert.ok(manifest.version.startsWith('1.2') || manifest.version.startsWith('1.3'), 'Manifest version must be 1.2.x or 1.3.x')
+assert.ok(/^1\.[234]\./.test(manifest.version), 'Manifest version must be 1.2.x, 1.3.x, or 1.4.x')
 const csBlock = manifest.content_scripts.find((b) => Array.isArray(b.js) && b.js.includes('src/engines/pruner.js'))
 const cs = csBlock ? csBlock.js : new Array()
 const rIdx = cs.indexOf('src/core/router.js')

@@ -19,7 +19,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     'to','in','on','at','by','for','with','from','into','about','and','or','but','so',
     'the','a','an','this','that','who','whom','which','said','says','told','asked',
     'latency','timeout','error','status','server','client','request','response','none',
-    'null','missing','invalid','valid','expired','wrong','recovering','stable','admitted','plan','drill','test','site','mode','node','cluster','pepper','clean'
+    'null','missing','invalid','valid','expired','wrong','recovering','stable','admitted','plan','drill','test','site','mode','node','cluster','pepper','clean','fixed','added','updated','removed','merged','reverted','resolved','render','react','fiber','hook','commit'
   ])
 
   const LABELED_NRIC_RE = /(\b(?:my\s+|the\s+|patient\s+|staff\s+|applicant\s+)?(?:nric|fin|ic(?:\s+no|\s+number)?)\s*(?:is\s+|[:=]\s*|\s+))([STFGM][\s-]?\d{7}[\s-]?[A-Z])\b/gi
@@ -47,7 +47,7 @@ void function initWaterbrrEnterpriseDlp(root) {
   const MAC_ADDR_RE = /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g
   const JSON_PII_FIELD_RE = /(["'](?:patient_?name|full_?name|first_?name|last_?name|customer_?name|employee_?name|applicant_?name|home_?address|street_?address|residential_?address|billing_?address|date_?of_?birth|birth_?date|dob|nric|fin|ssn|tax_?id|mrn|medical_?record|passport_?no|passport_?number)["']\s*:\s*["'])([^"'\r\n]{2,80})(["'])/gi
   const PHI_LABEL_RE = /(\b(?:Patient(?:\s+Name)?|Full\s+Name|Applicant(?:\s+Name)?|Employee\s+Name|Member\s+Name|MRN|Medical\s+Record(?:\s+No|\s+Number)?|Diagnosis|Clinical\s+Note|Prescription|Residential\s+Address|Home\s+Address)\s*[:=]\s*)([^\n,|\t\r\x3b()[\]{}<>]{3,48})/gi
-  const HONORIFIC_NAME_RE = /\b((?:dr\.|mr\.|mrs\.|ms\.|mdm\.|prof\.|(?:Dr|Mr|Mrs|Mdm|Prof)\b\.?)\s+)([A-Za-z]{2,20}(?:\s+[A-Za-z]{2,20}){0,2})\b/g
+  const HONORIFIC_NAME_RE = /\b((?:(?:Dr|Mr|Mrs|Ms|Mdm|Prof)\.?|(?:dr|mr|mrs|mdm|prof)\.)\s+)([A-Z][a-z]{1,19}(?:\s+[A-Z][a-z]{1,19}){0,2})\b/g
   const PROSE_NAME_RE = /(\b(?:(?:my|patient(?:'s)?|applicant(?:'s)?|customer(?:'s)?|employee(?:'s)?|client(?:'s)?)\s+)?(?:full\s+name|patient\s+name|customer\s+name|applicant\s+name|employee\s+name)\s*(?:is\s+|[:=]\s*)|\b(?:my\s+name\s+is|i\s+am|i'm)\s+)([A-Za-z]{2,20}(?:\s+[A-Za-z]{2,20}){0,2})\b/gi
   const ICD10_RE = /(\bICD-?10\s*[:=]?\s*)([A-TV-Z]\d{2}(?:\.[A-Z0-9]{1,4})?)\b/gi
   const ETH_PRIV_RE = /(\b(?:private[\s_-]*key|wallet[\s_-]*key|eth[\s_-]*key|seed)\s*(?:is\s+|[:=]\s*|\s+))(0x[0-9a-fA-F]{64})\b/gi
@@ -547,6 +547,98 @@ void function initWaterbrrEnterpriseDlp(root) {
       return pre + tokenFor(code, 'ICD10')
     })
 
+    if (typeof working === 'string') {
+      const WBV14_PUB_IPV4_RE = /(?<![vV@\d.^~=/])\b(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b(?![./-]\w)/g
+      working = working.replace(WBV14_PUB_IPV4_RE, (full, o1, o2, _o3, _o4, offset, whole) => {
+        const a = Number(o1)
+        const b = Number(o2)
+        if (a === 0 || a === 10 || a === 127 || a >= 224) return full
+        if (a === 192 && b === 168) return full
+        if (a === 169 && b === 254) return full
+        if (a === 172 && b >= 16 && b <= 31) return full
+        const beforeWin = whole.slice(Math.max(0, offset - 28), offset)
+        if (/(?:version|ver|release|v|build|kernel|chrome|safari|firefox|node|dotnet|sdk|pkg|package|[=@<>~^])\s*["']?$/i.test(beforeWin)) {
+          return full
+        }
+        if (a < 20 && /\b[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+\s+$/.test(beforeWin)) return full
+        bumpCat('IP Address')
+        return tokenFor(full, 'IP')
+      })
+
+      const WBV14_COMP_IPV6_RE = /\b(?:(?:[\da-fA-F]{1,4}:){4,7}[\da-fA-F]{1,4}|(?=[\da-fA-F:]*\d)(?:[\da-fA-F]{1,4}:){1,5}:[\da-fA-F]{1,4}(?::[\da-fA-F]{1,4}){0,4})\b/g
+      working = working.replace(WBV14_COMP_IPV6_RE, (full) => {
+        if (isAlreadyVaulted(full)) return full
+        bumpCat('IPv6 Address')
+        return tokenFor(full, 'IPV6')
+      })
+
+      const WBV14_MULTI_PHONE_RE = /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,5}){2,4}(?:\s*(?:ext\.?|x)\s*\d{1,5})?|\b0(?:7\d{3}|1\d{3}|20)[\s-]\d{3}[\s-]\d{3,4}\b|\b\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\s*(?:ext\.?|x)\s*\d{1,5}\b)/gi
+      working = working.replace(WBV14_MULTI_PHONE_RE, (full) => {
+        if (isAlreadyVaulted(full)) return full
+        bumpCat('Phone')
+        return tokenFor(full.trim(), 'PHONE')
+      })
+
+      const WBV14_HAS_ANCHOR = totalCount > 0 || Boolean(opts && opts.hasUpstreamSecret)
+      if (WBV14_HAS_ANCHOR) {
+        const WBV14_R_CARD_RE = /\b(?:\d{4}[ -]){3}\d{1,4}\b|\b\d{4}[ -]\d{6}[ -]\d{4,5}\b/g
+        working = working.replace(WBV14_R_CARD_RE, (full) => {
+          if (isAlreadyVaulted(full)) return full
+          bumpCat('Payment Card')
+          return tokenFor(full, 'CARD')
+        })
+
+        const WBV14_ISO_IBAN_CC = new Set([
+          'AD','AE','AL','AT','AZ','BA','BE','BG','BH','BR','BY','CH','CR','CY','CZ','DE','DK','DO','EE','EG',
+          'ES','FI','FO','FR','GB','GE','GI','GL','GR','GT','HR','HU','IE','IL','IQ','IS','IT','JO','KW','KZ',
+          'LB','LC','LI','LT','LU','LV','LY','MC','MD','ME','MK','MR','MT','MU','NL','NO','PK','PL','PS','PT',
+          'QA','RO','RS','RU','SA','SC','SD','SE','SI','SK','SM','ST','SV','TL','TN','TR','UA','VA','VG','XK'
+        ])
+        const WBV14_R_IBAN_RE = /\b[A-Z]{2}\d{2}[A-Z\d]{11,30}\b/g
+        working = working.replace(WBV14_R_IBAN_RE, (full) => {
+          if (isAlreadyVaulted(full)) return full
+          if (!WBV14_ISO_IBAN_CC.has(full.slice(0, 2))) return full
+          if (!/[A-Z]/.test(full.slice(4)) && full.length < 18) return full
+          bumpCat('IBAN')
+          return tokenFor(full, 'IBAN')
+        })
+
+        const WBV14_R_DOB_RE = /\b(?:\d{1,2}[/.-]\d{1,2}[/.-](?:19[2-9]\d|20[01]\d)|(?:19[2-9]\d|20[01]\d)[/.-]\d{2}[/.-]\d{2})\b/g
+        working = working.replace(WBV14_R_DOB_RE, (full) => {
+          if (isAlreadyVaulted(full)) return full
+          bumpCat('Date of Birth')
+          return tokenFor(full, 'DOB')
+        })
+
+        const WBV14_R_POST_RE = /\b(?:[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}|[A-Z]\d[A-Z]\s?\d[A-Z]\d|\d{5}-\d{4})\b/g
+        working = working.replace(WBV14_R_POST_RE, (full) => {
+          if (isAlreadyVaulted(full)) return full
+          bumpCat('Postal Code')
+          return tokenFor(full, 'POSTAL')
+        })
+
+        const WBV14_SPDX_SKIP_RE = /^(?:MIT|ISC|BSD|GPL|LGPL|AGPL|Apache|MPL|EPL|CC0|CC-BY|Unlicense|WTFPL|Zlib|Artistic|Boost|PostgreSQL|Python|OpenSSL)\b/i
+        const WBV14_R_SEC_ID_RE = /(\b(?:account|acct|iban|bic|swift|routing|sort\s+code|pin|zip\s*code|zipcode|postal|postcode|ssn|tax|driver|licence|license|dl)\b[^\n:=]{0,18}[:=\s]+["']?)(?!_[a-z]\d+\b|\[REDACTED)([A-Z\d][A-Z\d .-]{3,22}[A-Z\d])\b/gi
+        working = working.replace(WBV14_R_SEC_ID_RE, (full, pre, val) => {
+          const cleanVal = val.trim()
+          if (!/\d/.test(cleanVal) || WBV14_SPDX_SKIP_RE.test(cleanVal)) return full
+          bumpCat('Account/ID')
+          return pre + tokenFor(cleanVal, 'ID')
+        })
+
+        const WBV14_R_ACCT_RE = /\b(\d{8,12})\b/g
+        working = working.replace(WBV14_R_ACCT_RE, (full, digs, offset, whole) => {
+          if (isAlreadyVaulted(full)) return full
+          const win = whole.slice(Math.max(0, offset - 45), Math.min(whole.length, offset + 35))
+          if (!/\b(?:account|acct|routing|iban|swift|bic|bank|balance|transfer|deposit|card|pin)\b/i.test(win)) {
+            return full
+          }
+          bumpCat('Bank Account')
+          return tokenFor(digs, 'BANK_ACCT')
+        })
+      }
+    }
+
     return { text: working, totalCount, categories: cats }
   }
   function scanFullEnterpriseText(rawText, opts) {
@@ -568,7 +660,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       }
     }
 
-    const piiOut = scanAndProtectPii(stage1Text, { commit, redactLabels })
+    const piiOut = scanAndProtectPii(stage1Text, { commit, redactLabels, hasUpstreamSecret: secretCount > 0 })
     const mergedCats = Object.assign({}, piiOut.categories)
     if (secretCount > 0) mergedCats['Secrets/Keys'] = secretCount
     const grandTotal = secretCount + piiOut.totalCount

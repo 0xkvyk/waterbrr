@@ -168,7 +168,7 @@ void function initWaterbrrRealWorldTiktokenBenchmark(root) {
     dlpTbody.replaceChildren()
 
     const md = [
-      '### waterbrr v1.3.2 Real-World Non-Synthetic Benchmark (Official OpenAI o200k_base.tiktoken)',
+      '### waterbrr v1.4.1 Real-World Non-Synthetic Benchmark (Official OpenAI o200k_base.tiktoken)',
       '- **Tokenizer:** Official `o200k_base.tiktoken` (`' + rankCount.toLocaleString('en-US') + '` BPE ranks, SHA256 `' + (meta.sha256 || '') + '`)',
       '- **Fetched UTC:** `' + pv.fetchedAt + '` | **API Cost:** `$0.00`',
       '',
@@ -524,7 +524,22 @@ void function initWaterbrrRealWorldTiktokenBenchmark(root) {
     reportBox.value = md.join('\n')
   }
 
-  document.getElementById('run-btn').addEventListener('click', runRealBenchmark)
+  function safeRunRealBenchmark() {
+    try {
+      runRealBenchmark()
+    } catch (err) {
+      const st = document.getElementById('status-txt')
+      const rb = document.getElementById('report-box')
+      const msg = err && err.stack ? String(err.stack) : String(err)
+      if (st) {
+        st.style.color = '#f87171'
+        st.textContent = 'RUNTIME ERROR: ' + (err && err.message ? err.message : String(err))
+      }
+      if (rb) rb.value = msg
+    }
+  }
+
+  document.getElementById('run-btn').addEventListener('click', safeRunRealBenchmark)
   document.getElementById('back-btn').addEventListener('click', () => {
     location.href = 'stress-suite.html'
   })
@@ -532,5 +547,5 @@ void function initWaterbrrRealWorldTiktokenBenchmark(root) {
     const box = document.getElementById('report-box')
     await navigator.clipboard.writeText(box.value).catch(() => {})
   })
-  setTimeout(runRealBenchmark, 30)
+  setTimeout(safeRunRealBenchmark, 30)
 }(typeof globalThis !== 'undefined' ? globalThis : window)

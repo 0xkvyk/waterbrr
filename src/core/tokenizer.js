@@ -469,9 +469,12 @@ void function attachWaterbrrDlpShield(root) {
     if (/^https?:\/\//i.test(val)) return false
     if (!isQuoted) {
       if (isCodeReference(val)) return false
-      if (/^[a-z_]+$/.test(val) || /^[A-Z_]+$/.test(val) || /^[a-z]+(?:[A-Z][a-z]+)+$/.test(val)) {
-        return false
-      }
+      if (/^[a-z_]+$/.test(val)) return false
+      if (/^[A-Z_]+$/.test(val)) return false
+      if (/^[a-z]+(?:[A-Z][a-z]+)+$/.test(val)) return false
+      if (/^[A-Za-z]+(?:[-_./:][A-Za-z0-9]+)+$/.test(val) && !/\d{4}/.test(val)) return false
+      if (!/\d/.test(val)) return false
+      if (/^[#vV]?\d+(?:\.\d+)*$/.test(val)) return false
     }
     if (/secret|pass|priv|auth|tok/i.test(val) && val.length >= 7) return true
     if (/^[A-Za-z_-]+$/.test(val) && val.length < 18) return false

@@ -1344,3 +1344,211 @@ void function initSubModOperon(root) {
     analyzeInvariants
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+void function attachHabitatBridgeV14(root) {
+  const wb = root && root.Waterbrr ? root.Waterbrr : null
+  if (!wb || !wb.submodOperon || typeof wb.submodOperon.compressPrompt !== 'function' || wb.submodOperon.wbHabitatBridgeV14) {
+    return
+  }
+  wb.submodOperon.wbHabitatBridgeV14 = true
+
+  const HAB_STOP = new Set([
+    'what','which','who','whom','whose','where','when','why','how','were','was','are','been','being',
+    'have','has','had','does','did','the','and','for','with','from','that','this','these','those',
+    'into','onto','upon','over','under','between','both','same','other','more','most','some','such',
+    'than','also','only','question','answer','kind','type','name','named','called','known'
+  ])
+  const TITLE_BLOCK_RE = /^([A-Z0-9"'][^\n:]{1,80}):\s+([\s\S]+)$/
+  const ANAPHORA_LEAD_RE = /^(?:He|She|It|They|His|Her|Its|Their|This|That|These|Those|The\s+(?:film|movie|book|novel|album|song|band|series|show|company|city|town|team|club|school|university|building|station|river|island|park|award|treaty|act|war|game))\b/
+
+  const tokEst = (s) => (wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function'
+    ? wb.tokenizer.estimateTokens(s)
+    : Math.ceil(String(s || '').length / 4))
+
+  function compressMultiDocHabitats(raw, opts) {
+    const mode = opts && typeof opts.mode === 'string' ? opts.mode.toLowerCase() : 'balanced'
+    if (mode === 'safe' || typeof raw !== 'string') return null
+    const blocks = raw.trim().split(/\n{2,}/)
+    if (blocks.length < 5) return null
+
+    const lastBlock = blocks.at(-1).trim()
+    if (!lastBlock.includes('?')) return null
+
+    const habitats = []
+    let bIdx = -1
+    while ((bIdx += 1) < blocks.length - 1) {
+      const blk = blocks.at(bIdx).trim()
+      const m = blk.match(TITLE_BLOCK_RE)
+      if (!m) continue
+      const rawTitle = m.at(1).trim()
+      const body = m.at(2).trim()
+      const cleanTitle = rawTitle.replace(/\s*\([^)]*\)\s*/g, '').trim()
+      const cleanLow = cleanTitle.toLowerCase()
+      const titleWords = (cleanLow.match(/[a-z\d]{3,}/g) || []).filter((w) => !HAB_STOP.has(w))
+      habitats.push({
+        idx: bIdx,
+        fullBlock: blk,
+        rawTitle,
+        cleanTitle,
+        cleanLow,
+        titleWords,
+        body,
+        bodyLow: body.toLowerCase(),
+        hop1Score: 0,
+        isHop1: false,
+        isHop2: false
+      })
+    }
+
+    if (habitats.length < 4 || habitats.length < blocks.length - 2) return null
+
+    const META_LABEL_RE = /^(?:context|background|system|role|task|goal|objective|constraint|constraints|rule|rules|step|steps|requirement|requirements|instruction|instructions|note|notes|warning|input|output|format|example|examples|user|assistant|human|prompt|guideline|guidelines|policy|criteria)(?:\s*#?\d+)?$/i
+    const IMPERATIVE_RE = /\b(?:you\s+must|you\s+should|do\s+not|don't|must\s+not|shall\s+not|never\s+use|always\s+use|ensure\s+that|make\s+sure)\b|```/i
+
+    let metaTitleCnt = 0
+    let totalBodyChars = 0
+    for (const h of habitats) {
+      if (META_LABEL_RE.test(h.cleanTitle)) metaTitleCnt += 1
+      if (IMPERATIVE_RE.test(h.body)) h.isDirectiveLocked = true
+      totalBodyChars += h.body.length
+    }
+    const meanBodyChars = totalBodyChars / habitats.length
+    if (metaTitleCnt >= 2 || meanBodyChars < 130) return null
+
+    const qLow = lastBlock.toLowerCase()
+    const qTerms = Array.from(new Set((qLow.match(/[a-z\d]{3,}/g) || []).filter((w) => !HAB_STOP.has(w))))
+    if (qTerms.length === 0) return null
+
+    const termDocFreq = new Map()
+    for (const qt of qTerms) {
+      let dfCnt = 0
+      for (const h of habitats) {
+        if (h.bodyLow.includes(qt) || h.cleanLow.includes(qt)) dfCnt += 1
+      }
+      termDocFreq.set(qt, Math.max(1, dfCnt))
+    }
+
+    for (const h of habitats) {
+      let sc = 0
+      if (h.cleanLow.length >= 3 && qLow.includes(h.cleanLow)) {
+        sc += 12
+      } else if (h.titleWords.length > 0) {
+        const hitTw = h.titleWords.filter((tw) => qTerms.includes(tw)).length
+        if (hitTw > 0) sc += (hitTw / h.titleWords.length) * 6
+      }
+      for (const qt of qTerms) {
+        if (h.bodyLow.includes(qt)) {
+          const idfW = 1 + Math.log((habitats.length + 1) / (termDocFreq.get(qt) || 1))
+          sc += idfW
+        }
+      }
+      h.hop1Score = sc
+    }
+
+    const sortedH1 = habitats.slice().sort((a, b) => b.hop1Score - a.hop1Score)
+    const topScore = sortedH1.at(0).hop1Score
+    if (topScore <= 0) return null
+
+    let hop1Count = 0
+    for (const cand of sortedH1) {
+      if (cand.hop1Score >= 10 || (hop1Count < 2 && cand.hop1Score >= topScore * 0.58)) {
+        cand.isHop1 = true
+        hop1Count += 1
+      }
+      if (hop1Count >= 3) break
+    }
+
+    const hop1CorpusLow = habitats
+      .filter((h) => h.isHop1)
+      .map((h) => h.rawTitle.toLowerCase() + ' ' + h.bodyLow)
+      .join(' ')
+
+    const bridgeCands = []
+    for (const h of habitats) {
+      if (h.isHop1) continue
+      let bSc = 0
+      if (h.cleanLow.length >= 4 && hop1CorpusLow.includes(h.cleanLow)) {
+        bSc += 10 + Math.min(6, h.cleanLow.length * 0.25)
+      } else if (h.titleWords.length >= 2 && h.titleWords.every((tw) => hop1CorpusLow.includes(tw))) {
+        bSc += 7
+      }
+      if (bSc > 0) {
+        bSc += h.hop1Score * 0.5
+        bridgeCands.push({ h, bSc })
+      }
+    }
+    bridgeCands.sort((a, b) => b.bSc - a.bSc)
+    const maxBridges = mode === 'max' ? 2 : 3
+    let bAdded = 0
+    for (const bc of bridgeCands) {
+      if (bAdded >= maxBridges) break
+      bc.h.isHop2 = true
+      bAdded += 1
+    }
+
+    const activeTotal = habitats.filter((h) => h.isHop1 || h.isHop2).length
+    if (activeTotal < 2) {
+      for (const cand of sortedH1) {
+        if (!cand.isHop1 && !cand.isHop2) {
+          cand.isHop2 = true
+          break
+        }
+      }
+    }
+
+    let runnerUp = null
+    if (mode !== 'max') {
+      for (const cand of sortedH1) {
+        if (!cand.isHop1 && !cand.isHop2 && cand.hop1Score >= 2.2) {
+          runnerUp = cand
+          break
+        }
+      }
+    }
+
+    const outBlocks = []
+    for (const h of habitats) {
+      if (h.isDirectiveLocked) {
+        outBlocks.push(h.fullBlock)
+        continue
+      }
+      if (h.isHop1 || h.isHop2) {
+        if (mode === 'max') {
+          const sents = h.body.split(/(?<=[.!?])\s+/).filter(Boolean)
+          if (sents.length > 3) {
+            const keptS = []
+            let sIdx = -1
+            while ((sIdx += 1) < sents.length) {
+              const st = sents.at(sIdx)
+              const stLow = st.toLowerCase()
+              const hasQ = qTerms.some((qt) => stLow.includes(qt))
+              const hasFact = /\d/.test(st) || ANAPHORA_LEAD_RE.test(st) || /\b(?:is|was|were|born|known|directed|wrote|played|portrayed|located|founded|served|named|american|british)\b/i.test(st)
+              if (sIdx === 0 || hasQ || hasFact) keptS.push(st)
+            }
+            outBlocks.push(h.rawTitle + ': ' + (keptS.length > 0 ? keptS.join(' ') : h.body))
+          } else {
+            outBlocks.push(h.fullBlock)
+          }
+        } else {
+          outBlocks.push(h.fullBlock)
+        }
+      } else if (runnerUp && h.idx === runnerUp.idx) {
+        const firstSent = (h.body.split(/(?<=[.!?])\s+/)[0] || h.body).trim()
+        outBlocks.push(h.rawTitle + ': ' + firstSent)
+      }
+    }
+
+    outBlocks.push(lastBlock)
+    const rebuilt = outBlocks.join('\n\n')
+    const saved = tokEst(raw) - tokEst(rebuilt)
+    if (saved < 12) return null
+    return { text: rebuilt, savedTokens: saved, kind: 'pruned' }
+  }
+
+  const origCompress = wb.submodOperon.compressPrompt.bind(wb.submodOperon)
+  wb.submodOperon.compressPrompt = function habitatAwareCompressPrompt(rawInput, opts) {
+    const habOut = compressMultiDocHabitats(rawInput, opts)
+    if (habOut) return habOut
+    return origCompress(rawInput, opts)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
