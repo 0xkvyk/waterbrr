@@ -1361,3 +1361,401 @@ void function initWaterbrrEnterpriseDlp(root) {
     lookupPiiHandle: lookupPiiHandleUnified
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-v160-tlr-upgrade-start */
+void function installWaterbrrTlrDlpUpgrade(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.enterpriseDlp || typeof wb.enterpriseDlp.scanFullEnterpriseText !== 'function') return
+  if (wb.enterpriseDlp.__wbTlrV160Installed) return
+
+  const origScan = wb.enterpriseDlp.scanFullEnterpriseText
+
+  const NEG_FIXTURE_RE = /\b(?:invalid|fake|dummy|mock|fixture|placeholder|checksum\s+fail|bad\s+luhn|bad\s+iban|test[_\s-]?(?:card|iban|ssn|nric|pii|number|pan)|assert(?:Equal|True|False|Raises)?|expect\(|sha256|semver)\b/i
+  const DIFF_META_LINE_RE = /^(?:diff --git |index [0-9a-f]{6,}\.\.|--- a\/|\+\+\+ b\/|@@ -\d)/
+  const HANDLE_OR_MASK_RE = /(?:\[REDACTED_|\[CHK_|\[NAIVE_|\b_[tuapihek]\d+\b)/
+  const SAFE_EMAIL_DOM_RE = /@(?:example\.(?:com|org|net)|localhost|test\.(?:com|org)|invalid|users\.noreply\.github\.com|djangoproject\.com|python\.org)$/i
+  const VER_PREFIX_RE = /(?:version|release|semver|python|django|react|node|npm|chrome|firefox|safari|webkit|v)\s*[:=]?\s*$/i
+
+  const HW_BIRTH_RE = /\b(?:dob|d\.o\.b|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?|geburtsdatum|naissance)\b/i
+  const HW_PHONE_RE = /\b(?:phone|tel|telephone|mobile|cell|cellular|fax|whatsapp|call\s+(?:me|us)|contact\s*(?:no|num|number)?|reach\s+(?:me|us)\s+(?:at|on)|number\s+is)\b/i
+  const HW_CARD_RE = /\b(?:credit\s*card|debit\s*card|card\s*(?:no|num|number)|visa|mastercard|amex|american\s+express|discover|diners|jcb|cc\s*#|pan)\b/i
+  const HW_BANK_RE = /\b(?:iban|bank\s+account|routing(?:\s+number)?|aba|swift|bic|wire\s+transfer|transit\s+number)\b/i
+  const HW_SSN_RE = /\b(?:ssn|social\s+security|taxpayer|tax\s*id|tin|itin|ein|national\s+id|insee|nir|ni\s+number)\b/i
+  const HW_IP_RE = /\b(?:ipv4|ipv6|ip\s*address|server\s*address|vpn(?:\s+server)?|client\s+ip|remote\s+ip|host\s+ip|mac\s+address|gateway)\b/i
+
+  const IBAN_CC_SET = new Set([
+    'AD', 'AE', 'AL', 'AT', 'AZ', 'BA', 'BE', 'BG', 'BH', 'BR', 'BY', 'CH', 'CR', 'CY', 'CZ',
+    'DE', 'DK', 'DO', 'EE', 'EG', 'ES', 'FI', 'FO', 'FR', 'GB', 'GE', 'GI', 'GL', 'GR', 'GT',
+    'HR', 'HU', 'IE', 'IL', 'IQ', 'IS', 'IT', 'JO', 'KW', 'KZ', 'LB', 'LC', 'LI', 'LT', 'LU',
+    'LV', 'MC', 'MD', 'ME', 'MK', 'MR', 'MT', 'MU', 'NL', 'NO', 'PK', 'PL', 'PS', 'PT', 'QA',
+    'RO', 'RS', 'SA', 'SC', 'SE', 'SI', 'SK', 'SM', 'ST', 'SV', 'TL', 'TN', 'TR', 'UA', 'VA', 'VG', 'XK'
+  ])
+
+  const TEST_CARD_PANS = new Set([
+    '4111111111111111', '4242424242424242', '4000000000000002', '5555555555554444', '378282246310005'
+  ])
+
+  function checkLuhnDigits(d) {
+    if (d.length < 13 || d.length > 19) return false
+    let sum = 0
+    let alt = false
+    let i = d.length - 1
+    while (i >= 0) {
+      let n = d.charCodeAt(i) - 48
+      if (n < 0 || n > 9) return false
+      if (alt) {
+        n *= 2
+        if (n > 9) n -= 9
+      }
+      sum += n
+      alt = !alt
+      i -= 1
+    }
+    return sum > 0 && (sum % 10 === 0)
+  }
+
+  function detectTableHeaderCategories(text) {
+    const colMap = new Map()
+    if (text.indexOf('|') === -1 && text.indexOf(',') === -1 && text.indexOf('\t') === -1) return colMap
+    const lines = text.split('\n')
+    let activeDelim = ''
+    let activeCats = []
+    let li = 0
+    while (li < lines.length) {
+      const ln = lines.at(li).trim()
+      if (!ln) {
+        activeDelim = ''
+        activeCats = []
+        li += 1
+        continue
+      }
+      const delim = ln.includes('|') ? '|' : (ln.includes('\t') ? '\t' : (ln.split(',').length >= 3 ? ',' : ''))
+      if (!delim) {
+        li += 1
+        continue
+      }
+      const cells = ln.split(delim).map((c) => c.trim())
+      if (activeCats.length === 0 && cells.length >= 2) {
+        const cats = cells.map((c) => {
+          if (HW_BIRTH_RE.test(c)) return 'dob'
+          if (HW_PHONE_RE.test(c)) return 'phone'
+          if (HW_CARD_RE.test(c)) return 'card'
+          if (HW_BANK_RE.test(c)) return 'bank'
+          if (HW_SSN_RE.test(c)) return 'ssn'
+          if (HW_IP_RE.test(c) || /\bip\b/i.test(c)) return 'ip'
+          return ''
+        })
+        if (cats.some(Boolean)) {
+          activeDelim = delim
+          activeCats = cats
+          li += 1
+          continue
+        }
+      } else if (delim === activeDelim && activeCats.length > 0) {
+        let ci = 0
+        while (ci < cells.length && ci < activeCats.length) {
+          const cat = activeCats.at(ci)
+          const cellVal = cells.at(ci)
+          if (cat && cellVal && cellVal.length >= 4 && !/^[-:]+$/.test(cellVal)) {
+            colMap.set(cellVal, cat)
+          }
+          ci += 1
+        }
+      }
+      li += 1
+    }
+    return colMap
+  }
+
+  function makeEmitter(opts) {
+    let localSeq = 0
+    return function emitToken(rawSpan, tag) {
+      localSeq += 1
+      if (opts && opts.redactLabels) {
+        return '[REDACTED_' + tag + ']'
+      }
+      const v = wb.vault
+      if (opts && opts.commit && v && typeof v.saveMapping === 'function') {
+        const h = '_e' + (800 + localSeq)
+        v.saveMapping(h, rawSpan)
+        return h
+      }
+      return '_e' + (800 + localSeq)
+    }
+  }
+
+  function hasWindowGuard(str, offset, len) {
+    const wStart = Math.max(0, offset - 48)
+    const wEnd = Math.min(str.length, offset + len + 24)
+    const ctx = str.slice(wStart, wEnd)
+    return NEG_FIXTURE_RE.test(ctx)
+  }
+
+  function windowCue(str, offset, len) {
+    const wStart = Math.max(0, offset - 60)
+    const wEnd = Math.min(str.length, offset + len + 22)
+    return str.slice(wStart, wEnd)
+  }
+
+  function isDiffMetaLine(str, offset) {
+    const nlBefore = str.lastIndexOf('\n', offset)
+    const lineStart = nlBefore === -1 ? 0 : nlBefore + 1
+    const head = str.slice(lineStart, Math.min(str.length, lineStart + 28))
+    return DIFF_META_LINE_RE.test(head)
+  }
+
+  wb.enterpriseDlp.scanFullEnterpriseText = function scanWithTlrUpgrade(rawText, opts) {
+    const baseRes = origScan.call(this, rawText, opts)
+    if (!rawText || typeof rawText !== 'string' || !baseRes || typeof baseRes.text !== 'string') {
+      return baseRes
+    }
+
+    let working = baseRes.text
+    let piiSignals = Number(baseRes.totalFindings || baseRes.piiCount || 0)
+    let extraHits = 0
+    const emit = makeEmitter(opts)
+    const tableCells = detectTableHeaderCategories(working)
+    const hasCodeFence = working.includes('```') || working.includes('diff --git ') || working.includes('Traceback (most recent call last)')
+
+    working = working.replace(/([_*~`("'<]*)([A-Za-z0-9][A-Za-z0-9._%+-]{0,62}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z]{2,18})+)([_*~`)"'>.,]*)/g, (full, pre, core, suf, offset, whole) => {
+      const trimmedCore = core.replace(/^_+/, '').replace(/_+$/, '')
+      if (!trimmedCore.includes('@') || HANDLE_OR_MASK_RE.test(full)) return full
+      if (SAFE_EMAIL_DOM_RE.test(trimmedCore)) return full
+      if (/^\d+\.\d+/.test(trimmedCore.split('@').at(1) || '')) return full
+      if (isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, full.length)) return full
+      const leadUnderscores = core.slice(0, core.indexOf(trimmedCore))
+      const tailUnderscores = core.slice(core.indexOf(trimmedCore) + trimmedCore.length)
+      extraHits += 1
+      piiSignals += 1
+      return pre + leadUnderscores + emit(trimmedCore, 'EMAIL') + tailUnderscores + suf
+    })
+
+    working = working.replace(/\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b|\b(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}\b/g, (m, offset, whole) => {
+      const low = m.toLowerCase()
+      if (low === '00:00:00:00:00:00' || low === 'ff:ff:ff:ff:ff:ff') return m
+      if (isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      extraHits += 1
+      piiSignals += 1
+      return emit(m, 'MAC')
+    })
+
+    working = working.replace(/\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b|\b(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5}\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || !/\d/.test(m) || (m.match(/:/g) || []).length < 4 || (offset > 0 && whole.charAt(offset - 1) === '[')) return m
+      const low = m.toLowerCase()
+      if (low === '::1' || low === '0:0:0:0:0:0:0:1' || low === '0:0:0:0:0:0:0:0') return m
+      if (isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      extraHits += 1
+      piiSignals += 1
+      return emit(m, 'IPV6')
+    })
+
+    working = working.replace(/\b\d{2}-\d{6}-\d{6}-\d\b/g, (m, offset, whole) => {
+      const dig = m.replace(/\D/g, '')
+      if (!checkLuhnDigits(dig) || hasWindowGuard(whole, offset, m.length)) return m
+      extraHits += 1
+      piiSignals += 1
+      return emit(m, 'IMEI')
+    })
+
+    working = working.replace(/(?:\+|00)\d{1,3}[\s.-]*(?:\(0\)[\s.-]*)?(?:\(\d{1,4}\)[\s.-]*)?\d{2,5}(?:[\s.-]+\d{2,6}){1,4}(?:\s*(?:x|ext\.?)\s*\d{1,6})?/gi, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m)) return m
+      const dig = m.replace(/\D/g, '')
+      if (dig.length < 9 || dig.length > 16) return m
+      if (isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      extraHits += 1
+      piiSignals += 1
+      return emit(m, 'PHONE')
+    })
+
+    working = working.replace(/\b(\d{1,3})\.(\d{1,3})\.(\s?\d{1,3})\.(\d{1,3})\b/g, (m, a, b, cRaw, d, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m)) return m
+      const hasSp = cRaw.startsWith(' ')
+      const o1 = Number(a)
+      const o2 = Number(b)
+      const o3 = Number(cRaw.trim())
+      const o4 = Number(d)
+      if (o1 > 255 || o2 > 255 || o3 > 255 || o4 > 255) return m
+      const prevCh = offset > 0 ? whole.charAt(offset - 1) : ''
+      const nextCh = offset + m.length < whole.length ? whole.charAt(offset + m.length) : ''
+      if (prevCh === '.' || prevCh === '/' || prevCh === 'v' || prevCh === 'V' || nextCh === '.') return m
+      const pre18 = whole.slice(Math.max(0, offset - 18), offset)
+      if (VER_PREFIX_RE.test(pre18) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      if (o1 === 0 || o1 === 127 || o1 === 255 || (o1 === 169 && o2 === 254)) return m
+      if ((o1 === 192 && o2 === 0 && o3 === 2) || (o1 === 198 && o2 === 51 && o3 === 100) || (o1 === 203 && o2 === 113)) return m
+
+      const cue = windowCue(whole, offset, m.length)
+      const hasIpHw = HW_IP_RE.test(cue) || tableCells.get(m) === 'ip'
+      if (hasSp && !hasIpHw) return m
+
+      const isPrivate = o1 === 10 || (o1 === 192 && o2 === 168) || (o1 === 172 && o2 >= 16 && o2 <= 31)
+      if (isPrivate) {
+        if (!hasIpHw && (hasCodeFence || piiSignals < 1)) return m
+      } else {
+        const highOctet = Math.max(o1, o2, o3, o4)
+        if (!hasIpHw && highOctet < 22 && piiSignals < 1) return m
+        if (hasCodeFence && !hasIpHw && piiSignals < 1) return m
+      }
+      extraHits += 1
+      piiSignals += 1
+      return emit(m, 'IPV4')
+    })
+
+    working = working.replace(/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2},?\s+(?:19\d{2}|20[012]\d)\b|\b\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(?:19\d{2}|20[012]\d)\b/gi, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const cue = windowCue(whole, offset, m.length)
+      const yrMatch = m.match(/(19\d{2}|20[012]\d)/)
+      const yr = yrMatch ? Number(yrMatch.at(1)) : 2025
+      if (HW_BIRTH_RE.test(cue) || tableCells.get(m) === 'dob' || (!hasCodeFence && piiSignals >= 1 && yr >= 1920 && yr <= 2007)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'DOB')
+      }
+      return m
+    })
+
+    working = working.replace(/\b(?:(19\d{2}|20[012]\d)[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])|(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](19\d{2}|20[012]\d)|(0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])[-/.](19\d{2}|20[012]\d))\b/g, (m, offset) => {
+      const whole = working
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const cue = windowCue(whole, offset, m.length)
+      const yrMatch = m.match(/(19\d{2}|20[012]\d)/)
+      const yr = yrMatch ? Number(yrMatch.at(1)) : 2025
+      if (HW_BIRTH_RE.test(cue) || tableCells.get(m) === 'dob' || (!hasCodeFence && piiSignals >= 1 && yr >= 1920 && yr <= 2007)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'DOB')
+      }
+      return m
+    })
+
+    working = working.replace(/\b([A-Z]{2})(\d{2}[A-Z0-9]{4}(?:\s?[A-Z0-9]{4}){2,6}(?:\s?[A-Z0-9]{1,4})?)\b/g, (m, cc, rest, offset, whole) => {
+      const compact = (cc + rest).replace(/\s+/g, '')
+      if (compact.length < 15 || compact.length > 34) return m
+      if (HANDLE_OR_MASK_RE.test(m) || !IBAN_CC_SET.has(cc)) return m
+      const digitCnt = (compact.slice(2).match(/\d/g) || []).length
+      if (digitCnt < 8 || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const rearr = compact.slice(4) + compact.slice(0, 4)
+      let numStr = ''
+      let bi = 0
+      while (bi < rearr.length) {
+        const ch = rearr.charCodeAt(bi)
+        numStr += (ch >= 65 && ch <= 90) ? String(ch - 55) : rearr.charAt(bi)
+        bi += 1
+      }
+      let mod97Ok = false
+      try { mod97Ok = (BigInt(numStr) % 97n === 1n) } catch (e) {}
+      const cue = windowCue(whole, offset, m.length)
+      const bankExtHw = /\b(?:iban|bank|account|acct|wire|transfer|sepa|beneficiary|payment|routing|swift|bic)\b/i.test(cue)
+      if (mod97Ok || bankExtHw || tableCells.get(m) === 'bank' || (!hasCodeFence && piiSignals >= 1)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'IBAN')
+      }
+      return m
+    })
+
+    working = working.replace(/\b(?:0\d{2,4}[\s/-]\d{3,4}[\s/-]\d{3,5}|0\d{3,4}[\s/-]\d{5,7}|\d{5}\.\d{5,6}|\d{3}\.\d{7})\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || hasCodeFence || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const prevCh = offset > 0 ? whole.charAt(offset - 1) : ''
+      if (prevCh === '/' || prevCh === '.' || prevCh === '-' || prevCh === 'v') return m
+      const cue = windowCue(whole, offset, m.length)
+      if (HW_PHONE_RE.test(cue) || tableCells.get(m) === 'phone' || piiSignals >= 1) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'PHONE')
+      }
+      return m
+    })
+
+    working = working.replace(/\b(?:0?[1-9]|[12]\d|3[01])[/.-](?:0?[1-9]|1[0-2])[/.-]\d{2}\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || hasCodeFence || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const prevCh = offset > 0 ? whole.charAt(offset - 1) : ''
+      if (prevCh === 'v' || prevCh === 'V' || prevCh === '.') return m
+      const cue = windowCue(whole, offset, m.length)
+      if (HW_BIRTH_RE.test(cue) || tableCells.get(m) === 'dob') {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'DOB')
+      }
+      return m
+    })
+
+    working = working.replace(/\b(?:\(\d{3,5}\)[\s.-]*\d{3,5}[\s.-]*\d{4,5}|\d{3,5}[.-]\d{3,7}(?:[.-]\d{3,5})?|07\d{3}\s+\d{6}|0[1-9](?:\s+\d{2}){4})(?:\s*(?:x|ext\.?)\s*\d{1,5})?\b/gi, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m)) return m
+      const dig = m.replace(/\D/g, '')
+      if (dig.length < 9 || dig.length > 15) return m
+      const prevCh = offset > 0 ? whole.charAt(offset - 1) : ''
+      if (prevCh === '.' || prevCh === '/' || prevCh === 'v' || prevCh === '#') return m
+      const pre18 = whole.slice(Math.max(0, offset - 18), offset)
+      if (VER_PREFIX_RE.test(pre18) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const cue = windowCue(whole, offset, m.length)
+      if (HW_PHONE_RE.test(cue) || tableCells.get(m) === 'phone' || (!hasCodeFence && piiSignals >= 1)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'PHONE')
+      }
+      return m
+    })
+
+    working = working.replace(/\b\d{3}-\d{2}-\d{4}\b|\b\d{11}\b|\b\d{9}\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const cue = windowCue(whole, offset, m.length)
+      const isDashed = m.includes('-')
+      if (HW_SSN_RE.test(cue) || tableCells.get(m) === 'ssn') {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      if (m.length === 9 && HW_BANK_RE.test(cue)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'ROUTING')
+      }
+      if (!hasCodeFence && isDashed && piiSignals >= 1) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      if (!hasCodeFence && m.length === 11 && piiSignals >= 2) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      return m
+    })
+
+    working = working.replace(/\b(?:[3-6]\d{3}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}|3[47]\d{2}[\s-]\d{6}[\s-]\d{5}|[3-6]\d{15})\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const dig = m.replace(/\D/g, '')
+      if (TEST_CARD_PANS.has(dig)) return m
+      const cue = windowCue(whole, offset, m.length)
+      if (HW_CARD_RE.test(cue) || tableCells.get(m) === 'card' || (!hasCodeFence && (piiSignals >= 1 || /\b(?:pay|payment|charge|billing|ending|exp)\b/i.test(cue)))) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'CARD')
+      }
+      return m
+    })
+
+    working = working.replace(/\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const cue = windowCue(whole, offset, m.length)
+      if (/\b(?:swift|bic)\b/i.test(cue)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SWIFT')
+      }
+      return m
+    })
+
+    if (extraHits > 0) {
+      baseRes.text = working
+      if (typeof baseRes.totalFindings === 'number') baseRes.totalFindings += extraHits
+      if (typeof baseRes.piiCount === 'number') baseRes.piiCount += extraHits
+      if (typeof baseRes.count === 'number') baseRes.count += extraHits
+    }
+    return baseRes
+  }
+
+  wb.enterpriseDlp.__wbTlrV160Installed = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v160-tlr-upgrade-end */

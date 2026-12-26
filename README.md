@@ -1,4 +1,4 @@
-# waterbrr (v1.5.0 Enterprise)
+# waterbrr (v1.6.0 Enterprise)
 
 **Shrink long AI prompts and shield sensitive data locally in Chrome before a single byte leaves your browser.**
 

@@ -1960,3 +1960,157 @@ void function attachMetaShieldIdempotencyV13(root) {
     return res
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v160-code-symbol-guard-start */
+void function installWaterbrrCodeSymbolGuardV16(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.pruner || typeof wb.pruner.pruneText !== 'function') return
+  if (wb.pruner.__wbCodeSymbolGuardV16) return
+
+  const origPrune = wb.pruner.pruneText
+
+  const CODE_STACK_LINE_RE = /^(?:Traceback \(most recent call last\):|\s+File "[^"]+", line \d+|\s+at\s+\S+\s+\([^)]+:\d+:\d+\)|(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception|Warning|Fault):|>>>\s|\.\.\.\s|\s{4,}\S)/
+  const CODE_SIGNAL_RE = /(?:`[^`\n]+`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json|html|css)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w*|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[a-z_][A-Za-z0-9_]{2,}\()/
+  const IDENT_EXTRACT_RE = /`([^`\n]{2,80})`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w+\b|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-zA-Z0-9_]{3,}\b|\b([A-Za-z_][A-Za-z0-9_]{2,})\(|\b([A-Za-z_][A-Za-z0-9_]{3,})\s+(?:method|function|class|attribute|property|field|module|lookup|validator)\b/g
+
+  function isBugReportWithCode(text) {
+    if (text.length < 160) return false
+    let hits = 0
+    if (text.includes('```') || text.includes('~~~')) hits += 2
+    if (text.includes('Traceback (most recent call last)') || text.includes('>>> ')) hits += 2
+    if (/\n\s{4,}(?:def |class |from |import |return |raise |assert |with |for |if )/.test(text)) hits += 2
+    if (/\b[A-Za-z0-9_./-]+\.(?:py|js|ts|go|rs|java|rb)\b/.test(text)) hits += 2
+    const snakeMatches = text.match(/\b[a-z]+_[a-z0-9_]+\b/g)
+    if (snakeMatches && snakeMatches.length >= 1) hits += 1
+    const tickMatches = text.match(/`[^`\n]{2,80}`/g)
+    if (tickMatches && tickMatches.length >= 1) hits += 1
+    const dottedCalls = text.match(/\b[A-Za-z_]\w*\.[A-Za-z_]\w*/g)
+    if (dottedCalls && dottedCalls.length >= 2) hits += 1
+    return hits >= 2
+  }
+
+  function extractProtectedTokens(paragraph) {
+    const syms = new Set()
+    const matches = paragraph.matchAll(IDENT_EXTRACT_RE)
+    for (const m of matches) {
+      const tok = (m.at(1) || m.at(2) || m.at(3) || m.at(0) || '').trim()
+      if (tok.length >= 3 && !/^(?:This|That|When|What|Where|With|From|Here|There|Does|Should|Could|Would|Steps|Expected|Actual|Note|Python|Django)$/.test(tok)) {
+        syms.add(tok)
+      }
+    }
+    return Array.from(syms)
+  }
+
+  function pruneCodeAwareBugReport(raw, opts) {
+    const lines = raw.split('\n')
+    const outBlocks = []
+    let proseBuf = []
+
+    function flushProse() {
+      if (proseBuf.length === 0) return
+      const joined = proseBuf.join('\n')
+      proseBuf = []
+      if (joined.trim().length < 65) {
+        outBlocks.push(joined)
+        return
+      }
+      const paraList = joined.split(/\n{2,}/)
+      const keptParas = []
+      for (const p of paraList) {
+        const trimmed = p.trim()
+        if (!trimmed) continue
+        if (trimmed.length < 60 || /^\s*[#>|]/.test(trimmed)) {
+          keptParas.push(p)
+          continue
+        }
+        const sents = p.split(/(?<=[.!?])\s+(?=[A-Z"`'(])/)
+        const mustSyms = extractProtectedTokens(p)
+        const prunedRes = origPrune.call(wb.pruner, p, opts)
+        let prunedStr = typeof prunedRes === 'string' ? prunedRes : (prunedRes && typeof prunedRes.text === 'string' ? prunedRes.text : p)
+        if (mustSyms.length > 0 && mustSyms.some((sym) => !prunedStr.includes(sym))) {
+          const rescued = []
+          for (const s of sents) {
+            const st = s.trim()
+            if (!st) continue
+            const hasMust = mustSyms.some((sym) => st.includes(sym))
+            if (hasMust || CODE_SIGNAL_RE.test(st) || prunedStr.includes(st.slice(0, 20))) {
+              rescued.push(st)
+            }
+          }
+          const joinedRescue = rescued.length > 0 ? rescued.join(' ') : p
+          prunedStr = joinedRescue
+            .replace(/\b(?:Hi(?: there| all| team)?,?\s+|Hello,?\s+|Thanks in advance[.!]?\s*|Thank you[.!]?\s*)/gi, '')
+            .replace(/\b(?:It seems (?:that|like) |I noticed that |I would expect (?:that )?|As far as I can tell,?\s+|In other words,?\s+)/gi, '')
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim()
+        }
+        keptParas.push(prunedStr)
+      }
+      outBlocks.push(keptParas.join('\n\n'))
+    }
+
+    let i = 0
+    while (i < lines.length) {
+      const ln = lines.at(i)
+      const trimLn = ln.trim()
+      if (trimLn.startsWith('```') || trimLn.startsWith('~~~')) {
+        flushProse()
+        const fenceGroup = [ln]
+        i += 1
+        while (i < lines.length) {
+          const fl = lines.at(i)
+          fenceGroup.push(fl)
+          i += 1
+          if (fl.trim().startsWith('```') || fl.trim().startsWith('~~~')) {
+            break
+          }
+        }
+        outBlocks.push(fenceGroup.join('\n'))
+        continue
+      }
+      if (CODE_STACK_LINE_RE.test(ln)) {
+        flushProse()
+        const stackGroup = [ln]
+        i += 1
+        while (i < lines.length) {
+          const nl = lines.at(i)
+          if (CODE_STACK_LINE_RE.test(nl) || (nl.trim() === '' && i + 1 < lines.length && CODE_STACK_LINE_RE.test(lines.at(i + 1)))) {
+            stackGroup.push(nl)
+            i += 1
+          } else {
+            break
+          }
+        }
+        const compactStack = stackGroup.map((sl) => sl.replace(/[ \t]+$/g, '')).join('\n')
+        outBlocks.push(compactStack)
+        continue
+      }
+      proseBuf.push(ln)
+      i += 1
+    }
+    flushProse()
+
+    const candidate = outBlocks.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    return candidate.length > 0 && candidate.length < raw.length ? candidate : raw
+  }
+
+  wb.pruner.pruneText = function pruneTextWithCodeGuard(rawText, opts) {
+    if (typeof rawText === 'string' && isBugReportWithCode(rawText)) {
+      const guardedText = pruneCodeAwareBugReport(rawText, opts)
+      const baseRes = origPrune.call(this, rawText, opts)
+      if (typeof baseRes === 'string') {
+        return guardedText
+      }
+      if (baseRes && typeof baseRes === 'object') {
+        return Object.assign({}, baseRes, {
+          text: guardedText,
+          changed: guardedText !== rawText
+        })
+      }
+      return guardedText
+    }
+    return origPrune.call(this, rawText, opts)
+  }
+
+  wb.pruner.__wbCodeSymbolGuardV16 = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v160-code-symbol-guard-end */

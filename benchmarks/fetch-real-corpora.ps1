@@ -8,7 +8,7 @@ if (-not (Test-Path -LiteralPath 'manifest.json')) {
 $repoRoot =
   (Get-Location).Path
 $cacheDir =
-  Join-Path -Path $repoRoot -ChildPath 'src/extension/.real-bench-cache'
+  Join-Path -Path $repoRoot -ChildPath 'src/extension/bench-cache-local'
 if (-not (Test-Path -LiteralPath $cacheDir)) {
   New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
 }
