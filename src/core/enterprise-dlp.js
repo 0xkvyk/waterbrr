@@ -1358,7 +1358,8 @@ void function initWaterbrrEnterpriseDlp(root) {
       fallbackRawByScope.clear()
       fallbackSeqByScope.clear()
     },
-    lookupPiiHandle: lookupPiiHandleUnified
+    lookupPiiHandle: lookupPiiHandleUnified,
+    allocPiiHandle
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
@@ -1467,20 +1468,32 @@ void function installWaterbrrTlrDlpUpgrade(root) {
     return colMap
   }
 
-  function makeEmitter(opts) {
+  function makeEmitter(opts, workingRef) {
+    const previewCache = new Map()
     let localSeq = 0
     return function emitToken(rawSpan, tag) {
-      localSeq += 1
       if (opts && opts.redactLabels) {
         return '[REDACTED_' + tag + ']'
       }
-      const v = wb.vault
-      if (opts && opts.commit && v && typeof v.saveMapping === 'function') {
-        const h = '_e' + (800 + localSeq)
-        v.saveMapping(h, rawSpan)
-        return h
+      const commitFlag = Boolean(opts && opts.commit)
+      if (commitFlag && typeof wb.enterpriseDlp.allocPiiHandle === 'function') {
+        return wb.enterpriseDlp.allocPiiHandle(rawSpan, true, false)
       }
-      return '_e' + (800 + localSeq)
+      const v = wb.vault
+      if (v && typeof v.findExistingHandle === 'function') {
+        const existing = v.findExistingHandle(rawSpan)
+        if (existing) return existing
+      }
+      if (previewCache.has(rawSpan)) return previewCache.get(rawSpan)
+      const baseIdx = (v && typeof v.nextIndex === 'function') ? (v.nextIndex('e') - 1) : 400
+      localSeq += 1
+      let cand = '_e' + (baseIdx + localSeq)
+      while (workingRef && workingRef.text && workingRef.text.includes(cand)) {
+        localSeq += 1
+        cand = '_e' + (baseIdx + localSeq)
+      }
+      previewCache.set(rawSpan, cand)
+      return cand
     }
   }
 
@@ -1504,16 +1517,14 @@ void function installWaterbrrTlrDlpUpgrade(root) {
     return DIFF_META_LINE_RE.test(head)
   }
 
-  wb.enterpriseDlp.scanFullEnterpriseText = function scanWithTlrUpgrade(rawText, opts) {
-    const baseRes = origScan.call(this, rawText, opts)
-    if (!rawText || typeof rawText !== 'string' || !baseRes || typeof baseRes.text !== 'string') {
-      return baseRes
-    }
+  const origProtectPii = wb.enterpriseDlp.scanAndProtectPii
 
-    let working = baseRes.text
-    let piiSignals = Number(baseRes.totalFindings || baseRes.piiCount || 0)
+  function runTlrPassOnText(inputText, initialSignals, opts) {
+    let working = inputText
+    let piiSignals = initialSignals
     let extraHits = 0
-    const emit = makeEmitter(opts)
+    const workingBox = { text: working }
+    const emit = makeEmitter(opts, workingBox)
     const tableCells = detectTableHeaderCategories(working)
     const hasCodeFence = working.includes('```') || working.includes('diff --git ') || working.includes('Traceback (most recent call last)')
 
@@ -1747,11 +1758,43 @@ void function installWaterbrrTlrDlpUpgrade(root) {
       return m
     })
 
-    if (extraHits > 0) {
-      baseRes.text = working
-      if (typeof baseRes.totalFindings === 'number') baseRes.totalFindings += extraHits
-      if (typeof baseRes.piiCount === 'number') baseRes.piiCount += extraHits
-      if (typeof baseRes.count === 'number') baseRes.count += extraHits
+    return { text: working, extraHits }
+  }
+
+  wb.enterpriseDlp.scanAndProtectPii = function scanAndProtectPiiWithTlr(input, opts) {
+    const basePii = origProtectPii.call(this, input, opts)
+    if (!input || typeof input !== 'string' || !basePii || typeof basePii.text !== 'string') {
+      return basePii
+    }
+    if (opts && opts._tlrDone) return basePii
+    const initSig = Number(basePii.totalCount || 0) + (opts && opts.hasUpstreamSecret ? 1 : 0)
+    const tlrOut = runTlrPassOnText(basePii.text, initSig, opts)
+    if (tlrOut.extraHits > 0) {
+      basePii.text = tlrOut.text
+      basePii.totalCount = Number(basePii.totalCount || 0) + tlrOut.extraHits
+      basePii.categories = Object.assign({}, basePii.categories)
+      basePii.categories['Structured PII'] = (basePii.categories['Structured PII'] || 0) + tlrOut.extraHits
+    }
+    return basePii
+  }
+
+  wb.enterpriseDlp.scanFullEnterpriseText = function scanWithTlrUpgrade(rawText, opts) {
+    const innerOpts = Object.assign({}, opts || {}, { _tlrDone: true })
+    const baseRes = origScan.call(this, rawText, innerOpts)
+    if (!rawText || typeof rawText !== 'string' || !baseRes || typeof baseRes.text !== 'string') {
+      return baseRes
+    }
+    if (opts && opts._tlrDone) return baseRes
+    const initSig = Number(baseRes.totalFindings || baseRes.piiCount || 0)
+    const tlrOut = runTlrPassOnText(baseRes.text, initSig, opts)
+    if (tlrOut.extraHits > 0) {
+      baseRes.text = tlrOut.text
+      if (typeof baseRes.totalFindings === 'number') baseRes.totalFindings += tlrOut.extraHits
+      if (typeof baseRes.piiCount === 'number') baseRes.piiCount += tlrOut.extraHits
+      if (typeof baseRes.count === 'number') baseRes.count += tlrOut.extraHits
+      if (baseRes.categories && typeof baseRes.categories === 'object') {
+        baseRes.categories['Structured PII'] = (baseRes.categories['Structured PII'] || 0) + tlrOut.extraHits
+      }
     }
     return baseRes
   }
@@ -1759,56 +1802,3 @@ void function installWaterbrrTlrDlpUpgrade(root) {
   wb.enterpriseDlp.__wbTlrV160Installed = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-tlr-upgrade-end */
-
-/* wb-v161-ent-hyphen-guard-start */
-void function installWaterbrrEntHyphenGuard(root) {
-  const wb = root && root.Waterbrr
-  if (!wb || !wb.enterpriseDlp || wb.enterpriseDlp.__wbEntHyphenGuardV161) return
-
-  const HYPHEN_ENGLISH_RE = /\b(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,})(?:-(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}))+\b/g
-  const SECRET_PREF_RE = /^(?:sk|pk|rk|ak|whsec|ghp|gho|ghu|ghs|ghr|xox[baprs]?|eyJ|AKIA|ASIA)-/i
-
-  function maskWords(text) {
-    const bag = []
-    const masked = String(text || '').replace(HYPHEN_ENGLISH_RE, (m) => {
-      if (m.length < 18 || /\d/.test(m) || SECRET_PREF_RE.test(m)) return m
-      const idx = bag.length
-      bag.push(m)
-      return 'wbhyphw' + idx + 'z'
-    })
-    return { masked, bag }
-  }
-
-  function unmaskWords(text, bag) {
-    if (!bag || bag.length === 0 || typeof text !== 'string') return text
-    return text.replace(/\bwbhyphw(\d+)z\b/g, (full, d) => {
-      const idx = Number(d)
-      return idx >= 0 && idx < bag.length ? bag.at(idx) : full
-    })
-  }
-
-  for (const fnName of Object.keys(wb.enterpriseDlp)) {
-    const origFn = wb.enterpriseDlp[fnName]
-    if (typeof origFn !== 'function') continue
-    wb.enterpriseDlp[fnName] = function wrappedEntFn(firstArg, ...rest) {
-      if (typeof firstArg !== 'string' || firstArg.indexOf('-') === -1) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const { masked, bag } = maskWords(firstArg)
-      if (bag.length === 0) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const res = origFn.call(this, masked, ...rest)
-      if (typeof res === 'string') {
-        return unmaskWords(res, bag)
-      }
-      if (res && typeof res === 'object' && typeof res.text === 'string') {
-        res.text = unmaskWords(res.text, bag)
-      }
-      return res
-    }
-  }
-
-  wb.enterpriseDlp.__wbEntHyphenGuardV161 = true
-}(typeof globalThis !== 'undefined' ? globalThis : window)
-/* wb-v161-ent-hyphen-guard-end */

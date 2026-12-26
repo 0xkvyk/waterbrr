@@ -1,193 +1,3 @@
-/* wb-v162-master-quiz-guard-start */
-void function installWaterbrrMasterQuizAndHyphenGuard(root) {
-  const wb = root && root.Waterbrr
-  if (!wb) return
-
-  const HYPHEN_ENGLISH_RE = /\b(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,})(?:-(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}))+\b/g
-  const SECRET_PREF_RE = /^(?:sk|pk|rk|ak|whsec|ghp|gho|ghu|ghs|ghr|xox[baprs]?|eyJ|AKIA|ASIA)-/i
-  const FORM_OR_QUIZ_HTML_RE = /(?:type\s*=\s*['"]?(?:radio|checkbox)\b|role\s*=\s*['"]?(?:radio|radiogroup|checkbox|listbox|option)\b|Graded Assignment|Coursera Honor Code|Unlimited attempts|academic integrity|Select all that apply)/i
-
-  function isMultiQuestionOrMcqPrompt(text) {
-    if (typeof text !== 'string' || text.length < 90) return false
-    const qHeaders = text.match(/(?:^|\n|\s)(?:##\s*)?(?:Question\s*\d+\b|Q\d+[.:)]\s)/gi) || []
-    if (qHeaders.length >= 2) return true
-    const ptMarkers = text.match(/\b\d+\s+points?\b/gi) || []
-    if (ptMarkers.length >= 2) return true
-    if (/Select all that apply|Coursera Honor Code/i.test(text) && (text.includes('?') || text.includes(':'))) return true
-    const letterOpts = text.match(/(?:^|\n)\s*[A-E][.)]\s+\S/g) || []
-    if (letterOpts.length >= 3 && (text.includes('?') || text.includes(':'))) return true
-    const numQuestions = text.match(/(?:^|\n)\s*\d+[.)]\s+[^\n]{10,200}[?:]\s*(?=\n|$)/g) || []
-    if (numQuestions.length >= 2) return true
-    return false
-  }
-
-  function optimizeQuizLossless(raw) {
-    let s = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-    s = s.replace(/(?:^|\n)\s*(\d+)[.)]?\s*\n+\s*(?:##\s*)?Question\s*\1\b[^\n]*/gi, '\n\nQ$1.')
-    s = s.replace(/(?:^|\n)\s*(?:##\s*)?Question\s*(\d+)\b[^\n]*/gi, '\n\nQ$1.')
-
-    const cleaned = []
-    for (const ln of s.split('\n')) {
-      let t = ln.trim()
-      if (!t) continue
-      if (/^\d+\s+points?$/i.test(t)) continue
-      if (/^(?:do you understand\?\.?|coursera honor code(?:\s+learn more)?)$/i.test(t)) continue
-      if (t.startsWith('## ') && !/^##\s*Q(?:uestion)?\s*\d+/i.test(t)) {
-        t = t.slice(3).trim()
-      }
-      cleaned.push(t)
-    }
-
-    const merged = []
-    let i = 0
-    while (i < cleaned.length) {
-      const cur = cleaned.at(i)
-      if (/^Q\d+\.$/i.test(cur) && i + 1 < cleaned.length) {
-        if (merged.length > 0) merged.push('')
-        merged.push(cur.toUpperCase() + ' ' + cleaned.at(i + 1))
-        i += 2
-        continue
-      }
-      if (/^(?:Q\d+[.:)]|\d+[.)]\s+\S.*?[?:])$/i.test(cur) && merged.length > 0) {
-        merged.push('')
-      }
-      merged.push(cur)
-      i += 1
-    }
-
-    const out = merged.join('\n').trim()
-    return out.length > 0 && out.length < raw.length ? out : raw.trim()
-  }
-
-  function maskHyphenWords(text) {
-    const bag = []
-    const masked = String(text || '').replace(HYPHEN_ENGLISH_RE, (m) => {
-      if (m.length < 18 || /\d/.test(m) || SECRET_PREF_RE.test(m)) return m
-      const idx = bag.length
-      bag.push(m)
-      return 'wbhyphw' + idx + 'z'
-    })
-    return { masked, bag }
-  }
-
-  function unmaskHyphenWords(text, bag) {
-    if (!bag || bag.length === 0 || typeof text !== 'string') return text
-    return text.replace(/\bwbhyphw(\d+)z\b/g, (full, d) => {
-      const idx = Number(d)
-      return idx >= 0 && idx < bag.length ? bag.at(idx) : full
-    })
-  }
-
-  function estTokens(s) {
-    if (wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function') {
-      return wb.tokenizer.estimateTokens(s)
-    }
-    return Math.ceil(String(s || '').length / 4)
-  }
-
-  function wrapNamespaceOnce(nsKey, flagKey, wrapperFactory) {
-    const origNs = wb[nsKey]
-    if (!origNs || typeof origNs !== 'object' || origNs[flagKey]) return
-    const nextNs = {}
-    for (const k of Object.keys(origNs)) {
-      const v = origNs[k]
-      nextNs[k] = typeof v === 'function' ? wrapperFactory(v, k, origNs) : v
-    }
-    nextNs[flagKey] = true
-    try {
-      wb[nsKey] = nextNs
-    } catch (e) {
-      for (const k of Object.keys(nextNs)) {
-        try { origNs[k] = nextNs[k] } catch (err) {}
-      }
-    }
-  }
-
-  for (const dlpKey of ['dlp', 'enterpriseDlp']) {
-    wrapNamespaceOnce(dlpKey, '__wbHyphenV162', (origFn) => function wrappedDlpMethod(firstArg, ...rest) {
-      if (typeof firstArg !== 'string' || firstArg.indexOf('-') === -1) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const { masked, bag } = maskHyphenWords(firstArg)
-      if (bag.length === 0) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const res = origFn.call(this, masked, ...rest)
-      if (typeof res === 'string') return unmaskHyphenWords(res, bag)
-      if (res && typeof res === 'object') {
-        const clone = Object.assign({}, res)
-        if (typeof clone.text === 'string') clone.text = unmaskHyphenWords(clone.text, bag)
-        return clone
-      }
-      return res
-    })
-  }
-
-  wrapNamespaceOnce('xylem', '__wbQuizXylemV162', (origFn) => function wrappedXylemMethod(htmlInput, ...rest) {
-    if (typeof htmlInput === 'string') {
-      const strippedHtml = htmlInput.replace(/<[^>]+>/g, '\n')
-      if (FORM_OR_QUIZ_HTML_RE.test(htmlInput) || isMultiQuestionOrMcqPrompt(strippedHtml)) {
-        const probe = origFn.call(this, htmlInput, ...rest)
-        if (!probe || typeof probe === 'string') return ''
-        if (typeof probe === 'object') {
-          return Object.assign({}, probe, {
-            text: '',
-            markdown: '',
-            clean: '',
-            output: '',
-            changed: false,
-            eligible: false,
-            savedTokens: 0
-          })
-        }
-        return ''
-      }
-    }
-    return origFn.call(this, htmlInput, ...rest)
-  })
-
-  for (const optKey of ['submodOperon', 'chromamorph', 'pruner', 'router']) {
-    wrapNamespaceOnce(optKey, '__wbQuizOptV162', (origFn) => function wrappedQuizSafeOptimizer(firstArg, ...rest) {
-      if (typeof firstArg === 'string' && isMultiQuestionOrMcqPrompt(firstArg)) {
-        const probe = origFn.call(this, firstArg, ...rest)
-        const safeQuiz = optimizeQuizLossless(firstArg)
-        const inTok = estTokens(firstArg)
-        const outTok = estTokens(safeQuiz)
-        const saved = Math.max(0, inTok - outTok)
-        const didChange = safeQuiz !== firstArg && saved > 0
-        const finalOut = didChange ? safeQuiz : firstArg
-
-        if (typeof probe === 'string') {
-          return probe.length > 25 ? finalOut : probe
-        }
-        if (probe && typeof probe === 'object' && !Array.isArray(probe)) {
-          if ('text' in probe || 'output' in probe || 'compressed' in probe) {
-            const nextObj = Object.assign({}, probe, {
-              changed: didChange,
-              engine: 'QuizGuardLossless',
-              inTokens: inTok,
-              outTokens: didChange ? outTok : inTok,
-              originalTokens: inTok,
-              compressedTokens: didChange ? outTok : inTok,
-              inputTokens: inTok,
-              outputTokens: didChange ? outTok : inTok,
-              savedTokens: didChange ? saved : 0
-            })
-            if ('text' in probe) nextObj.text = finalOut
-            if ('output' in probe) nextObj.output = finalOut
-            if ('compressed' in probe) nextObj.compressed = finalOut
-            return nextObj
-          }
-          return probe
-        }
-        return probe
-      }
-      return origFn.call(this, firstArg, ...rest)
-    })
-  }
-}(typeof globalThis !== 'undefined' ? globalThis : window)
-/* wb-v162-master-quiz-guard-end */
-
 void function initWaterbrrEnterpriseV12Hud(root) {
   if (!root || typeof document === 'undefined') return
   if (root.__wbLiveHudMountedV125) return
@@ -217,7 +27,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   const CONTRACT_HEADER = '[Handles _u1/_k1/_t1/_e1: keep exact]'
   const STRIP_CONTRACT_RE = /^\[Handles _[^\]]*\]\r?\n?/
   const ANY_HANDLE_RE = /\b_[tuapihek]\d+\b/
-  const SECRET_HANDLE_TEST_RE = /\b_(?:t|e|k|h)\d+\b/
+  const SECRET_HANDLE_TEST_RE = /\b_(?:t|e|k)\d+\b/
   const WEB_HTML_RE = /<(?:table|nav|footer|aside|header|article|main|th|td|h1|h2|h3|h4|h5|h6)\b|aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|em|rem|%|\b)/i
   const IDE_HTML_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
@@ -374,7 +184,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (tok.ENTROPY_CANDIDATE_REGEX && typeof tok.isHighEntropyMachineToken === 'function') {
       working = working.replace(tok.ENTROPY_CANDIDATE_REGEX, (match) => {
         if (!tok.isHighEntropyMachineToken(match)) return match
-        return alloc('e', match)
+        return alloc('k', match)
       })
     }
     return { text: working, map }
@@ -423,17 +233,28 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   }
 
   function computePlan(rawText, commitVault) {
-    const raw = String(rawText || '')
+    const origRaw = String(rawText || '')
+    let raw = origRaw
+    if (state.lastPasteHiddenSet && state.lastPasteHiddenSet.size > 0) {
+      for (const hiddenSpan of state.lastPasteHiddenSet) {
+        if (hiddenSpan && raw.includes(hiddenSpan)) {
+          raw = raw.split(hiddenSpan).join('')
+        }
+      }
+    }
     const trimmed = raw.trim()
     if (!trimmed) {
-      return { changed: false, hasSecret: false, secretCount: 0, piiCount: 0, summary: '', text: raw, before: 0, after: 0, saved: 0, label: 'trimmed' }
+      return { changed: false, hasSecret: false, secretCount: 0, piiCount: 0, summary: '', text: origRaw, before: 0, after: 0, saved: 0, label: 'trimmed' }
     }
 
-    const before = estTok(raw)
+    const before = estTok(origRaw)
     const wb = root.Waterbrr || {}
     const sens = scanPromptSensitiveItems(raw, commitVault)
     const totalSens = sens.totalSensitive
     const baseInput = totalSens > 0 ? sens.text : raw
+    const cleanUrlFn = (wb.splicer && typeof wb.splicer.cleanAdBeaconsFromUrl === 'function')
+      ? wb.splicer.cleanAdBeaconsFromUrl
+      : (u) => u
 
     if (state.compressionMode === 'safe') {
       const safeOut = wb.pruner && typeof wb.pruner.pruneText === 'function'
@@ -446,7 +267,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       const afterSafe = estTok(candidate)
       const savedSafe = Math.max(0, before - afterSafe)
       return {
-        changed: candidate !== raw && (totalSens > 0 || savedSafe > 0),
+        changed: candidate !== origRaw && (totalSens > 0 || savedSafe > 0),
         hasSecret: totalSens > 0,
         secretCount: totalSens,
         piiCount: sens.piiCount,
@@ -469,7 +290,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         const afterFast = estTok(fastText)
         const savedFast = Math.max(0, before - afterFast)
         return {
-          changed: fastText !== raw && (totalSens > 0 || savedFast > 0),
+          changed: fastText !== origRaw && (totalSens > 0 || savedFast > 0),
           hasSecret: totalSens > 0,
           secretCount: totalSens,
           piiCount: sens.piiCount,
@@ -490,7 +311,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (commitVault && wb.splicer && typeof wb.splicer.splicePrompt === 'function') {
       const sRes = wb.splicer.splicePrompt(working)
       if (sRes && typeof sRes.text === 'string' && sRes.text !== working) {
-        working = sRes.text.replace(STRIP_CONTRACT_RE, '')
+        working = sRes.text.replace(/^(?:\[Handles _[^\]]*\]|\[Ref _[a-z]\d+:[^\]]*\])\r?\n?/gm, '')
       }
     } else {
       const pm = previewMaskMachineTokens(working)
@@ -514,38 +335,78 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       }
     }
 
-    const hasAnySecretHandle = totalSens > 0 || SECRET_HANDLE_TEST_RE.test(working)
-    if (ANY_HANDLE_RE.test(working)) {
-      const withContract = working.startsWith('[Handles _') ? working : (CONTRACT_HEADER + '\n' + working)
-      if (hasAnySecretHandle) {
-        working = withContract
-        if (label === 'trimmed') label = 'vaulted'
-      } else {
-        const expanded = (commitVault && wb.splicer && typeof wb.splicer.restoreHandlesInString === 'function')
-          ? wb.splicer.restoreHandlesInString(working)
-          : expandPreviewMap(working, previewMap)
-        if (estTok(withContract) < estTok(expanded)) {
-          working = withContract
-          if (label === 'trimmed') label = 'spliced'
-        } else {
-          working = expanded
+    const resolvePublicHandle = (h) => {
+      if (commitVault && wb.splicer && typeof wb.splicer.restoreHandlesInString === 'function') {
+        return wb.splicer.restoreHandlesInString(h, { maskSecrets: false })
+      }
+      if (previewMap && previewMap.has(h)) return previewMap.get(h)
+      if (wb.vault && typeof wb.vault.lookupSync === 'function') {
+        const hit = wb.vault.lookupSync(h)
+        if (typeof hit === 'string') return hit
+      }
+      return h
+    }
+
+    const pubMatches = working.match(/\b_(?:u|p|a|i|h)\d+\b/g) || []
+    const pubFreq = new Map()
+    for (const ph of pubMatches) {
+      pubFreq.set(ph, (pubFreq.get(ph) || 0) + 1)
+    }
+
+    const witnessHeaders = []
+    const keptPubHandles = new Set()
+    for (const pair of pubFreq.entries()) {
+      const ph = pair.at(0)
+      const kCnt = pair.at(1)
+      const origEntity = resolvePublicHandle(ph)
+      if (typeof origEntity === 'string' && origEntity !== ph) {
+        const cleanEntity = cleanUrlFn(origEntity)
+        const refHdr = '[Ref ' + ph + ': ' + cleanEntity + ' ]'
+        if (kCnt >= 2 && cleanEntity.length >= 44 && !cleanEntity.includes(']')) {
+          const singleCost = estTok(cleanEntity)
+          const witnessGain = (kCnt * singleCost) - (estTok(refHdr) + (kCnt * 2))
+          if (witnessGain >= 6) {
+            keptPubHandles.add(ph)
+            witnessHeaders.push(refHdr)
+          }
         }
       }
     }
 
+    working = working.replace(/\b_(?:u|p|a|i|h)\d+\b/g, (ph) => {
+      if (keptPubHandles.has(ph)) return ph
+      const plainEntity = resolvePublicHandle(ph)
+      return typeof plainEntity === 'string' && plainEntity !== ph ? cleanUrlFn(plainEntity) : ph
+    })
+    working = working.replace(/https?:\/\/[^\s)>\]"'`]+/g, cleanUrlFn)
+
+    const hasAnySecretHandle = totalSens > 0 || SECRET_HANDLE_TEST_RE.test(working)
+    const topLines = []
+    if (hasAnySecretHandle && !working.startsWith('[Handles _')) {
+      topLines.push(CONTRACT_HEADER)
+      if (label === 'trimmed') label = 'vaulted'
+    }
+    for (const wh of witnessHeaders) {
+      topLines.push(wh)
+      if (label === 'trimmed') label = 'spliced'
+    }
+    if (topLines.length > 0) {
+      working = topLines.join('\n') + '\n' + working
+    }
+
     const after = Math.max(1, estTok(working))
     const saved = Math.max(0, before - after)
-    const changed = working !== raw && (hasAnySecretHandle || saved > 0)
+    const changed = working !== origRaw && (hasAnySecretHandle || saved > 0)
     return {
       changed,
       hasSecret: hasAnySecretHandle,
       secretCount: hasAnySecretHandle ? Math.max(1, totalSens) : 0,
       piiCount: sens.piiCount,
       summary: sens.summary || '1 secret',
-      text: working,
+      text: changed ? working : origRaw,
       before,
-      after,
-      saved,
+      after: changed ? after : before,
+      saved: changed ? saved : 0,
       label
     }
   }
@@ -679,6 +540,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     const raw = root.Waterbrr.adapters.readComposerText(el)
 
     if (!raw || !raw.trim()) {
+      state.lastPasteHiddenSet = null
       syncArmedAttribute(false)
       state.pill.style.backgroundColor = 'rgba(11, 15, 25, 0.84)'
       state.pill.style.borderColor = 'rgba(148, 163, 184, 0.18)'
@@ -1991,16 +1853,16 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         if (interceptFileUploadVector(e, e.clipboardData.files, null)) return
       }
       state.bypassDlpSnapshot = ''
-      if (state.enabled && state.dlpAutoBlock && e && e.clipboardData && typeof e.clipboardData.getData === 'function') {
-        const quickPlain = e.clipboardData.getData('text/plain') || ''
-        if (quickPlain && quickPlain.trim()) {
-          const pasteSens = scanPromptSensitiveItems(quickPlain, false)
-          if (pasteSens.totalSensitive > 0) syncArmedAttribute(true)
-        }
-      }
+      state.lastPasteHiddenSet = null
       if (state.enabled && e && e.clipboardData && typeof e.clipboardData.getData === 'function' && root.Waterbrr.xylem) {
         const htmlClip = e.clipboardData.getData('text/html') || ''
         const plainClip = e.clipboardData.getData('text/plain') || ''
+        if (htmlClip && typeof root.Waterbrr.xylem.extractHiddenSpanTexts === 'function') {
+          const hSpans = root.Waterbrr.xylem.extractHiddenSpanTexts(htmlClip)
+          if (hSpans && hSpans.length > 0) {
+            state.lastPasteHiddenSet = new Set(hSpans)
+          }
+        }
         const pt = plainClip.trim()
         if (
           htmlClip.length >= 120 &&
@@ -2018,6 +1880,13 @@ void function initWaterbrrEnterpriseV12Hud(root) {
               syncAuxChips()
             }, 12000)
           }
+        }
+      }
+      if (state.enabled && state.dlpAutoBlock && e && e.clipboardData && typeof e.clipboardData.getData === 'function') {
+        const quickPlain = e.clipboardData.getData('text/plain') || ''
+        if (quickPlain && quickPlain.trim()) {
+          const pasteSens = scanPromptSensitiveItems(quickPlain, false)
+          if (pasteSens.totalSensitive > 0) syncArmedAttribute(true)
         }
       }
       setTimeout(renderPill, 25)

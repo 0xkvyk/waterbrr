@@ -474,8 +474,11 @@ void function initWaterbrrDifferentialV12Audit(root) {
             }
             inTok = estTok(raw)
             outTok = estTok(out)
-            const urlHandled = tier === 'safe' ? true : !out.includes(longUrl)
-            ok = !out.includes(randKey) && urlHandled && outTok < inTok
+            const singlePair = 'https://www.coursera.org/degrees/msc-cs-' + idx + '\nvs\nhttps://www.coursera.org/degrees/msc-ml-' + idx
+            const singleCheck = (tier !== 'safe' && wb.splicer) ? (callSplicerExact(wb.splicer, singlePair) || singlePair) : singlePair
+            const singleUnblinded = singleCheck.includes('https://www.coursera.org/degrees/msc-cs-' + idx) && !/\b_u\d+\b/.test(singleCheck)
+            const witnessOk = tier === 'safe' ? true : (out.includes('[Ref _u') && /\b_u\d+\b/.test(out))
+            ok = !out.includes(randKey) && witnessOk && singleUnblinded && outTok < inTok
           } else if (sp.id === 'delta') {
             const nLines = rInt(rng, 18, 28)
             const baseLines = []

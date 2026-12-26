@@ -5,7 +5,7 @@ globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HANDLE_REGEX = /\b_([tuapihek]\d+)\b/g
 const STREAM_SAFE_HANDLE_REGEX = /\b_([tuapihek]\d+)(?=\D)/g
-const SECRET_HANDLE_RE = /^_(?:t|e|k|h)\d+$/
+const SECRET_HANDLE_RE = /^_(?:t|e|k)\d+$/
 
 function isSecretHandle(handle) {
   return SECRET_HANDLE_RE.test(String(handle || ''))
@@ -57,7 +57,7 @@ function splicePrompt(text) {
   working = working.replace(tokenizer.ENTROPY_CANDIDATE_REGEX, (match) => {
     if (!tokenizer.isHighEntropyMachineToken(match)) return match
     count += 1
-    return allocateOrReuseHandle('e', match)
+    return allocateOrReuseHandle('k', match)
   })
 
   if (count === 0 && working === text) {
@@ -152,19 +152,38 @@ void function attachSpliceHandleContract(root) {
   api._hasHandleContractV8 = true
 
   const CONTRACT_TAG = '[Handles _'
-  const CONTRACT_LINE = '[Handles _tN/_kN/_uN/_pN/_eN: vault IDs, use bare "_u1" without <>]'
-  const STRIP_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/gm
-  const STRIP_NODE_RE = /\[Handles _[^\]]*\]\s*/g
+  const REF_TAG = '[Ref _'
+  const CONTRACT_LINE = '[Handles _k1/_t1/_e1: keep exact]'
+  const STRIP_LINE_RE = /^(?:\[Handles _[^\]]*\]|\[Ref _[a-z]\d+:[^\]]*\])\r?\n?/gm
+  const STRIP_NODE_RE = /(?:\[Handles _[^\]]*\]|\[Ref _[a-z]\d+:[^\]]*\])\s*/g
   const ANGLE_HANDLE_RE = /<(_[a-z]\d+(?::\d+)?)>/g
   const IDENT_GUARD_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/
   const CAMEL_GUARD_RE = /^(?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z]{2,})+$/
+  const AD_BEACON_FAST_RE = /[?&](?:utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|twclid|yclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok)=/i
+  const AD_BEACON_STRIP_RE = /(?:^|&)(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|twclid|yclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok)=[^&#\s]*/gi
+
+  function cleanAdBeaconsFromUrl(rawVal) {
+    if (typeof rawVal !== 'string' || !rawVal.startsWith('http') || !AD_BEACON_FAST_RE.test(rawVal)) {
+      return rawVal
+    }
+    const qIdx = rawVal.indexOf('?')
+    if (qIdx === -1) return rawVal
+    const hIdx = rawVal.indexOf('#', qIdx)
+    const base = rawVal.slice(0, qIdx)
+    const qs = hIdx === -1 ? rawVal.slice(qIdx + 1) : rawVal.slice(qIdx + 1, hIdx)
+    const hash = hIdx === -1 ? '' : rawVal.slice(hIdx)
+    const step1 = qs.replace(AD_BEACON_STRIP_RE, '')
+    const nextQs = step1.replace(/^&+/, '').replace(/&+$/, '').replace(/&&+/g, '&')
+    return nextQs ? (base + '?' + nextQs + hash) : (base + hash)
+  }
 
   function protectIdentifiers(input) {
     const map = []
     if (!input || typeof input !== 'string') {
       return { masked: input, map }
     }
-    const masked = input.replace(/\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*\b/g, (m) => {
+    const masked = input.replace(/https?:\/\/[^\s)>\]"'`]+|\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*\b/g, (m) => {
+      if (m.startsWith('http://') || m.startsWith('https://')) return m
       if (m.length < 18 || m.startsWith('sk_') || m.startsWith('pk_') || m.startsWith('rk_') || m.startsWith('ghp_') || m.startsWith('xox') || m.startsWith('AKIA') || m.startsWith('ASIA')) {
         return m
       }
@@ -188,23 +207,90 @@ void function attachSpliceHandleContract(root) {
     })
   }
 
+  function applyBrowserWitnessLaw(splicedBody, map) {
+    const est = tok && typeof tok.estimateTokens === 'function' ? tok.estimateTokens : (s) => Math.ceil(String(s || '').length / 4)
+    const pubHits = splicedBody.match(/\b_(?:u|p|a|i|h)\d+\b/g) || []
+    const freq = new Map()
+    for (const h of pubHits) {
+      freq.set(h, (freq.get(h) || 0) + 1)
+    }
+
+    const refLines = []
+    const keptPubSet = new Set()
+    for (const pair of freq.entries()) {
+      const h = pair.at(0)
+      const k = pair.at(1)
+      const rawExpanded = unprotectIdentifiers(api.restoreHandlesInString(h, { maskSecrets: false }), map)
+      if (typeof rawExpanded === 'string' && rawExpanded !== h) {
+        const cleanedVal = cleanAdBeaconsFromUrl(rawExpanded)
+        const refLine = '[Ref ' + h + ': ' + cleanedVal + ' ]'
+        if (k >= 2 && cleanedVal.length >= 44 && !cleanedVal.includes(']')) {
+          const singleTok = est(cleanedVal)
+          const savedIfWitness = (k * singleTok) - (est(refLine) + (k * 2))
+          if (savedIfWitness >= 6) {
+            keptPubSet.add(h)
+            refLines.push(refLine)
+          }
+        }
+      }
+    }
+
+    let bodyOut = splicedBody.replace(/\b_(?:u|p|a|i|h)\d+\b/g, (h) => {
+      if (keptPubSet.has(h)) return h
+      const plain = unprotectIdentifiers(api.restoreHandlesInString(h, { maskSecrets: false }), map)
+      return typeof plain === 'string' && plain !== h ? cleanAdBeaconsFromUrl(plain) : h
+    })
+    bodyOut = bodyOut.replace(/https?:\/\/[^\s)>\]"'`]+/g, cleanAdBeaconsFromUrl)
+
+    const hasSec = /\b_(?:t|e|k)\d+\b/.test(bodyOut)
+    const headers = []
+    if (hasSec && !bodyOut.includes(CONTRACT_TAG)) {
+      headers.push(CONTRACT_LINE)
+    }
+    for (const rl of refLines) {
+      headers.push(rl)
+    }
+    const finalOut = headers.length > 0 ? (headers.join('\n') + '\n' + bodyOut) : bodyOut
+    return {
+      text: finalOut,
+      hasSecret: hasSec,
+      activeHandles: refLines.length + (hasSec ? 1 : 0)
+    }
+  }
+
   function decorateResult(rawInput, out, map) {
     if (typeof out === 'string') {
       const cleanOut = unprotectIdentifiers(out, map)
-      if (typeof document !== 'undefined' && cleanOut !== rawInput && /_[a-z]\d+\b/.test(cleanOut) && !cleanOut.includes(CONTRACT_TAG)) {
-        return CONTRACT_LINE + '\n' + cleanOut
+      if (typeof document !== 'undefined') {
+        const wRes = applyBrowserWitnessLaw(cleanOut, map)
+        if (tok && typeof tok.estimateTokens === 'function') {
+          const netSaved = tok.estimateTokens(rawInput) - tok.estimateTokens(wRes.text)
+          if (netSaved <= 0 && !wRes.hasSecret) return rawInput
+        }
+        return wRes.text
       }
       return cleanOut
     }
     if (out && typeof out === 'object' && typeof out.text === 'string') {
       const copy = Object.assign({}, out)
       copy.text = unprotectIdentifiers(copy.text, map)
-      if (typeof document !== 'undefined' && copy.text !== rawInput && /_[a-z]\d+\b/.test(copy.text) && !copy.text.includes(CONTRACT_TAG)) {
-        copy.text = CONTRACT_LINE + '\n' + copy.text
+      if (typeof document !== 'undefined') {
+        const wRes = applyBrowserWitnessLaw(copy.text, map)
+        copy.text = wRes.text
+        copy.count = wRes.activeHandles
+        if (tok && typeof tok.estimateTokens === 'function') {
+          const netSaved = tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text)
+          if (netSaved <= 0 && !wRes.hasSecret) {
+            return { text: rawInput, savedTokens: 0, count: 0 }
+          }
+          copy.savedTokens = Math.max(0, netSaved)
+          copy.mustSend = wRes.hasSecret
+        }
+        return copy
       }
       if (tok && typeof tok.estimateTokens === 'function') {
         const netSaved = tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text)
-        const hasSecret = Boolean(copy.count > 0 && /\b_(?:t|e|k|h)\d+\b/.test(copy.text))
+        const hasSecret = Boolean(copy.count > 0 && /\b_(?:t|e|k)\d+\b/.test(copy.text))
         if (netSaved <= 0 && !hasSecret) {
           return { text: rawInput, savedTokens: 0, count: 0 }
         }
@@ -228,11 +314,11 @@ void function attachSpliceHandleContract(root) {
       const inEditor = inSkip || (parent && parent.closest('textarea, [contenteditable="true"], script, style, noscript'))
       if (!inEditor && node.nodeValue) {
         let val = node.nodeValue
-        if (val.includes(CONTRACT_TAG)) {
+        if (val.includes(CONTRACT_TAG) || val.includes(REF_TAG)) {
           val = val.replace(STRIP_NODE_RE, '')
         }
         if (val.includes('<_')) {
-          val = val.replace(ANGLE_HANDLE_RE, '$1')
+          val = val.replace(ANGLE_HANDLE_RE, '$' + '1')
         }
         if (val !== node.nodeValue) {
           node.nodeValue = val
@@ -242,6 +328,7 @@ void function attachSpliceHandleContract(root) {
     }
   }
 
+  api.cleanAdBeaconsFromUrl = cleanAdBeaconsFromUrl
   for (const key of Object.keys(api)) {
     if (typeof api[key] !== 'function' || key === 'isSecretHandle') {
       continue
@@ -286,7 +373,7 @@ void function attachSpliceHandleContract(root) {
         const firstArg = args.at(0)
         if (typeof firstArg === 'string') {
           let s = firstArg
-          if (s.includes(CONTRACT_TAG)) {
+          if (s.includes(CONTRACT_TAG) || s.includes(REF_TAG)) {
             s = s.replace(STRIP_LINE_RE, '')
           }
           if (s.includes('<_')) {

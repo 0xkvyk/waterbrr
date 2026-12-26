@@ -2117,119 +2117,277 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-code-symbol-guard-end */
 
-/* wb-v161-quiz-mcq-guard-start */
-void function installWaterbrrQuizMcqGuard(root) {
+/* wb-tcoc-decision-clique-start */
+void function installWaterbrrTcocDecisionCliqueShield(root) {
   const wb = root && root.Waterbrr
-  if (!wb || wb.__wbQuizMcqGuardV161) return
+  if (!wb || !wb.pruner || typeof wb.pruner.pruneText !== 'function') return
+  if (wb.pruner.__wbTcocCliqueV16) return
+  wb.pruner.__wbTcocCliqueV16 = true
 
-  function isMultiQuestionOrMcqPrompt(text) {
-    if (typeof text !== 'string' || text.length < 120) return false
-    const qHeaders = text.match(/(?:^|\n)\s*(?:##\s*)?(?:Question\s+\d+\b|Q\d+[.:)]\s)/gi) || []
-    if (qHeaders.length >= 2) return true
-    const ptMarkers = text.match(/(?:^|\n)\s*\d+\s+points?\s*(?=\n|$)/gi) || []
-    if (ptMarkers.length >= 2) return true
-    const letterOpts = text.match(/(?:^|\n)\s*[A-D][.)]\s+\S/g) || []
-    if (letterOpts.length >= 3 && text.includes('?')) return true
-    const numQuestions = text.match(/(?:^|\n)\s*\d+[.)]\s+[^\n]{10,180}\?\s*(?=\n|$)/g) || []
-    if (numQuestions.length >= 2) return true
+  const FENCE = String.fromCharCode(96, 96, 96)
+  const SHIELD_OPEN = FENCE + 'wb_shield'
+  const SHIELD_UNWRAP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
+  const BADGE_CAND_RE = /^(?:\d+(?:\.\d+)?\s*(?:points?|pts?|marks?)|\*?\s*required)$/i
+  const LOG_OR_KV_HEAD_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}:\d{2}:\d{2}|https?:\/\/|[A-Za-z0-9_.-]+:\s+\S)/
+
+  function estTok(s) {
+    const t = wb.tokenizer
+    return t && typeof t.estimateTokens === 'function' ? t.estimateTokens(s || '') : Math.ceil(String(s || '').length / 4)
+  }
+
+  function countSentenceEnds(s) {
+    const m = s.match(/[.!?](?:\s+|$)/g)
+    return m ? m.length : 0
+  }
+
+  function isExplicitStemLine(s) {
+    const t = s.trim()
+    if (!t || t.length > 360 || LOG_OR_KV_HEAD_RE.test(t)) return false
+    if (/^(?:Q\d+[.:)]\s+\S|\d+[.)]\s+[^\n]{6,300}[?:]$)/i.test(t)) return true
+    const wLen = t.split(/\s+/).length
+    if (t.endsWith('?') && wLen >= 3 && !/^[A-E][.)]\s/i.test(t)) return true
     return false
   }
 
-  function optimizeQuizLossless(raw) {
-    let s = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-    s = s.replace(/(?:^|\n)\s*(\d+)[.)]?\s*\n+\s*(?:##\s*)?Question\s+\1\b[^\n]*/gi, '\n\nQ$1.')
-    s = s.replace(/(?:^|\n)\s*(?:##\s*)?Question\s+(\d+)\b[^\n]*/gi, '\n\nQ$1.')
+  function isColonCompletionStem(linesArr, idx) {
+    const t = linesArr[idx].trim()
+    if (!t || !t.endsWith(':') || t.length > 320 || LOG_OR_KV_HEAD_RE.test(t)) return false
+    const wLen = t.split(/\s+/).length
+    if (wLen < 3 || wLen > 42 || countSentenceEnds(t) >= 2) return false
+    let sibCnt = 0
+    let shortPhraseCnt = 0
+    let k = idx + 1
+    while (k < linesArr.length && sibCnt < 8) {
+      const cand = linesArr[k].trim()
+      if (!cand || isExplicitStemLine(cand) || BADGE_CAND_RE.test(cand)) break
+      if (cand.endsWith(':') && cand.split(/\s+/).length >= 3) break
+      const cw = cand.split(/\s+/).length
+      const cEnds = countSentenceEnds(cand)
+      if (cw > 36 || cEnds >= 2) break
+      sibCnt += 1
+      if (cEnds === 0 || /^[A-E][.)]\s+\S/i.test(cand)) shortPhraseCnt += 1
+      k += 1
+    }
+    return sibCnt >= 2 && (shortPhraseCnt >= 1 || sibCnt >= 3)
+  }
 
-    const cleaned = []
-    for (const ln of s.split('\n')) {
-      let t = ln.trim()
-      if (!t) continue
-      if (/^\d+\s+points?$/i.test(t)) continue
-      if (/^do you understand\?\.?$/i.test(t)) continue
-      if (t.startsWith('## ') && !/^##\s*Q(?:uestion)?\s*\d+/i.test(t)) {
-        t = t.slice(3).trim()
+  function isStemAt(linesArr, idx) {
+    return isExplicitStemLine(linesArr[idx]) || isColonCompletionStem(linesArr, idx)
+  }
+
+  function isCandidateOption(linesArr, idx) {
+    const lineStr = linesArr[idx]
+    const w = lineStr.split(/\s+/)
+    if (w.length === 0 || w.length > 38) return false
+    if (isStemAt(linesArr, idx)) return false
+    if (countSentenceEnds(lineStr) >= 3) return false
+    return true
+  }
+
+  function shieldDecisionCliques(rawText) {
+    if (typeof rawText !== 'string' || rawText.length < 18) {
+      return { text: rawText, shielded: false }
+    }
+    const norm = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    const nonEmptyAll = norm.split('\n').map((l) => l.trim()).filter(Boolean)
+    const totalWords = norm.trim().split(/\s+/).length
+
+    if (nonEmptyAll.length >= 2 && nonEmptyAll.length <= 6 && totalWords <= 24) {
+      const hasStandaloneVs = nonEmptyAll.some((l) => /^(?:vs\.?|versus|compared\s+(?:to|with))$/i.test(l))
+      const hasInlineVs = nonEmptyAll.some((l) => /\s+(?:vs\.?|versus)\s+/i.test(l))
+      if (hasStandaloneVs || hasInlineVs) {
+        return { text: SHIELD_OPEN + '\n' + norm.trim() + '\n' + FENCE, shielded: true }
       }
-      cleaned.push(t)
     }
 
-    const merged = []
+    if (norm.includes(FENCE) || /(?:^|\n)[A-Za-z_]\w*\[\d+(?:\/\d+)?\]\{/.test(norm)) {
+      return { text: rawText, shielded: false }
+    }
+
+    let work = norm.replace(/(?:^|\n)[ \t]*(\d+)[.)]?[ \t]*\n+(?:[ \t]*\n)*[ \t]*(?:##[ \t]*)?Question[ \t]+\1\b[^\n]*/gi, '\nQ$' + '1.')
+    work = work.replace(/(?:^|\n)[ \t]*(?:##[ \t]*)?Question[ \t]+(\d+)\b[^\n]*/gi, '\nQ$' + '1.')
+
+    const rawLines = work.split('\n')
+    const mergedLines = []
+    let idx = 0
+    while (idx < rawLines.length) {
+      const cur = rawLines[idx].trim()
+      if (/^Q\d+\.$/i.test(cur)) {
+        let j = idx + 1
+        while (j < rawLines.length && !rawLines[j].trim()) {
+          j += 1
+        }
+        if (j < rawLines.length) {
+          mergedLines.push(cur.toUpperCase() + ' ' + rawLines[j].trim())
+          idx = j + 1
+          continue
+        }
+      }
+      mergedLines.push(rawLines[idx])
+      idx += 1
+    }
+
+    const nonEmptySeq = mergedLines.map((l) => l.trim()).filter(Boolean)
+    const explicitStems = []
+    let eIdx = 0
+    while (eIdx < nonEmptySeq.length) {
+      if (isExplicitStemLine(nonEmptySeq[eIdx])) explicitStems.push(eIdx)
+      eIdx += 1
+    }
+
+    const postStemCounts = {}
+    for (const si of explicitStems) {
+      if (si + 1 < nonEmptySeq.length) {
+        const nxt = nonEmptySeq[si + 1]
+        if (nxt.length <= 45 && /\?\.?$/.test(nxt) && !/^(?:Q\d+[.:)]|\d+[.)]|[A-E][.)])\s/i.test(nxt)) {
+          const lowNxt = nxt.toLowerCase()
+          postStemCounts[lowNxt] = (postStemCounts[lowNxt] || 0) + 1
+        }
+      }
+    }
+    const trapSet = new Set()
+    for (const k of Object.keys(postStemCounts)) {
+      if (postStemCounts[k] >= 3 && postStemCounts[k] >= explicitStems.length - 1) {
+        trapSet.add(k)
+      }
+    }
+
+    const filteredLines = mergedLines.filter((l) => {
+      const t = l.trim()
+      return !(t && trapSet.has(t.toLowerCase()))
+    })
+
+    const neClean = filteredLines.map((l) => l.trim()).filter(Boolean)
+    const stemIndices = []
+    let sIdx = 0
+    while (sIdx < neClean.length) {
+      if (isStemAt(neClean, sIdx)) stemIndices.push(sIdx)
+      sIdx += 1
+    }
+
+    if (stemIndices.length < 2) {
+      const letterOpts = neClean.filter((l) => /^[A-E][.)]\s+\S/i.test(l))
+      if (letterOpts.length >= 3 && stemIndices.length >= 1 && neClean.length <= 16) {
+        return { text: SHIELD_OPEN + '\n' + neClean.join('\n') + '\n' + FENCE, shielded: true }
+      }
+      return { text: rawText, shielded: false }
+    }
+
+    const badgeCounts = {}
+    const badgeDisplay = {}
+    for (const ts of neClean) {
+      if (BADGE_CAND_RE.test(ts)) {
+        const lk = ts.toLowerCase()
+        badgeCounts[lk] = (badgeCounts[lk] || 0) + 1
+        if (!badgeDisplay[lk]) badgeDisplay[lk] = ts
+      }
+    }
+
+    const nStems = stemIndices.length
+    const periodicBadges = new Set()
+    for (const b of Object.keys(badgeCounts)) {
+      if (nStems >= 3 && badgeCounts[b] >= Math.max(3, nStems - 1)) {
+        periodicBadges.add(b)
+      }
+    }
+
+    const compactNe = neClean.filter((l) => !periodicBadges.has(l.toLowerCase()))
+    const badgeArr = []
+    for (const b of periodicBadges) {
+      badgeArr.push('[x' + badgeCounts[b] + ': ' + badgeDisplay[b] + ']')
+    }
+    const badgeHdr = badgeArr.join(' | ')
+
+    const outBlocks = []
+    let cliquesFound = 0
+    const proseAcc = []
+    const flushProse = () => {
+      if (proseAcc.length > 0) {
+        outBlocks.push(proseAcc.join('\n'))
+        proseAcc.length = 0
+      }
+    }
+
     let i = 0
-    while (i < cleaned.length) {
-      const cur = cleaned.at(i)
-      if (/^Q\d+\.$/i.test(cur) && i + 1 < cleaned.length) {
-        if (merged.length > 0) merged.push('')
-        merged.push(cur.toUpperCase() + ' ' + cleaned.at(i + 1))
-        i += 2
+    const n = compactNe.length
+    while (i < n) {
+      const cur = compactNe[i]
+      if (isStemAt(compactNe, i)) {
+        const opts = []
+        let j = i + 1
+        while (j < n && opts.length < 8 && isCandidateOption(compactNe, j)) {
+          opts.push(compactNe[j])
+          j += 1
+        }
+        if (opts.length >= 2) {
+          flushProse()
+          cliquesFound += 1
+          outBlocks.push(SHIELD_OPEN + '\n' + cur + '\n' + opts.join('\n') + '\n' + FENCE)
+          i = j
+          continue
+        }
+      }
+      if (cliquesFound >= 1 && i === n - 1 && cur.split(/\s+/).length <= 24) {
+        flushProse()
+        outBlocks.push(SHIELD_OPEN + '\n' + cur + '\n' + FENCE)
+        i += 1
         continue
       }
-      if (/^(?:Q\d+[.:)]|\d+[.)]\s+\S.*?\?)/i.test(cur) && merged.length > 0) {
-        merged.push('')
-      }
-      merged.push(cur)
+      proseAcc.push(cur)
       i += 1
     }
+    flushProse()
 
-    const out = merged.join('\n').trim()
-    return out.length > 0 && out.length < raw.length ? out : raw.trim()
+    if (cliquesFound === 0) {
+      return { text: rawText, shielded: false }
+    }
+
+    if (badgeHdr) {
+      const firstBlk = outBlocks[0]
+      if (firstBlk.startsWith(SHIELD_OPEN + '\n')) {
+        outBlocks[0] = SHIELD_OPEN + '\n' + badgeHdr + '\n' + firstBlk.slice(SHIELD_OPEN.length + 1)
+      } else {
+        outBlocks.unshift(SHIELD_OPEN + '\n' + badgeHdr + '\n' + FENCE)
+      }
+    }
+
+    return { text: outBlocks.join('\n\n'), shielded: true }
   }
 
-  if (wb.pruner && typeof wb.pruner.pruneText === 'function') {
-    const prevPrune = wb.pruner.pruneText
-    wb.pruner.pruneText = function pruneWithQuizGuard(rawText, opts) {
-      if (typeof rawText === 'string' && isMultiQuestionOrMcqPrompt(rawText)) {
-        const safeQuiz = optimizeQuizLossless(rawText)
-        const sampleRes = prevPrune.call(this, 'ok', opts)
-        if (typeof sampleRes === 'string') return safeQuiz
-        return {
-          text: safeQuiz,
-          changed: safeQuiz !== rawText,
-          engine: 'QuizGuardLossless'
-        }
-      }
+  function unwrapCliqueShields(str) {
+    if (typeof str !== 'string') return str
+    let cur = str
+    while (cur.includes(SHIELD_OPEN)) {
+      const nxt = cur.replace(SHIELD_UNWRAP_RE, '$' + '1')
+      if (nxt === cur) break
+      cur = nxt
+    }
+    return cur
+  }
+
+  const prevPrune = wb.pruner.pruneText
+  wb.pruner.pruneText = function pruneWithTcocDecisionCliques(rawText, opts) {
+    if (typeof rawText !== 'string') return prevPrune.call(this, rawText, opts)
+    const part = shieldDecisionCliques(rawText)
+    if (!part.shielded) {
       return prevPrune.call(this, rawText, opts)
     }
-  }
-
-  if (wb.chromamorph) {
-    for (const fnName of Object.keys(wb.chromamorph)) {
-      const origCm = wb.chromamorph[fnName]
-      if (typeof origCm !== 'function') continue
-      wb.chromamorph[fnName] = function wrappedCm(firstArg, ...rest) {
-        if (typeof firstArg === 'string' && isMultiQuestionOrMcqPrompt(firstArg)) {
-          const safeQuiz = optimizeQuizLossless(firstArg)
-          const probe = origCm.call(this, 'ok', ...rest)
-          if (typeof probe === 'string') return safeQuiz
-          if (probe && typeof probe === 'object') {
-            return Object.assign({}, probe, { text: safeQuiz, changed: safeQuiz !== firstArg })
-          }
-          return safeQuiz
-        }
-        return origCm.call(this, firstArg, ...rest)
-      }
+    const innerRes = prevPrune.call(this, part.text, opts)
+    const rawOut = typeof innerRes === 'string' ? innerRes : (innerRes && typeof innerRes.text === 'string' ? innerRes.text : part.text)
+    const unwrapped = unwrapCliqueShields(rawOut).trim()
+    const saved = Math.max(0, estTok(rawText) - estTok(unwrapped))
+    const finalOut = saved > 0 ? unwrapped : rawText
+    if (typeof innerRes === 'string') return finalOut
+    if (innerRes && typeof innerRes === 'object') {
+      return Object.assign({}, innerRes, {
+        text: finalOut,
+        savedTokens: saved,
+        changed: finalOut !== rawText && saved > 0
+      })
     }
+    return { text: finalOut, savedTokens: saved, changed: finalOut !== rawText && saved > 0 }
   }
-
-  if (wb.router) {
-    for (const fnName of Object.keys(wb.router)) {
-      const origRt = wb.router[fnName]
-      if (typeof origRt !== 'function') continue
-      wb.router[fnName] = function wrappedRouter(firstArg, ...rest) {
-        if (typeof firstArg === 'string' && isMultiQuestionOrMcqPrompt(firstArg)) {
-          const safeQuiz = optimizeQuizLossless(firstArg)
-          const probe = origRt.call(this, 'ok', ...rest)
-          if (typeof probe === 'string') return safeQuiz
-          if (probe && typeof probe === 'object') {
-            return Object.assign({}, probe, { text: safeQuiz, changed: safeQuiz !== firstArg, engine: 'QuizGuardLossless' })
-          }
-          return safeQuiz
-        }
-        return origRt.call(this, firstArg, ...rest)
-      }
-    }
-  }
-
-  wb.__wbQuizMcqGuardV161 = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
-/* wb-v161-quiz-mcq-guard-end */
+/* wb-tcoc-decision-clique-end */
 }()
 /* wb-iife-scope-guard-close */

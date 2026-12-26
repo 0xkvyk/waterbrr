@@ -197,11 +197,26 @@ function estimateTokens(text) {
   return total + extraNewlines
 }
 
+const VENDOR_SECRET_PREFIX_RE = /^(?:sk|pk|rk|ak|whsec|gh[pousr]|glpat|xox[baprs]?|eyJ|AKIA|ASIA|pplx|gsk|lin_api|hf|npm|r8)[-_]/
+const ANY_DICT_SEG_RE = /^(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)$/
+const WORD_DICT_SEG_RE = /^(?:[a-z]{2,}|[A-Z]{2,}|[A-Z][a-z]+)$/
+
+function isNaturalSegmentedCompound(token) {
+  if (token.indexOf('-') === -1 && token.indexOf('_') === -1) return false
+  if (VENDOR_SECRET_PREFIX_RE.test(token)) return false
+  const segs = token.split(/[-_]+/).filter(Boolean)
+  if (segs.length < 2) return false
+  if (!segs.every((s) => ANY_DICT_SEG_RE.test(s))) return false
+  const wordCnt = segs.filter((s) => WORD_DICT_SEG_RE.test(s)).length
+  return wordCnt >= 2 && (wordCnt * 2 >= segs.length)
+}
+
 function isHighEntropyMachineToken(token) {
   if (!token || token.length < 22) return false
   if (/^_[tuapihek]\d+$/.test(token) || /_[tuapihek]\d+/.test(token)) return false
-  if (/^[a-z_]+$/.test(token) || /^[A-Z_]+$/.test(token)) return false
-  if (CAMEL_IDENTIFIER_RE.test(token)) return false
+  if (/^[a-z_-]+$/.test(token)) return false
+  if (/^[A-Z_-]+$/.test(token)) return false
+  if (CAMEL_IDENTIFIER_RE.test(token) || isNaturalSegmentedCompound(token)) return false
   const hasDigitOrPad = /[0-9+/=]/.test(token)
   const hasMixedCase = /[a-z]/.test(token) && /[A-Z]/.test(token)
   if (!hasDigitOrPad && !hasMixedCase) return false
@@ -220,14 +235,14 @@ function simulateSplice(text) {
     working = working.replace(rule.regex, (match) => {
       if (match.length < 20 || estimateWordTokens(match) <= 4) return match
       changed = true
-      return `_${rule.prefix}1`
+      return '_' + rule.prefix + '1'
     })
   }
 
   working = working.replace(ENTROPY_CANDIDATE_REGEX, (match) => {
     if (!isHighEntropyMachineToken(match)) return match
     changed = true
-    return '_e1'
+    return '_k1'
   })
 
   return { text: working, changed }
@@ -700,57 +715,5 @@ void function attachWaterbrrDlpShield(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
-/* wb-v161-hyphen-compound-guard-start */
-void function installWaterbrrHyphenCompoundGuard(root) {
-  const wb = root && root.Waterbrr
-  if (!wb || !wb.dlp || wb.dlp.__wbHyphenGuardV161) return
-
-  const HYPHEN_ENGLISH_RE = /\b(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,})(?:-(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}))+\b/g
-  const SECRET_PREF_RE = /^(?:sk|pk|rk|ak|whsec|ghp|gho|ghu|ghs|ghr|xox[baprs]?|eyJ|AKIA|ASIA)-/i
-
-  function maskHyphenWords(text) {
-    const bag = []
-    const masked = String(text || '').replace(HYPHEN_ENGLISH_RE, (m) => {
-      if (m.length < 18 || /\d/.test(m) || SECRET_PREF_RE.test(m)) return m
-      const idx = bag.length
-      bag.push(m)
-      return 'wbhyphw' + idx + 'z'
-    })
-    return { masked, bag }
-  }
-
-  function unmaskHyphenWords(text, bag) {
-    if (!bag || bag.length === 0 || typeof text !== 'string') return text
-    return text.replace(/\bwbhyphw(\d+)z\b/g, (full, d) => {
-      const idx = Number(d)
-      return idx >= 0 && idx < bag.length ? bag.at(idx) : full
-    })
-  }
-
-  for (const fnName of Object.keys(wb.dlp)) {
-    const origFn = wb.dlp[fnName]
-    if (typeof origFn !== 'function') continue
-    wb.dlp[fnName] = function wrappedDlpFn(firstArg, ...rest) {
-      if (typeof firstArg !== 'string' || firstArg.indexOf('-') === -1) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const { masked, bag } = maskHyphenWords(firstArg)
-      if (bag.length === 0) {
-        return origFn.call(this, firstArg, ...rest)
-      }
-      const res = origFn.call(this, masked, ...rest)
-      if (typeof res === 'string') {
-        return unmaskHyphenWords(res, bag)
-      }
-      if (res && typeof res === 'object' && typeof res.text === 'string') {
-        res.text = unmaskHyphenWords(res.text, bag)
-      }
-      return res
-    }
-  }
-
-  wb.dlp.__wbHyphenGuardV161 = true
-}(typeof globalThis !== 'undefined' ? globalThis : window)
-/* wb-v161-hyphen-compound-guard-end */
 }()
 /* wb-iife-scope-guard-close */

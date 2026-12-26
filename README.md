@@ -62,9 +62,9 @@ Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `con
 | 2. Deep-Nested REST JSON (`32,820` tok) | `20%-35%` (`100%` lossless) | `13.2%` | `0.0%` | `31.9%` (invalid JSON) | **`28.4%`** (`100%` lossless) | **`28.4%`** (`100%` lossless) |
 | 3. HotpotQA 10-Doc 2-Hop RAG (`40,751` tok) | `50%-65%` (`>=90%` facts) | `0.0%` | `0.0%` | `46.0%` (`55%` facts) | **`61.5%`** (`99%` facts) | **`66.2%`** (`99%` facts) |
 | 4. LogHub Server Logs (`93,619` tok) | `50%-70%` (`100%` err classes) | `0.6%` | `0.0%` | `42.5%` (`76%` classes) | **`59.1%`** (`100%` classes) | **`67.9%`** (`100%` classes) |
-| 5. SWE-bench Bug Reports (`16,009` tok) | `10%-25%` (`>=95%` syms) | `1.8%` | `0.0%` | `33.6%` (mangles code) | **`4.9%`** (`100%` syms, Code-Safe) | **`7.2%`** (`96%` syms, Code-Safe) |
+| 5. SWE-bench Bug Reports (`16,009` tok) | `10%-25%` (`>=95%` syms) | `1.8%` | `0.0%` | `33.6%` (mangles code) | **`5.3%`** (`100%` syms, Code-Safe) | **`7.6%`** (`96%` syms, Code-Safe) |
 
-*Note on Workflow 5 (`SWE-bench Verified`): ~60% of each 320-token Python issue is literal traceback/reproduction code. `waterbrr` intentionally preserves code blocks and patch symbols intact (`4.9%-7.2%` prose cut, `2.7x-4.0x` whitespace minification) rather than mangling code syntax.*
+*Note on Workflow 5 (`SWE-bench Verified`): ~60% of each 320-token Python issue is literal traceback/reproduction code. `waterbrr` intentionally preserves code blocks and patch symbols intact (`5.3%-7.6%` prose cut, `2.9x-4.2x` whitespace minification) rather than mangling code syntax.*
 
 ### Arena 2: Held-Out Client-Side Privacy & Secret DLP (`offset=1000`, Full-Span Boundary Verified)
 

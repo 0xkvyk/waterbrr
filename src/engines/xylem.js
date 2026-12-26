@@ -7,10 +7,12 @@ void function initWaterbrrXylem(root) {
   const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g
   const CITE_BRACKET_RE = /\[(?:\d{1,4}|[a-z]|citation\s+needed|needs\s+update|better\s+source\s+needed[^\]]*|edit)\]/gi
   const TRACKING_PARAM_RE = /(?:^|&)(?:utm_[a-z0-9_]+|fbclid|gclid|msclkid|yclid|mc_cid|mc_eid|igshid|_hsenc|_hsmi)=[^&#]*/gi
-  const HIDDEN_STYLE_RE = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![0-9.])|font-size\s*:\s*0(?:px|em|rem|%|\b)/i
-  const WEB_STRUCT_RE = /<(?:article|main|nav|aside|footer|header|section|table|h[1-6])\b/i
+  const HIDDEN_STYLE_RE = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?(?![0-9.])|font-size\s*:\s*0(?:\.\d+)?(?:px|pt|em|rem|%|\b)|color\s*:\s*(?:transparent|rgba\([^)]*,\s*0(?:\.0+)?\s*\))|clip-path\s*:\s*inset\(\s*(?:50|100)%|clip\s*:\s*rect\(\s*0|(?:left|top)\s*:\s*-\d{3,}px|(?:max-height|height|width)\s*:\s*0(?:px|\b)/i
+  const TINY_CLIP_BOX_RE = /(?:width|height)\s*:\s*1px[\s\S]*overflow\s*:\s*hidden|overflow\s*:\s*hidden[\s\S]*(?:width|height)\s*:\s*1px/i
+  const HIDDEN_CLASS_RE = /\b(?:sr-only|visually-hidden|screen-reader-only|a11y-hidden|offscreen|honeypot)\b/i
+  const WEB_STRUCT_RE = /<(?:article|main|nav|aside|footer|header|section|table|form|fieldset|h[1-6])\b/i
   const FOOTER_HEADING_RE = /^(?:references|external\s+links|see\s+also|further\s+reading|notes|citations|bibliography|categories|navigation\s+menu|sister\s+projects|portals)$/i
-  const NOISE_SELECTOR = 'script, style, noscript, svg, canvas, iframe, nav, aside, footer, header, form, button, input, select, [role="navigation"], [role="banner"], [role="contentinfo"], [role="search"], [aria-hidden="true"], .mw-editsection, .navbox, .vertical-navbox, .catlinks, .reflist, .reference, sup.reference, .mw-jump-link, .vector-header, .vector-column-start, .vector-page-toolbar, .sistersitebox, .portalbox, .printfooter, .noprint'
+  const NOISE_SELECTOR = 'script, style, noscript, svg, canvas, iframe, nav, aside, footer, header, button, input, select, textarea, [role="navigation"], [role="banner"], [role="contentinfo"], [role="search"], [aria-hidden="true"], .mw-editsection, .navbox, .vertical-navbox, .catlinks, .reflist, .reference, sup.reference, .mw-jump-link, .vector-header, .vector-column-start, .vector-page-toolbar, .sistersitebox, .portalbox, .printfooter, .noprint'
 
   const ENT_AMP = new RegExp('&amp\\x3b', 'gi')
   const ENT_NBSP = new RegExp('&(?:nbsp|#160)\\x3b', 'gi')
@@ -168,7 +170,7 @@ void function initWaterbrrXylem(root) {
   function extractViaRegexFallback(html) {
     let work = html
       .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<(script|style|noscript|svg|nav|aside|footer|header|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<(script|style|noscript|svg|nav|aside|footer|header|button|select|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<([a-z0-9]+)\b[^>]*(?:aria-hidden\s*=\s*["']true["']|hidden\b)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<([a-z0-9]+)\b[^>]*style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![0-9.])|font-size\s*:\s*0)[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<sup\b[^>]*class\s*=\s*["'][^"']*reference[^"']*["'][^>]*>[\s\S]*?<\/sup>/gi, '')
@@ -276,17 +278,21 @@ void function initWaterbrrXylem(root) {
       brIdx += 1
     }
 
+    const isZeroAreaElement = (el) => {
+      if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return true
+      const cls = el.getAttribute('class') || ''
+      if (cls && HIDDEN_CLASS_RE.test(cls)) return true
+      const st = el.getAttribute('style') || ''
+      if (st && (HIDDEN_STYLE_RE.test(st) || TINY_CLIP_BOX_RE.test(st))) return true
+      return false
+    }
+
     const allEls = doc.body.querySelectorAll('*')
     let sIdx = 0
     while (sIdx < allEls.length) {
       const el = allEls[sIdx]
-      if (el.hasAttribute('hidden')) {
+      if (isZeroAreaElement(el)) {
         el.remove()
-      } else {
-        const st = el.getAttribute('style')
-        if (st && HIDDEN_STYLE_RE.test(st)) {
-          el.remove()
-        }
       }
       sIdx += 1
     }
@@ -306,7 +312,8 @@ void function initWaterbrrXylem(root) {
       tIdx += 1
     }
 
-    const blocks = scope.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, blockquote, pre')
+    const BLOCK_LEAF_ANCESTOR_SEL = 'p, blockquote, label, legend, dt, dd, [role="radio"], [role="checkbox"], [role="option"]'
+    const blocks = scope.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, legend, label, dt, dd, [role="radio"], [role="checkbox"], [role="option"]')
     const outLines = []
     let bIdx = 0
     while (bIdx < blocks.length) {
@@ -323,7 +330,11 @@ void function initWaterbrrXylem(root) {
         bIdx += 1
         continue
       }
-      if (blk.parentElement && blk.parentElement.closest('p, blockquote')) {
+      if (blk.parentElement && blk.parentElement.closest(BLOCK_LEAF_ANCESTOR_SEL)) {
+        bIdx += 1
+        continue
+      }
+      if (tag !== 'PRE' && !/^H[1-6]$/.test(tag) && blk.querySelector && blk.querySelector('h1, h2, h3, h4, h5, h6, pre, table, ul, ol')) {
         bIdx += 1
         continue
       }
@@ -354,38 +365,48 @@ void function initWaterbrrXylem(root) {
     return outLines.join('\n')
   }
 
+  function extractHiddenSpanTexts(html) {
+    const out = []
+    if (!html || typeof html !== 'string' || typeof DOMParser === 'undefined') return out
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    if (!doc || !doc.body) return out
+    const hiddenSet = new Set()
+    const visibleSet = new Set()
+    const all = doc.body.querySelectorAll('*')
+    let i = 0
+    while (i < all.length) {
+      const el = all[i]
+      const st = el.getAttribute('style') || ''
+      const cls = el.getAttribute('class') || ''
+      const isHid = el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' ||
+        (cls && HIDDEN_CLASS_RE.test(cls)) || (st && (HIDDEN_STYLE_RE.test(st) || TINY_CLIP_BOX_RE.test(st)))
+      if (isHid) {
+        const t = cleanInlineText(el.textContent || '')
+        if (t.length >= 6 && t.length <= 180) hiddenSet.add(t)
+        el.remove()
+      }
+      i += 1
+    }
+    if (hiddenSet.size === 0) return out
+    const remLines = (doc.body.textContent || '').split('\n')
+    for (const rl of remLines) {
+      const cl = cleanInlineText(rl)
+      if (cl) visibleSet.add(cl)
+    }
+    for (const hTxt of hiddenSet) {
+      if (!visibleSet.has(hTxt) && out.length < 32) {
+        out.push(hTxt)
+      }
+    }
+    return out
+  }
+
   root.Waterbrr.xylem = {
     _v060: true,
     isWebDocumentHtml,
     cleanInlineText,
     stripTrackingFromUrl,
-    extractSemanticText
+    extractSemanticText,
+    extractHiddenSpanTexts
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
-
-/* wb-v161-xylem-quiz-form-guard-start */
-void function installWaterbrrXylemQuizFormGuard(root) {
-  const wb = root && root.Waterbrr
-  if (!wb || !wb.xylem || wb.xylem.__wbQuizFormGuardV161) return
-
-  const FORM_OR_QUIZ_HTML_RE = /(?:type\s*=\s*['"]?(?:radio|checkbox)\b|role\s*=\s*['"]?(?:radio|radiogroup|checkbox|listbox|option)\b|Graded Assignment|Unlimited attempts|academic integrity|(?:Question\s+\d+|1\s+point)[\s\S]{10,1600}(?:Question\s+\d+|1\s+point))/i
-
-  for (const fnName of Object.keys(wb.xylem)) {
-    const origFn = wb.xylem[fnName]
-    if (typeof origFn !== 'function') continue
-    wb.xylem[fnName] = function wrappedXylemFn(htmlInput, ...rest) {
-      if (typeof htmlInput === 'string' && FORM_OR_QUIZ_HTML_RE.test(htmlInput)) {
-        const probe = origFn.call(this, htmlInput, ...rest)
-        if (!probe || typeof probe === 'string') return ''
-        if (typeof probe === 'object') {
-          return Object.assign({}, probe, { text: '', markdown: '', clean: '', changed: false, eligible: false, savedTokens: 0 })
-        }
-        return ''
-      }
-      return origFn.call(this, htmlInput, ...rest)
-    }
-  }
-
-  wb.xylem.__wbQuizFormGuardV161 = true
-}(typeof globalThis !== 'undefined' ? globalThis : window)
-/* wb-v161-xylem-quiz-form-guard-end */
