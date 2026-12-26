@@ -529,9 +529,19 @@ void function initWaterbrrDifferentialV12Audit(root) {
                 const aud = wb.chrysalis.inspectCurrentThread(vDoc, 'chatgpt.com', opts)
                 if (aud && aud.capsule) outChat = aud.capsule
               }
+              let handoffOk = true
+              if (wb.vault && typeof wb.vault.stageHandlesForNewChat === 'function') {
+                const oldSc = 'chatgpt.com::/c/stress-old-' + idx
+                const newSc = 'chatgpt.com::/c/stress-new-' + idx
+                const hSecret = 'sk-proj-handoff' + (1000 + idx)
+                wb.vault.saveMapping('_k77', hSecret, oldSc)
+                const stCnt = wb.vault.stageHandlesForNewChat('Keep _k77 active', { fromScope: oldSc, host: 'chatgpt.com' })
+                const prCnt = wb.vault.promotePendingScope(newSc, 'chatgpt.com')
+                handoffOk = stCnt === 1 && prCnt >= 1
+              }
               inTok = estTok(rawChat)
               outTok = estTok(outChat)
-              ok = tier === 'safe' ? (outChat === rawChat) : (outChat !== rawChat && outTok < inTok)
+              ok = handoffOk && (tier === 'safe' ? (outChat === rawChat) : (outChat !== rawChat && outTok < inTok))
             }
           } else if (sp.id === 'vision') {
             const origW = rInt(rng, 720, 1120)
@@ -859,7 +869,7 @@ void function initWaterbrrDifferentialV12Audit(root) {
       }
 
       const mdLines = Array.of(
-        '### waterbrr v1.4.2 Differential V8 & Enterprise DLP Audit (1,500 Cases)',
+        '### waterbrr v1.5.0 Differential V8 & Enterprise DLP Audit (1,500 Cases)',
         '- **Seed:** `' + res.seedNum + '` | **Tier:** `' + res.tier + '` | **Wall Time:** `' + res.wallMs + ' ms`',
         '- **Invariant Pass Rate:** `' + res.totalPassed + ' / ' + res.totalCases + '` (`1,400 active + 100 negative guards`)',
         '- **Net Tokens Saved:** `' + res.netSaved.toLocaleString('en-US') + ' tok` (`' + res.compPct.toFixed(1) + '%` active / `' + res.overallPct.toFixed(1) + '%` overall)',
@@ -910,7 +920,7 @@ void function initWaterbrrDifferentialV12Audit(root) {
 
       compareSec.hidden = false
       const mdCompare = Array.of(
-        '### waterbrr v1.4.2 Live 3-Tier Differential Matrix (4,500 Zero-Fallback Runs \u00B7 Seed ' + seedNum + ')',
+        '### waterbrr v1.5.0 Live 3-Tier Differential Matrix (4,500 Zero-Fallback Runs \u00B7 Seed ' + seedNum + ')',
         '- **Safe Total Saved:** `' + rSafe.netSaved.toLocaleString('en-US') + ' tok` (`' + rSafe.compPct.toFixed(1) + '%` active) \u00B7 `' + rSafe.totalPassed + '/' + rSafe.totalCases + '` passed',
         '- **Balanced Total Saved:** `' + rBal.netSaved.toLocaleString('en-US') + ' tok` (`' + rBal.compPct.toFixed(1) + '%` active) \u00B7 `' + rBal.totalPassed + '/' + rBal.totalCases + '` passed',
         '- **Max Cut Total Saved:** `' + rMax.netSaved.toLocaleString('en-US') + ' tok` (`' + rMax.compPct.toFixed(1) + '%` active) \u00B7 `' + rMax.totalPassed + '/' + rMax.totalCases + '` passed',

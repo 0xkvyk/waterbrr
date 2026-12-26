@@ -116,12 +116,12 @@ void function initWaterbrrUnifiedVault(root) {
     } catch (e) {}
   }
 
-  function promotePendingScope() {
-    const active = getActiveScopeKey()
+  function promotePendingScope(explicitTargetScope, explicitHost) {
+    const active = explicitTargetScope || getActiveScopeKey()
     if (active === 'global' || active.startsWith('pending::')) return 0
     const loc = readLiveLocation()
-    if (!loc) return 0
-    const host = String(loc.hostname)
+    const host = explicitHost || (loc ? String(loc.hostname) : '')
+    if (!host) return 0
     const pendingScope = 'pending::' + host
     const pendingList = pendingByHost.get(host)
     if (!pendingList || pendingList.length === 0) return 0
@@ -144,6 +144,33 @@ void function initWaterbrrUnifiedVault(root) {
     }
     pendingByHost.set(host, new Array())
     return count
+  }
+
+  function stageHandlesForNewChat(capsuleText, opts) {
+    if (typeof capsuleText !== 'string' || capsuleText.indexOf('_') === -1) return 0
+    const loc = readLiveLocation()
+    const host = (opts && opts.host) ? String(opts.host) : (loc && loc.hostname ? String(loc.hostname) : '')
+    if (!host) return 0
+    const fromScope = opts && opts.fromScope ? String(opts.fromScope) : ''
+    const targetPending = 'pending::' + host
+    const matches = capsuleText.match(/\b_[tuapihek]\d+\b/g)
+    if (!matches || matches.length === 0) return 0
+    const uniq = Array.from(new Set(matches))
+    let staged = 0
+    for (const h of uniq) {
+      let val = null
+      if (fromScope) {
+        const sid = makeScopedId(fromScope, h)
+        if (scopedMemory.has(sid)) val = scopedMemory.get(sid)
+      } else {
+        val = lookupSync(h)
+      }
+      if (typeof val === 'string' && val.length > 0) {
+        saveMapping(h, val, targetPending)
+        staged += 1
+      }
+    }
+    return staged
   }
 
   function openDb() {
@@ -362,6 +389,7 @@ void function initWaterbrrUnifiedVault(root) {
     allocateHandle: getOrCreateHandle,
     getActiveScopeKey,
     promotePendingScope,
+    stageHandlesForNewChat,
     resetForTests
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

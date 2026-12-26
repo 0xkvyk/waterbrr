@@ -1,4 +1,4 @@
-# waterbrr (v1.4.2 Enterprise)
+# waterbrr (v1.5.0 Enterprise)
 
 **Shrink long AI prompts and shield sensitive data locally in Chrome before a single byte leaves your browser.**
 
@@ -25,6 +25,7 @@ No cloud relay. No API keys. No telemetry. Everything runs 100% locally in Chrom
 - **Left-click the pill:** Compresses your current draft in ChatGPT, Claude, or Gemini and shows exact tokens saved.
 - **Right-click the pill:** Cycles cleanly through the three optimization tiers (`Balanced` -> `Max Cut` -> `Safe`).
 - **Click `Undo`:** Restores your original text character-for-character.
+- **Click `Compact -XX%` (on long chats):** Compacts multi-turn history into a clean state capsule, bridges active `_k1`/`_e1` vault handles, opens a fresh chat, and pre-fills the composer in 1 click (`Shift+Click` copies only).
 
 ### 2. The Toolbar Command Deck (`W` Icon)
 Click the `waterbrr` icon in Chrome's top-right toolbar to toggle the extension on or off, choose your default tier, control live AI-reply unmasking, or launch the **Workbench**, **Private Paste**, **Stress Suite**, or **Real-World Benchmark**.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Zero-Cloud Enterprise AI DLP (PII/PHI, CSV, Office, PDF, Image Redactor) & Prompt Compressor.",
   "icons": {
     "16": "src/extension/icons/icon-16.png",
@@ -26,7 +26,7 @@
     "service_worker": "src/extension/background.js"
   },
   "action": {
-    "default_title": "waterbrr Enterprise v1.4.2",
+    "default_title": "waterbrr Enterprise v1.5.0",
     "default_popup": "src/extension/private.html",
     "default_icon": {
       "16": "src/extension/icons/icon-16.png",

@@ -168,7 +168,7 @@ void function initWaterbrrRealWorldTiktokenBenchmark(root) {
     dlpTbody.replaceChildren()
 
     const md = [
-      '### waterbrr v1.4.2 Real-World Non-Synthetic Benchmark (Official OpenAI o200k_base.tiktoken)',
+      '### waterbrr v1.5.0 Real-World Non-Synthetic Benchmark (Official OpenAI o200k_base.tiktoken)',
       '- **Tokenizer:** Official `o200k_base.tiktoken` (`' + rankCount.toLocaleString('en-US') + '` BPE ranks, SHA256 `' + (meta.sha256 || '') + '`)',
       '- **Fetched UTC:** `' + pv.fetchedAt + '` | **API Cost:** `$0.00`',
       '',

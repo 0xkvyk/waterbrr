@@ -219,7 +219,8 @@ void function initWaterbrrChrysalis(root) {
       const tag = String(el.tagName || '').toLowerCase()
       const cls = String(el.className || '').toLowerCase()
       const attrRole = el.getAttribute ? el.getAttribute('data-wb-turn-role') : ''
-      const isUser = attrRole === 'user' || tag === 'user-query' || cls.includes('query')
+      const hasQueryChild = Boolean(el.querySelector && el.querySelector('.user-query-container, .user-query-bubble-with-background, .query-text'))
+      const isUser = attrRole === 'user' || tag === 'user-query' || cls.includes('query') || hasQueryChild
       const role = isUser ? 'user' : 'assistant'
       const text = extractNodeMarkdownText(el)
       if (text) {

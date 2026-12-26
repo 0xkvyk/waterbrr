@@ -54,6 +54,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     dlpBlockingUntil: 0,
     pendingWebClean: null,
     pendingFileHold: null,
+    pendingCapsuleHandoff: null,
+    threadAuditSig: '',
+    threadAuditCache: null,
     studioImg: null,
     studioBoxes: [],
     dragStart: null,
@@ -89,7 +92,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
   function getPrefs(cb) {
     if (root.wbSafeStorageLocal && typeof root.wbSafeStorageLocal.get === 'function') {
-      root.wbSafeStorageLocal.get( ['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'piiAutoShield', 'fileDlpEnabled', 'reviewScreenshots', 'v1StableReady'],
+      root.wbSafeStorageLocal.get( ['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'piiAutoShield', 'fileDlpEnabled', 'reviewScreenshots', 'v1StableReady', 'wbPendingCapsule'],
         cb
       )
     } else {
@@ -129,9 +132,14 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       if (root.Waterbrr && root.Waterbrr.adapters && typeof root.Waterbrr.adapters.resetComposerCache === 'function') {
         root.Waterbrr.adapters.resetComposerCache()
       }
+      state.threadAuditSig = ''
+      state.threadAuditCache = null
       const v = root.Waterbrr && root.Waterbrr.vault
       if (v && typeof v.promotePendingScope === 'function') {
         v.promotePendingScope()
+      }
+      if (state.pendingCapsuleHandoff) {
+        setTimeout(tryConsumePendingCapsule, 35)
       }
     }
   }
@@ -370,10 +378,22 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         state.compactBtn.style.display = 'none'
         return
       }
-      const audit = chr.inspectCurrentThread(document, location.hostname, { mode: state.compressionMode })
+      let domSig = location.pathname + '|' + state.compressionMode
+      if (typeof document.querySelectorAll === 'function') {
+        const turnEls = document.querySelectorAll('[data-message-author-role], [data-testid="user-message"], [data-testid="assistant-message"], .font-claude-message, user-query, model-response, message-content')
+        const tLen = turnEls ? turnEls.length : 0
+        const lastNode = tLen > 0 ? (turnEls.item ? turnEls.item(tLen - 1) : turnEls[tLen - 1]) : null
+        const lastLen = lastNode && lastNode.textContent ? lastNode.textContent.length : 0
+        domSig += '|' + tLen + ':' + lastLen
+      }
+      if (state.threadAuditSig !== domSig || !state.threadAuditCache) {
+        state.threadAuditSig = domSig
+        state.threadAuditCache = chr.inspectCurrentThread(document, location.hostname, { mode: state.compressionMode })
+      }
+      const audit = state.threadAuditCache
       if (audit && audit.eligible) {
         state.compactBtn.textContent = 'Compact -' + audit.reductionPct + '%'
-        state.compactBtn.title = 'Copy compacted ' + audit.turnCount + '-turn capsule (-' + audit.savedTokens + ' tok) for a fresh chat'
+        state.compactBtn.title = '1-click: open fresh chat with compacted ' + audit.turnCount + '-turn capsule (-' + audit.savedTokens + ' tok) | Shift+click: copy only'
         state.compactBtn.style.display = 'inline-flex'
       } else {
         state.compactBtn.style.display = 'none'
@@ -669,17 +689,132 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
   }
 
-  async function compactThreadNow() {
+  function isFreshChatPath(pathname) {
+    const p = String(pathname || '/')
+    return p === '/' || p === '/new' || p === '/app' || p === '/chat'
+  }
+
+  function findHostNewChatControl() {
+    const selectors = [
+      '[data-testid="create-new-chat-button"]',
+      '[data-testid="new-chat-button"]',
+      '[data-test-id="new-chat-button"]',
+      'a[href="/new"]',
+      'a[href="/app"]',
+      'nav a[href="/"]',
+      'button[aria-label*="New chat" i]',
+      'a[aria-label*="New chat" i]'
+    ]
+    if (typeof document.querySelectorAll === 'function') {
+      for (const sel of selectors) {
+        let list = []
+        try { list = Array.from(document.querySelectorAll(sel)) } catch (e) {}
+        for (const cand of list) {
+          if (!cand || (cand.closest && cand.closest('#waterbrr-host'))) continue
+          const rect = typeof cand.getBoundingClientRect === 'function' ? cand.getBoundingClientRect() : { width: 24, height: 24 }
+          if (rect.width > 0 && rect.height > 0) return cand
+        }
+      }
+    }
+    if (typeof document.querySelector === 'function') {
+      const direct = document.querySelector('[data-testid="create-new-chat-button"]')
+      if (direct) return direct
+    }
+    return null
+  }
+
+  async function tryConsumePendingCapsule() {
+    const handoff = state.pendingCapsuleHandoff
+    if (!handoff) return false
+    if (Date.now() > handoff.exp || handoff.host !== location.hostname) {
+      state.pendingCapsuleHandoff = null
+      setPrefs({ wbPendingCapsule: null })
+      return false
+    }
+    if (handoff.fromHref && location.href === handoff.fromHref && !isFreshChatPath(location.pathname)) {
+      return false
+    }
+    const adapters = root.Waterbrr && root.Waterbrr.adapters
+    if (!adapters) return false
+    const el = adapters.findComposer()
+    if (!el) return false
+    const existing = adapters.readComposerText(el)
+    if (existing && existing.trim().length > 0) {
+      state.pendingCapsuleHandoff = null
+      setPrefs({ wbPendingCapsule: null })
+      return false
+    }
+    state.pendingCapsuleHandoff = null
+    setPrefs({ wbPendingCapsule: null })
+    syncRoute()
+    state.isInternalWrite = true
+    try {
+      const ok = await adapters.writeComposerText(el, handoff.text)
+      if (ok) {
+        try { el.focus() } catch (e) {}
+        try { el.scrollTop = el.scrollHeight } catch (e) {}
+        try {
+          if (el.parentElement) el.parentElement.scrollTop = el.parentElement.scrollHeight
+        } catch (e) {}
+        const afterRead = adapters.readComposerText(el)
+        state.appliedSnapshot = afterRead.trim()
+        state.lastNote = 'Capsule copied (-' + fmtNum(handoff.saved) + ' tok)'
+        renderPill()
+        return true
+      }
+    } finally {
+      setTimeout(() => { state.isInternalWrite = false }, 80)
+    }
+    return false
+  }
+
+  async function compactThreadNow(clickEvt) {
     const chr = root.Waterbrr && root.Waterbrr.chrysalis
     if (!chr) return
     const audit = chr.inspectCurrentThread(document, location.hostname, { mode: state.compressionMode })
     if (!audit || !audit.eligible || !audit.capsule) return
-    const capsuleText = audit.capsule + '\n\nFollow-up question: '
+
+    let safeBody = audit.capsule
+    const reScan = scanPromptSensitiveItems(safeBody, true)
+    if (reScan.totalSensitive > 0) {
+      safeBody = reScan.text
+    }
+    if (ANY_HANDLE_RE.test(safeBody) && !safeBody.startsWith('[Handles _')) {
+      safeBody = CONTRACT_HEADER + '\n' + safeBody
+    }
+    const v = root.Waterbrr && root.Waterbrr.vault
+    if (v && typeof v.stageHandlesForNewChat === 'function') {
+      v.stageHandlesForNewChat(safeBody)
+    }
+
+    const capsuleText = safeBody + '\n\nFollow-up question: '
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(capsuleText).catch(() => {})
     }
     state.lastNote = 'Capsule copied (-' + fmtNum(audit.savedTokens) + ' tok)'
     renderPill()
+
+    if (clickEvt && clickEvt.shiftKey) return
+
+    const newChatCtrl = findHostNewChatControl()
+    if (!newChatCtrl) return
+
+    const envelope = {
+      text: capsuleText,
+      saved: audit.savedTokens,
+      host: location.hostname,
+      fromHref: location.href,
+      exp: Date.now() + 20000
+    }
+    state.pendingCapsuleHandoff = envelope
+    setPrefs({ wbPendingCapsule: envelope })
+    try { newChatCtrl.click() } catch (e) {}
+
+    for (const delayMs of [35, 120, 320, 750]) {
+      setTimeout(() => {
+        if (state.pendingCapsuleHandoff) tryConsumePendingCapsule()
+      }, delayMs)
+    }
   }
 
   function syncArmedAttribute(isArmed) {
@@ -1137,7 +1272,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     compactBtn.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
-      compactThreadNow()
+      compactThreadNow(e)
     })
 
     const undoBtn = document.createElement('button')
@@ -1587,6 +1722,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         state.reviewScreenshots = true
       }
       if (pol.forcedCompressionMode) state.compressionMode = pol.forcedCompressionMode
+      if (res.wbPendingCapsule && typeof res.wbPendingCapsule === 'object' && Date.now() < Number(res.wbPendingCapsule.exp || 0)) {
+        state.pendingCapsuleHandoff = res.wbPendingCapsule
+        setTimeout(tryConsumePendingCapsule, 60)
+        setTimeout(tryConsumePendingCapsule, 350)
+      }
       renderPill()
     })
 
