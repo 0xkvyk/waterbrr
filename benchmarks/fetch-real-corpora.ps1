@@ -303,3 +303,135 @@ $corpOut =
   $utf8NoBom
 )
 Write-Host '[CACHED] Official o200k_base.tiktoken + 8 real public datasets ready.' -ForegroundColor Green
+
+# wb-v160-heldout-fetch-start
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+
+function Get-WbHeldOutSlice {
+  param(
+    [string]$wbUrlTarget
+  )
+  $wbHttp =
+    New-Object System.Net.WebClient
+  $wbHttp.Headers.Add('User-Agent', 'waterbrr-corpora-fetch/1.6')
+  try {
+    $wbDataBytes =
+      $wbHttp.DownloadData(
+        $wbUrlTarget
+      )
+  } finally {
+    $wbHttp.Dispose()
+  }
+  $wbShaAlg =
+    [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $wbDigest =
+      $wbShaAlg.ComputeHash(
+        $wbDataBytes
+      )
+  } finally {
+    $wbShaAlg.Dispose()
+  }
+  $wbSha16 =
+    [System.BitConverter]::ToString(
+      $wbDigest
+    ).Replace('-', '').Substring(0, 16)
+  $wbEncoded =
+    [System.Convert]::ToBase64String(
+      $wbDataBytes
+    )
+  return @{
+    B64 =
+      $wbEncoded
+    Sha =
+      $wbSha16
+  }
+}
+
+$wbRepoBase =
+  (Get-Location).ProviderPath.TrimEnd('\')
+$wbLocalCache =
+  [System.IO.Path]::Combine(
+    $wbRepoBase,
+    'src\extension\bench-cache-local'
+  )
+if (-not (Test-Path -LiteralPath $wbLocalCache)) {
+  [void](New-Item -ItemType Directory -Path $wbLocalCache -Force)
+}
+
+$wbSwePkg =
+  Get-WbHeldOutSlice -wbUrlTarget 'https://datasets-server.huggingface.co/rows?dataset=princeton-nlp/SWE-bench_Verified&config=default&split=test&offset=100&length=80'
+$wbNemLabel = 'default/test (offset=1000)'
+try {
+  $wbNemPkg =
+    Get-WbHeldOutSlice -wbUrlTarget 'https://datasets-server.huggingface.co/rows?dataset=nvidia/Nemotron-PII&config=default&split=test&offset=1000&length=100'
+} catch {
+  $wbNemLabel = 'default/train (offset=5000 held-out)'
+  $wbNemPkg =
+    Get-WbHeldOutSlice -wbUrlTarget 'https://datasets-server.huggingface.co/rows?dataset=nvidia/Nemotron-PII&config=default&split=train&offset=5000&length=100'
+}
+$wbAi4Pkg =
+  Get-WbHeldOutSlice -wbUrlTarget 'https://datasets-server.huggingface.co/rows?dataset=ai4privacy/pii-masking-200k&config=default&split=train&offset=1000&length=100'
+
+$wbScChar =
+  [string][char]59
+$wbNlChar =
+  [string][char]10
+$wbNowIso =
+  [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+$wbV16Rows = @(
+  ('globalThis.__WB_V16_SWE_B64 = "' +
+    [string]$wbSwePkg['B64'] +
+    '"' +
+    $wbScChar),
+  ('globalThis.__WB_V16_NEMOTRON_B64 = "' +
+    [string]$wbNemPkg['B64'] +
+    '"' +
+    $wbScChar),
+  ('globalThis.__WB_V16_AI4_HELDOUT_B64 = "' +
+    [string]$wbAi4Pkg['B64'] +
+    '"' +
+    $wbScChar),
+  'globalThis.__WB_V16_PROV = {',
+  ('  fetchedAt: "' +
+    $wbNowIso +
+    '",'),
+  ('  nemotronSplit: "' +
+    $wbNemLabel +
+    '",'),
+  ('  sweSha: "' +
+    [string]$wbSwePkg['Sha'] +
+    '",'),
+  ('  nemotronSha: "' +
+    [string]$wbNemPkg['Sha'] +
+    '",'),
+  ('  ai4HeldoutSha: "' +
+    [string]$wbAi4Pkg['Sha'] +
+    '"'),
+  ('}' +
+    $wbScChar)
+)
+
+$wbV16Content =
+  [string]::Join(
+    $wbNlChar,
+    $wbV16Rows
+  ) +
+  $wbNlChar
+$wbV16File =
+  [System.IO.Path]::Combine(
+    $wbLocalCache,
+    'real-corpora-v16-clean.js'
+  )
+$wbEncNoBom =
+  New-Object System.Text.UTF8Encoding(
+    [bool]0
+  )
+[System.IO.File]::WriteAllText(
+  $wbV16File,
+  $wbV16Content,
+  $wbEncNoBom
+)
+Write-Host '[OK] Wrote held-out SWE-bench + Nemotron-PII + AI4Privacy bundle.' -ForegroundColor Green
+# wb-v160-heldout-fetch-end
