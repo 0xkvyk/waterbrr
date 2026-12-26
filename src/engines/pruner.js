@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 function isCompleteValidJSON(str) {
   if (typeof str !== 'string') return false
   const trimmed = str.replace(/\u00A0/g, ' ').trim()
@@ -2114,3 +2116,120 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
   wb.pruner.__wbCodeSymbolGuardV16 = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-code-symbol-guard-end */
+
+/* wb-v161-quiz-mcq-guard-start */
+void function installWaterbrrQuizMcqGuard(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || wb.__wbQuizMcqGuardV161) return
+
+  function isMultiQuestionOrMcqPrompt(text) {
+    if (typeof text !== 'string' || text.length < 120) return false
+    const qHeaders = text.match(/(?:^|\n)\s*(?:##\s*)?(?:Question\s+\d+\b|Q\d+[.:)]\s)/gi) || []
+    if (qHeaders.length >= 2) return true
+    const ptMarkers = text.match(/(?:^|\n)\s*\d+\s+points?\s*(?=\n|$)/gi) || []
+    if (ptMarkers.length >= 2) return true
+    const letterOpts = text.match(/(?:^|\n)\s*[A-D][.)]\s+\S/g) || []
+    if (letterOpts.length >= 3 && text.includes('?')) return true
+    const numQuestions = text.match(/(?:^|\n)\s*\d+[.)]\s+[^\n]{10,180}\?\s*(?=\n|$)/g) || []
+    if (numQuestions.length >= 2) return true
+    return false
+  }
+
+  function optimizeQuizLossless(raw) {
+    let s = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    s = s.replace(/(?:^|\n)\s*(\d+)[.)]?\s*\n+\s*(?:##\s*)?Question\s+\1\b[^\n]*/gi, '\n\nQ$1.')
+    s = s.replace(/(?:^|\n)\s*(?:##\s*)?Question\s+(\d+)\b[^\n]*/gi, '\n\nQ$1.')
+
+    const cleaned = []
+    for (const ln of s.split('\n')) {
+      let t = ln.trim()
+      if (!t) continue
+      if (/^\d+\s+points?$/i.test(t)) continue
+      if (/^do you understand\?\.?$/i.test(t)) continue
+      if (t.startsWith('## ') && !/^##\s*Q(?:uestion)?\s*\d+/i.test(t)) {
+        t = t.slice(3).trim()
+      }
+      cleaned.push(t)
+    }
+
+    const merged = []
+    let i = 0
+    while (i < cleaned.length) {
+      const cur = cleaned.at(i)
+      if (/^Q\d+\.$/i.test(cur) && i + 1 < cleaned.length) {
+        if (merged.length > 0) merged.push('')
+        merged.push(cur.toUpperCase() + ' ' + cleaned.at(i + 1))
+        i += 2
+        continue
+      }
+      if (/^(?:Q\d+[.:)]|\d+[.)]\s+\S.*?\?)/i.test(cur) && merged.length > 0) {
+        merged.push('')
+      }
+      merged.push(cur)
+      i += 1
+    }
+
+    const out = merged.join('\n').trim()
+    return out.length > 0 && out.length < raw.length ? out : raw.trim()
+  }
+
+  if (wb.pruner && typeof wb.pruner.pruneText === 'function') {
+    const prevPrune = wb.pruner.pruneText
+    wb.pruner.pruneText = function pruneWithQuizGuard(rawText, opts) {
+      if (typeof rawText === 'string' && isMultiQuestionOrMcqPrompt(rawText)) {
+        const safeQuiz = optimizeQuizLossless(rawText)
+        const sampleRes = prevPrune.call(this, 'ok', opts)
+        if (typeof sampleRes === 'string') return safeQuiz
+        return {
+          text: safeQuiz,
+          changed: safeQuiz !== rawText,
+          engine: 'QuizGuardLossless'
+        }
+      }
+      return prevPrune.call(this, rawText, opts)
+    }
+  }
+
+  if (wb.chromamorph) {
+    for (const fnName of Object.keys(wb.chromamorph)) {
+      const origCm = wb.chromamorph[fnName]
+      if (typeof origCm !== 'function') continue
+      wb.chromamorph[fnName] = function wrappedCm(firstArg, ...rest) {
+        if (typeof firstArg === 'string' && isMultiQuestionOrMcqPrompt(firstArg)) {
+          const safeQuiz = optimizeQuizLossless(firstArg)
+          const probe = origCm.call(this, 'ok', ...rest)
+          if (typeof probe === 'string') return safeQuiz
+          if (probe && typeof probe === 'object') {
+            return Object.assign({}, probe, { text: safeQuiz, changed: safeQuiz !== firstArg })
+          }
+          return safeQuiz
+        }
+        return origCm.call(this, firstArg, ...rest)
+      }
+    }
+  }
+
+  if (wb.router) {
+    for (const fnName of Object.keys(wb.router)) {
+      const origRt = wb.router[fnName]
+      if (typeof origRt !== 'function') continue
+      wb.router[fnName] = function wrappedRouter(firstArg, ...rest) {
+        if (typeof firstArg === 'string' && isMultiQuestionOrMcqPrompt(firstArg)) {
+          const safeQuiz = optimizeQuizLossless(firstArg)
+          const probe = origRt.call(this, 'ok', ...rest)
+          if (typeof probe === 'string') return safeQuiz
+          if (probe && typeof probe === 'object') {
+            return Object.assign({}, probe, { text: safeQuiz, changed: safeQuiz !== firstArg, engine: 'QuizGuardLossless' })
+          }
+          return safeQuiz
+        }
+        return origRt.call(this, firstArg, ...rest)
+      }
+    }
+  }
+
+  wb.__wbQuizMcqGuardV161 = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v161-quiz-mcq-guard-end */
+}()
+/* wb-iife-scope-guard-close */

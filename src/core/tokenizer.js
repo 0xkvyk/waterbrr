@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 void function initWbSafeStorage(root) {
   if (!root || root.wbSafeStorageLocalV8) {
     return
@@ -697,3 +699,58 @@ void function attachWaterbrrDlpShield(root) {
     lookupSessionHandle: lookupDlpHandleUnified
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-v161-hyphen-compound-guard-start */
+void function installWaterbrrHyphenCompoundGuard(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.dlp || wb.dlp.__wbHyphenGuardV161) return
+
+  const HYPHEN_ENGLISH_RE = /\b(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,})(?:-(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}))+\b/g
+  const SECRET_PREF_RE = /^(?:sk|pk|rk|ak|whsec|ghp|gho|ghu|ghs|ghr|xox[baprs]?|eyJ|AKIA|ASIA)-/i
+
+  function maskHyphenWords(text) {
+    const bag = []
+    const masked = String(text || '').replace(HYPHEN_ENGLISH_RE, (m) => {
+      if (m.length < 18 || /\d/.test(m) || SECRET_PREF_RE.test(m)) return m
+      const idx = bag.length
+      bag.push(m)
+      return 'wbhyphw' + idx + 'z'
+    })
+    return { masked, bag }
+  }
+
+  function unmaskHyphenWords(text, bag) {
+    if (!bag || bag.length === 0 || typeof text !== 'string') return text
+    return text.replace(/\bwbhyphw(\d+)z\b/g, (full, d) => {
+      const idx = Number(d)
+      return idx >= 0 && idx < bag.length ? bag.at(idx) : full
+    })
+  }
+
+  for (const fnName of Object.keys(wb.dlp)) {
+    const origFn = wb.dlp[fnName]
+    if (typeof origFn !== 'function') continue
+    wb.dlp[fnName] = function wrappedDlpFn(firstArg, ...rest) {
+      if (typeof firstArg !== 'string' || firstArg.indexOf('-') === -1) {
+        return origFn.call(this, firstArg, ...rest)
+      }
+      const { masked, bag } = maskHyphenWords(firstArg)
+      if (bag.length === 0) {
+        return origFn.call(this, firstArg, ...rest)
+      }
+      const res = origFn.call(this, masked, ...rest)
+      if (typeof res === 'string') {
+        return unmaskHyphenWords(res, bag)
+      }
+      if (res && typeof res === 'object' && typeof res.text === 'string') {
+        res.text = unmaskHyphenWords(res.text, bag)
+      }
+      return res
+    }
+  }
+
+  wb.dlp.__wbHyphenGuardV161 = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v161-hyphen-compound-guard-end */
+}()
+/* wb-iife-scope-guard-close */

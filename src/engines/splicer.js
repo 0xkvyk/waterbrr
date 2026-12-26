@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 // Excise high-fertility structured and high-entropy tokens with two-tier secret vs identifier restoration
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
@@ -354,3 +356,5 @@ void function attachEnterpriseLookupToSplicer(root) {
     return prevRestore(stage, opts)
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+}()
+/* wb-iife-scope-guard-close */

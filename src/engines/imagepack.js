@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 // FoveaPack: 2D foveal contrast cropper with 1px stroke preservation and zero-trap integer scan
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
@@ -345,3 +347,5 @@ void function attachImagePackMaxTierV13(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+}()
+/* wb-iife-scope-guard-close */

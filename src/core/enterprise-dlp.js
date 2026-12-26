@@ -1759,3 +1759,56 @@ void function installWaterbrrTlrDlpUpgrade(root) {
   wb.enterpriseDlp.__wbTlrV160Installed = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-tlr-upgrade-end */
+
+/* wb-v161-ent-hyphen-guard-start */
+void function installWaterbrrEntHyphenGuard(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.enterpriseDlp || wb.enterpriseDlp.__wbEntHyphenGuardV161) return
+
+  const HYPHEN_ENGLISH_RE = /\b(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,})(?:-(?:[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}))+\b/g
+  const SECRET_PREF_RE = /^(?:sk|pk|rk|ak|whsec|ghp|gho|ghu|ghs|ghr|xox[baprs]?|eyJ|AKIA|ASIA)-/i
+
+  function maskWords(text) {
+    const bag = []
+    const masked = String(text || '').replace(HYPHEN_ENGLISH_RE, (m) => {
+      if (m.length < 18 || /\d/.test(m) || SECRET_PREF_RE.test(m)) return m
+      const idx = bag.length
+      bag.push(m)
+      return 'wbhyphw' + idx + 'z'
+    })
+    return { masked, bag }
+  }
+
+  function unmaskWords(text, bag) {
+    if (!bag || bag.length === 0 || typeof text !== 'string') return text
+    return text.replace(/\bwbhyphw(\d+)z\b/g, (full, d) => {
+      const idx = Number(d)
+      return idx >= 0 && idx < bag.length ? bag.at(idx) : full
+    })
+  }
+
+  for (const fnName of Object.keys(wb.enterpriseDlp)) {
+    const origFn = wb.enterpriseDlp[fnName]
+    if (typeof origFn !== 'function') continue
+    wb.enterpriseDlp[fnName] = function wrappedEntFn(firstArg, ...rest) {
+      if (typeof firstArg !== 'string' || firstArg.indexOf('-') === -1) {
+        return origFn.call(this, firstArg, ...rest)
+      }
+      const { masked, bag } = maskWords(firstArg)
+      if (bag.length === 0) {
+        return origFn.call(this, firstArg, ...rest)
+      }
+      const res = origFn.call(this, masked, ...rest)
+      if (typeof res === 'string') {
+        return unmaskWords(res, bag)
+      }
+      if (res && typeof res === 'object' && typeof res.text === 'string') {
+        res.text = unmaskWords(res.text, bag)
+      }
+      return res
+    }
+  }
+
+  wb.enterpriseDlp.__wbEntHyphenGuardV161 = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v161-ent-hyphen-guard-end */

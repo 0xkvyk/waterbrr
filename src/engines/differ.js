@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 // DeltaSpike: 64-bit SimHash matching and linear-space anchor diff for 5000+ line pastes
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
@@ -567,3 +569,5 @@ void function attachMaxSurgicalDiffV13(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+}()
+/* wb-iife-scope-guard-close */

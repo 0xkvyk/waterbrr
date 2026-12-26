@@ -1,3 +1,5 @@
+/* wb-iife-scope-guard-open */
+void function wbIsolatedFileScope() {
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HOST_SELECTORS = {
@@ -180,3 +182,5 @@ globalThis.Waterbrr.adapters = {
   readComposerText,
   writeComposerText
 }
+}()
+/* wb-iife-scope-guard-close */

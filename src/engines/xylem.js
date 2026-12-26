@@ -362,3 +362,30 @@ void function initWaterbrrXylem(root) {
     extractSemanticText
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-v161-xylem-quiz-form-guard-start */
+void function installWaterbrrXylemQuizFormGuard(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.xylem || wb.xylem.__wbQuizFormGuardV161) return
+
+  const FORM_OR_QUIZ_HTML_RE = /(?:type\s*=\s*['"]?(?:radio|checkbox)\b|role\s*=\s*['"]?(?:radio|radiogroup|checkbox|listbox|option)\b|Graded Assignment|Unlimited attempts|academic integrity|(?:Question\s+\d+|1\s+point)[\s\S]{10,1600}(?:Question\s+\d+|1\s+point))/i
+
+  for (const fnName of Object.keys(wb.xylem)) {
+    const origFn = wb.xylem[fnName]
+    if (typeof origFn !== 'function') continue
+    wb.xylem[fnName] = function wrappedXylemFn(htmlInput, ...rest) {
+      if (typeof htmlInput === 'string' && FORM_OR_QUIZ_HTML_RE.test(htmlInput)) {
+        const probe = origFn.call(this, htmlInput, ...rest)
+        if (!probe || typeof probe === 'string') return ''
+        if (typeof probe === 'object') {
+          return Object.assign({}, probe, { text: '', markdown: '', clean: '', changed: false, eligible: false, savedTokens: 0 })
+        }
+        return ''
+      }
+      return origFn.call(this, htmlInput, ...rest)
+    }
+  }
+
+  wb.xylem.__wbQuizFormGuardV161 = true
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v161-xylem-quiz-form-guard-end */
