@@ -7,7 +7,8 @@ const wbCeil = Math.ceil
 const wbRound = Math.round
 
 function getHostTileSpecs() {
-  if (location.hostname === 'claude.ai') {
+  const host = (typeof location !== 'undefined' && location && location.hostname) ? location.hostname : ''
+  if (host === 'claude.ai') {
     return { tile: 28, maxSide: 1568 }
   }
   return { tile: 32, maxSide: 1536 }

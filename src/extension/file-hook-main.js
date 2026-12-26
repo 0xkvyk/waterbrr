@@ -73,21 +73,40 @@ void function initWaterbrrMainWorldFirewall() {
   }
 
   const CHAT_SEND_URL_RE = /StreamGenerate|BardFrontendService|\/backend-(?:api|anon)\/(?:f\/)?conversation|\/api\/organizations\/[^/]+\/chat_conversations\/|\/chat_conversations\/|\/completion\b|\/append_message\b/i
+  const WIRE_HIGH_CONF_SECRET_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[\s"':=](?:sk-(?:proj-|ant-|live-|test-)[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{32,})\b|https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/
 
   function isDlpSendArmed() {
     const de = document.documentElement
     return Boolean(de && de.getAttribute('data-wb-dlp-armed') === '1')
   }
 
+  function hasUnbypassedWireSecret(rawBody) {
+    if (typeof rawBody !== 'string' || rawBody.length < 20 || rawBody.length > 524288) return false
+    const de = document.documentElement
+    if (de && de.getAttribute('data-wb-file-dlp') === '0') return false
+    const bypassExp = de ? Number(de.getAttribute('data-wb-bypass-exp') || 0) : 0
+    if (bypassExp > 0 && Date.now() < bypassExp) return false
+    return WIRE_HIGH_CONF_SECRET_RE.test(rawBody)
+  }
+
+  window.addEventListener('wb-supersede-instance', () => {
+    if (holder && holder.parentElement) {
+      try { holder.replaceChildren() } catch (e) {}
+    }
+  })
+
   if (typeof window.fetch === 'function') {
     const origFetch = window.fetch
-    window.fetch = function wbGuardedFetch(input, init) {
+    window.fetch = function wbGuardedFetch(input, reqInit) {
       try {
         const url = typeof input === 'string' ? input : (input && input.url ? input.url : '')
-        const method = (init && init.method) || (input && input.method) || 'GET'
-        if (String(method).toUpperCase() === 'POST' && CHAT_SEND_URL_RE.test(url) && isDlpSendArmed()) {
-          window.dispatchEvent(new CustomEvent('wb-dlp-wire-blocked'))
-          return Promise.reject(new DOMException('Blocked by waterbrr Enterprise DLP', 'AbortError'))
+        const method = (reqInit && reqInit.method) || (input && input.method) || 'GET'
+        if (String(method).toUpperCase() === 'POST' && CHAT_SEND_URL_RE.test(url)) {
+          const bodyStr = reqInit && typeof reqInit.body === 'string' ? reqInit.body : ''
+          if (isDlpSendArmed() || hasUnbypassedWireSecret(bodyStr)) {
+            window.dispatchEvent(new CustomEvent('wb-dlp-wire-blocked'))
+            return Promise.reject(new DOMException('Blocked by waterbrr Enterprise DLP', 'AbortError'))
+          }
         }
       } catch (e) {}
       return origFetch.apply(this, arguments)
@@ -106,12 +125,15 @@ void function initWaterbrrMainWorldFirewall() {
       return origOpen.apply(this, arguments)
     }
 
-    XMLHttpRequest.prototype.send = function wbGuardedXhrSend() {
+    XMLHttpRequest.prototype.send = function wbGuardedXhrSend(xhrBody) {
       try {
-        if (this.__wbMethod === 'POST' && CHAT_SEND_URL_RE.test(this.__wbUrl || '') && isDlpSendArmed()) {
-          window.dispatchEvent(new CustomEvent('wb-dlp-wire-blocked'))
-          try { this.abort() } catch (err) {}
-          return
+        if (this.__wbMethod === 'POST' && CHAT_SEND_URL_RE.test(this.__wbUrl || '')) {
+          const bodyStr = typeof xhrBody === 'string' ? xhrBody : ''
+          if (isDlpSendArmed() || hasUnbypassedWireSecret(bodyStr)) {
+            window.dispatchEvent(new CustomEvent('wb-dlp-wire-blocked'))
+            try { this.abort() } catch (err) {}
+            return
+          }
         }
       } catch (e) {}
       return origSend.apply(this, arguments)

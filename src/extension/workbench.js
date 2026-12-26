@@ -485,7 +485,7 @@ void function initWaterbrrUnifiedWorkbench(root) {
       const savedTok = Math.max(0, inTok - outTok)
       const pct = inTok > 0 ? Math.round((savedTok / inTok) * 100) : 0
 
-      inputMeta.textContent = inTok.toLocaleString('en-US') + ' tok · ' + inBytes.toLocaleString('en-US') + ' B'
+      inputMeta.textContent = inTok.toLocaleString('en-US') + ' tok \u00B7 ' + inBytes.toLocaleString('en-US') + ' B'
       outputMeta.textContent = savedTok > 0
         ? (outTok.toLocaleString('en-US') + ' tok  (-' + savedTok.toLocaleString('en-US') + ' tok / -' + pct + '%)')
         : (outTok.toLocaleString('en-US') + ' tok')
@@ -584,8 +584,8 @@ void function initWaterbrrUnifiedWorkbench(root) {
       const savedTok = Math.max(0, vIn.tok - vOut.tok)
       const pct = vIn.tok > 0 ? Math.round((savedTok / vIn.tok) * 100) : 0
 
-      imgInMeta.textContent = curImgName + ' · ' + ow + 'x' + oh + ' px · ' + (blob.size / 1024).toFixed(1) + ' KB · ' + vIn.tiles + ' vision tiles (' + vIn.tok + ' tok)'
-      imgOutMeta.textContent = nw + 'x' + nh + ' px · ' + (outB ? (outB.size / 1024).toFixed(1) : '0') + ' KB · ' + vOut.tiles + ' vision tiles (' + vOut.tok + ' tok)'
+      imgInMeta.textContent = curImgName + ' \u00B7 ' + ow + 'x' + oh + ' px \u00B7 ' + (blob.size / 1024).toFixed(1) + ' KB \u00B7 ' + vIn.tiles + ' vision tiles (' + vIn.tok + ' tok)'
+      imgOutMeta.textContent = nw + 'x' + nh + ' px \u00B7 ' + (outB ? (outB.size / 1024).toFixed(1) : '0') + ' KB \u00B7 ' + vOut.tiles + ' vision tiles (' + vOut.tok + ' tok)'
       imgSavedMeta.textContent = savedTok > 0 ? ('-' + savedTok + ' tok (-' + pct + '%)') : (vOut.tok + ' tok')
     }
 

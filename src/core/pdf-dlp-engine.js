@@ -345,7 +345,8 @@ void function initWaterbrrPdfEngine(root) {
 
     const fullText = textParts.join('\n').replace(/[ \t]{2,}/g, ' ').trim()
     const alphaLen = fullText.replace(/[^A-Za-z0-9]/g, '').length
-    const scannedUnverified = alphaLen < 20 && (imageCount > 0 || u8.byteLength > 18000)
+    const hasOpaquePdfStreams = /\/Type\s*\/ObjStm\b|\/Predictor\s+(?:1\d|2)\b/.test(latin)
+    const scannedUnverified = alphaLen < 20 && (imageCount > 0 || u8.byteLength > 18000 || hasOpaquePdfStreams)
 
     return {
       encrypted: false,

@@ -1,4 +1,4 @@
-# waterbrr (v1.4.1 Enterprise)
+# waterbrr (v1.4.2 Enterprise)
 
 **Shrink long AI prompts and shield sensitive data locally in Chrome before a single byte leaves your browser.**
 
@@ -52,12 +52,12 @@ Unlike synthetic benchmarks that test an engine on self-generated templates, `wa
 | Real Public Dataset | Cases | Raw `o200k` Tokens | `JSON.stringify` | Vanilla TOON | waterbrr Balanced | waterbrr Max Cut |
 |---|---|---|---|---|---|---|
 | **R1: Live GitHub & NPM API Tables** (`vscode`, `react`, `npm`) | 3 tables (75 rows) | 9,250 | 19.5% | 34.3% | **52.7%** (100% recall) | **76.5%** (100% recall) |
-| **R2: Raw Deep-Nested API JSON** (Unflattened GitHub/NPM) | 3 payloads | 32,820 | 13.2% | N/A | **28.2%** (100% lossless) | **28.2%** (100% lossless) |
-| **R3: Official HotpotQA** (Wikipedia 10-Doc 2-Hop Distractor) | 30 docs | 40,751 | 0.0% | N/A | **61.5%** (92% ans / 95% facts) | **66.2%** (92% ans / 93% facts) |
+| **R2: Raw Deep-Nested API JSON** (Unflattened GitHub/NPM) | 3 payloads | 32,820 | 13.2% | N/A | **28.4%** (100% lossless) | **28.4%** (100% lossless) |
+| **R3: Official HotpotQA** (Wikipedia 10-Doc 2-Hop Distractor) | 30 docs | 40,751 | 0.0% | N/A | **61.5%** (92% ans / 96% facts) | **66.2%** (92% ans / 96% facts) |
 | **R4: Official LogHub** (`Apache`, `OpenSSH` & `Linux` Logs) | 30 windows (2,400 lines) | 94,027 | 0.0% | N/A | **58.8%** (100% crit lines) | **67.6%** (100% crit lines) |
 
 ### Real-World Client-Side DLP Evaluation (`AI4Privacy` + `facebook/react` Commits)
-- **Structured High-Risk PII Recall (`AI4Privacy` Email, Phone, Card, SSN, IBAN, IP, DOB):** **`62.9%+`** using deterministic checksums, format parsers, and Allosteric R-state co-occurrence gating (`0 MB` model weights).
+- **Structured High-Risk PII Recall (`AI4Privacy` Email, Phone, Card, SSN, IBAN, IP, DOB):** **`61.4%` (`43/70`)** using deterministic checksums, format parsers, and Allosteric R-state co-occurrence gating (`0 MB` model weights).
 - **Real Developer Workflow False-Positive Rate (`facebook/react` Commits & 40-char SHAs):** **`0.0% FPR (0/30)`** with built-in SPDX license (`Apache-2.0`), package version (`13.0.3.1`), millisecond (`12 ms.`), and private CIDR (`10.x`, `192.168.x`) guards.
 
 ### Honest Architectural Boundaries
@@ -76,7 +76,7 @@ We believe in transparent engineering claims:
 | **XylemDOM** | `src/engines/xylem.js` | Cleans pasted HTML clipboard trees (stripping nav/ads/scripts) and binds heading context cleanly. |
 | **SpliceBPE, DeltaSpike & Chrysalis** | `src/engines/splicer.js`, `differ.js`, `chrysalis.js` | Local token handles (`_u1`, `_h1`, `_k1`), anchored unified code diffs, and cross-turn duplicate folding. |
 | **ImagePack** | `src/engines/imagepack.js` | Client-side screenshot border trimming (`16px` HiDPI grid snap), safe downscaling, and WebP/JPEG re-encoding. |
-| **Triple-Lock Enterprise DLP & Vault** | `src/core/enterprise-dlp.js`, `pdf-dlp-engine.js`, `vault.js`, `src/extension/dlp-early-shield.js`, `file-interceptor-main.js` | Slot-0 `document_start` event capture + `MAIN`-world `fetch`/`XHR`/file wire firewall + conversation-scoped `AES-256-GCM` non-extractable WebCrypto `IndexedDB` vault + magic-byte file spoofing inspection. |
+| **Triple-Lock Enterprise DLP & Vault** | `src/core/enterprise-dlp.js`, `pdf-dlp-engine.js`, `vault.js`, `src/extension/dlp-early-shield.js`, `file-hook-main.js` | Slot-0 `document_start` event capture + `MAIN`-world `fetch`/`XHR`/file wire firewall + conversation-scoped `AES-256-GCM` non-extractable WebCrypto `IndexedDB` vault + magic-byte file spoofing inspection. |
 
 ---
 

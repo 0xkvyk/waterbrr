@@ -647,6 +647,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         const origHasSens = scanPromptSensitiveItems(orig, false).totalSensitive > 0
         state.appliedSnapshot = ''
         state.bypassDlpSnapshot = (!pol.disallowBypass && origHasSens) ? orig.trim() : ''
+        if (state.bypassDlpSnapshot && document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+          document.documentElement.setAttribute('data-wb-bypass-exp', String(Date.now() + 15000))
+        }
         syncArmedAttribute(Boolean(pol.disallowBypass && origHasSens))
         state.savedTotal = Math.max(0, state.savedTotal - rollback)
         state.lastNote = origHasSens
@@ -1151,7 +1154,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
     const pill = document.createElement('button')
     pill.type = 'button'
-    pill.title = 'Click to trim & vault PII/secrets locally (Configure via waterbrr icon in browser toolbar)'
+    pill.title = 'Left-click: trim & vault locally | Right-click: cycle tier (Balanced -> Max Cut -> Safe)'
     Object.assign(pill.style, {
       display: 'inline-flex',
       alignItems: 'center',
@@ -1177,6 +1180,31 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     pill.addEventListener('mouseenter', () => { pill.style.opacity = '1' })
     pill.addEventListener('mouseleave', () => { renderPill() })
     pill.addEventListener('mousedown', (e) => e.preventDefault())
+    pill.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const pol = getOrgPolicy()
+      if (pol.forcedCompressionMode) {
+        state.lastNote = 'Tier locked (' + pol.forcedCompressionMode + ')'
+        renderPill()
+        return
+      }
+      const order = ['balanced', 'max', 'safe']
+      const curIdx = order.indexOf(state.compressionMode)
+      const nextMode = order.at((curIdx + 1) % order.length) || 'balanced'
+      const tierNames = { balanced: 'Balanced', max: 'Max Cut', safe: 'Safe' }
+      state.compressionMode = nextMode
+      state.appliedSnapshot = ''
+      state.lastNote = 'Tier: ' + tierNames[nextMode]
+      setPrefs({ compressionMode: nextMode, v1StableReady: true })
+      renderPill()
+      setTimeout(() => {
+        if (state.lastNote === 'Tier: ' + tierNames[nextMode]) {
+          state.lastNote = ''
+          renderPill()
+        }
+      }, 1500)
+    })
     pill.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
@@ -1801,6 +1829,23 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       root.__wbEarlyHooks.keydown = onKeydownCap
       root.__wbEarlyHooks.submit = onSubmitCap
       root.__wbEarlyHooks.beforeinput = onBeforeInputCap
+      if (Array.isArray(root.__wbEarlyQueue) && root.__wbEarlyQueue.length > 0) {
+        const queued = root.__wbEarlyQueue.splice(0, root.__wbEarlyQueue.length)
+        setTimeout(() => {
+          for (const qItem of queued) {
+            if (qItem && qItem.kind === 'files' && qItem.files && qItem.files.length > 0) {
+              const synthEv = {
+                type: qItem.evType || 'drop',
+                target: qItem.target || null,
+                preventDefault: () => {},
+                stopPropagation: () => {},
+                stopImmediatePropagation: () => {}
+              }
+              interceptFileUploadVector(synthEv, qItem.files, qItem.inputEl || null)
+            }
+          }
+        }, 20)
+      }
     } else if (typeof window.addEventListener === 'function') {
       window.addEventListener('change', onChangeCap, true)
       window.addEventListener('drop', onDropCap, true)

@@ -779,6 +779,21 @@ void function initWaterbrrEnterpriseDlp(root) {
         while ((cm = cellRe.exec(rBody)) !== null) {
           const attrs = cm.at(1)
           const cBody = cm.at(2)
+          const refM = attrs.match(/\br\s*=\s*["']([A-Za-z]+)\d+["']/i)
+          if (refM) {
+            const colLetters = refM.at(1).toUpperCase()
+            let targetIdx = 0
+            let li = -1
+            while ((li += 1) < colLetters.length) {
+              targetIdx = targetIdx * 26 + (colLetters.charCodeAt(li) - 64)
+            }
+            targetIdx -= 1
+            if (targetIdx >= 0 && targetIdx <= 256) {
+              while (cells.length < targetIdx) {
+                cells.push('')
+              }
+            }
+          }
           let val = ''
           if (/\bt\s*=\s*["']s["']/i.test(attrs)) {
             const vm = cBody.match(/<v>(\d+)<\/v>/i)
@@ -1127,12 +1142,21 @@ void function initWaterbrrEnterpriseDlp(root) {
       if (scan.totalFindings === 0) return { blocked: false, findings: 0, summary: '' }
 
       let packedText = scan.text
+      let filePayloadText = scan.text
       const lp = root.Waterbrr.losslessPack
+      const isJsonUpload = /\.jsonl?$/i.test(lowName) || mime === 'application/json'
+      const isStrictGridUpload = /\.(?:csv|tsv|xml|yml|yaml|sql|py|js|mjs|ts|tsx|jsx|sh|ps1|html|ini|conf|cfg|env)$/i.test(lowName)
       if (lp && typeof lp.optimizeStructuredOrLogs === 'function') {
         const opt = lp.optimizeStructuredOrLogs(packedText, { mode: compressionMode })
         if (opt && opt.savedTokens > 0) packedText = opt.text
+        if (isJsonUpload && !/\.jsonl$/i.test(lowName)) {
+          const safeJsonOpt = lp.optimizeStructuredOrLogs(scan.text, { mode: 'safe' })
+          if (safeJsonOpt && safeJsonOpt.savedTokens > 0) filePayloadText = safeJsonOpt.text
+        } else if (!isJsonUpload && !isStrictGridUpload) {
+          filePayloadText = packedText
+        }
       }
-      const outBlob = new Blob([scan.text], { type: fileObj.type || 'text/plain' })
+      const outBlob = new Blob([filePayloadText], { type: fileObj.type || 'text/plain' })
       const sanitizedFile = new File([outBlob], 'sanitized_' + name, { type: fileObj.type || 'text/plain' })
       return {
         blocked: true,

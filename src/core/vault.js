@@ -254,10 +254,32 @@ void function initWaterbrrUnifiedVault(root) {
         req.onsuccess = () => resolve(req.result || new Array())
         req.onerror = () => resolve(new Array())
       })
-      for (const row of rows) {
-        if (!row || row.handle === KEY_META_HANDLE || !Array.isArray(row.iv) || !Array.isArray(row.cipher)) {
-          continue
+      const MAX_VAULT_RECORDS = 2000
+      const activeSet = new Set(getCandidateScopes())
+      let validRows = rows.filter((r) => r && r.handle !== KEY_META_HANDLE && Array.isArray(r.iv) && Array.isArray(r.cipher))
+      if (validRows.length > MAX_VAULT_RECORDS) {
+        validRows.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+        const keptRows = []
+        const staleIds = []
+        for (const vr of validRows) {
+          if (keptRows.length < MAX_VAULT_RECORDS || activeSet.has(vr.scope || 'global')) {
+            keptRows.push(vr)
+          } else if (vr.handle) {
+            staleIds.push(vr.handle)
+          }
         }
+        validRows = keptRows
+        if (staleIds.length > 0) {
+          try {
+            const pTx = db.transaction(STORE_NAME, 'readwrite')
+            const pStore = pTx.objectStore(STORE_NAME)
+            if (pStore && typeof pStore.delete === 'function') {
+              for (const sid of staleIds) pStore.delete(sid)
+            }
+          } catch (e) {}
+        }
+      }
+      for (const row of validRows) {
         const scope = row.scope || 'global'
         const bareHandle = row.rawHandle || row.handle
         const storageId = makeScopedId(scope, bareHandle)

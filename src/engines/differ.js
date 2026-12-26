@@ -2,7 +2,7 @@
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const sentHistory = []
-let lastSeenPath = location.pathname
+let lastSeenPath = (typeof location !== 'undefined' && location && location.pathname) ? location.pathname : '/'
 const SCOPE_REGEX = /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z0-9_\$]+)|class\s+([A-Za-z0-9_\$]+)|def\s+([A-Za-z0-9_]+)|(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\()/
 
 function isRootChatPath(path) {
@@ -10,7 +10,7 @@ function isRootChatPath(path) {
 }
 
 function syncRouteLifecycle() {
-  const nowPath = location.pathname
+  const nowPath = (typeof location !== 'undefined' && location && location.pathname) ? location.pathname : '/'
   if (nowPath !== lastSeenPath) {
     const promotedFromRoot = isRootChatPath(lastSeenPath) && !isRootChatPath(nowPath)
     if (!promotedFromRoot) {

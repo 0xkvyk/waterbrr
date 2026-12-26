@@ -860,18 +860,23 @@ void function initSubModOperon(root) {
       }
     }
 
-    const asksHistorical = /\b(?:deprecated|obsolete|historical|legacy|20\d\d\s+draft|old\s+draft)\b/i.test(activeQ)
+    const rawQueryStr = queryRecords.map((q) => q.text || '').join(' ')
+    const asksHistorical = /\b(?:deprecated|obsolete|historical|legacy|20\d\d\s+draft|old\s+draft)\b/i.test(rawQueryStr)
     for (const bs of bodySents) {
       const isQuotedBlock = /^\s*>/.test(bs.text)
       if (isQuotedBlock && !asksHistorical && /\b(?:deprecated|obsolete|superseded|do\s+not\s+use)\b/i.test(bs.text)) {
         bs.tokens = []
-        bs.stems = new Set()
+        bs.uniqStems = []
         bs.hasAnyQHit = false
+        bs.isDeprecatedDrop = true
         continue
       }
       const hardRule = bs.inv.isNormativeRule || bs.inv.hasStrictModal || (bs.inv.hasNegation && (isBroadQuery || bs.hasAnyQHit || bs.inv.nums.length > 0))
       if (!hardRule || isQuotedBlock) continue
-      if (mode !== 'safe' && isRedundantConstraintClone(bs, lockedSents, stemCache)) continue
+      if (mode !== 'safe' && isRedundantConstraintClone(bs, lockedSents, stemCache)) {
+        bs.isDroppedClone = true
+        continue
+      }
       bs.locked = true
       bs.keep = true
       lockedSents.push(bs)
@@ -956,6 +961,25 @@ void function initSubModOperon(root) {
       const bridgeDfCap = Math.max(3, Math.floor(nBody * 0.08))
       const rareTechRe = /(?:[A-Za-z]+[-_]\w+|\w*\d+\w*|[A-Z]{2,})/
       const properMidRe = /^[A-Z][a-z]{3,}$/
+      const entityKeyOf = (rw, isTech) => (isTech ? rw.toLowerCase() : ('st:' + stemWordCached(rw)))
+      const entityDf = new Map()
+      for (const s of bodySents) {
+        if (s.isDeprecatedDrop) continue
+        const seenEnts = new Set()
+        const rawWords = s.text.match(/[A-Za-z\d_-]{3,}/g) || []
+        let wPos = -1
+        while ((wPos += 1) < rawWords.length) {
+          const rw = rawWords.at(wPos)
+          const isTech = rareTechRe.test(rw)
+          const isProp = !isTech && wPos > 0 && properMidRe.test(rw)
+          if (isTech || isProp) {
+            seenEnts.add(entityKeyOf(rw, isTech))
+          }
+        }
+        for (const ek of seenEnts) {
+          entityDf.set(ek, (entityDf.get(ek) || 0) + 1)
+        }
+      }
       const seedBridges = new Set()
       for (const s of bodySents) {
         if (!s.keep || !s.hasAnyQHit) continue
@@ -963,20 +987,32 @@ void function initSubModOperon(root) {
         let wPos = -1
         while ((wPos += 1) < rawWords.length) {
           const rw = rawWords.at(wPos)
-          const isEntity = rareTechRe.test(rw) || (wPos > 0 && properMidRe.test(rw))
-          if (!isEntity) continue
-          const st = rw.toLowerCase()
-          const freq = df.get(st) || 0
-          if (freq >= 2 && freq <= bridgeDfCap) seedBridges.add(st)
+          const isTech = rareTechRe.test(rw)
+          const isProp = !isTech && wPos > 0 && properMidRe.test(rw)
+          if (!isTech && !isProp) continue
+          const ek = entityKeyOf(rw, isTech)
+          const freq = entityDf.get(ek) || 0
+          if (freq >= 2 && freq <= bridgeDfCap) seedBridges.add(ek)
         }
       }
       if (seedBridges.size > 0) {
         let rescued = 0
         for (const cand of bodySents) {
-          if (cand.keep || rescued >= 2) continue
+          if (cand.keep || cand.isDroppedClone || cand.isDeprecatedDrop || rescued >= 2) continue
           if (cand.inv.nums.length === 0 && cand.inv.codes.length === 0 && !cand.inv.hasNegation) continue
-          const cWords = (cand.text.match(/[A-Za-z\d_-]{3,}/g) || []).map((w) => w.toLowerCase())
-          if (cWords.some((cw) => seedBridges.has(cw))) {
+          const cRaw = cand.text.match(/[A-Za-z\d_-]{3,}/g) || []
+          let hitBridge = false
+          let cPos = -1
+          while ((cPos += 1) < cRaw.length) {
+            const cw = cRaw.at(cPos)
+            const cTech = rareTechRe.test(cw)
+            const cProp = !cTech && cPos > 0 && properMidRe.test(cw)
+            if ((cTech || cProp) && seedBridges.has(entityKeyOf(cw, cTech))) {
+              hitBridge = true
+              break
+            }
+          }
+          if (hitBridge) {
             cand.keep = true
             rescued += 1
           }
@@ -1415,29 +1451,80 @@ void function attachHabitatBridgeV14(root) {
     const meanBodyChars = totalBodyChars / habitats.length
     if (metaTitleCnt >= 2 || meanBodyChars < 130) return null
 
+    const RE_META_CHARS = new RegExp('[.*+?^\\x24{}()|[\\]\\\\]', 'g')
+    const escHabRe = (s) => String(s || '').replace(RE_META_CHARS, (m) => '\\' + m)
+    const hasBoundPhrase = (hay, needle) => {
+      if (!hay || !needle) return false
+      return new RegExp('(?<![a-z\\d])' + escHabRe(needle) + '(?![a-z\\d])').test(hay)
+    }
+    const habStem = (w) => {
+      if (wb && wb.pruner && typeof wb.pruner.porterStem === 'function') {
+        return wb.pruner.porterStem(w)
+      }
+      if (w.length > 5 && w.endsWith('ing')) return w.slice(0, -3)
+      if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y'
+      if (w.length > 4 && w.endsWith('ed')) return w.slice(0, -2)
+      if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1)
+      return w
+    }
+
     const qLow = lastBlock.toLowerCase()
     const qTerms = Array.from(new Set((qLow.match(/[a-z\d]{3,}/g) || []).filter((w) => !HAB_STOP.has(w))))
     if (qTerms.length === 0) return null
+    const qStemMap = new Map()
+    const qStemSet = new Set()
+    const qPrefixReMap = new Map()
+    for (const qt of qTerms) {
+      const qs = habStem(qt)
+      qStemMap.set(qt, qs)
+      qStemSet.add(qs)
+      if (qt.length >= 5) {
+        qPrefixReMap.set(qt, new RegExp('(?<![a-z\\d])' + escHabRe(qt) + '[a-z]{1,4}(?![a-z\\d])'))
+      }
+    }
+
+    for (const h of habitats) {
+      const allWords = (h.cleanLow + ' ' + h.bodyLow).match(/[a-z\d]+/g) || []
+      const bodyWords = h.bodyLow.match(/[a-z\d]+/g) || []
+      h.allWordSet = new Set(allWords)
+      h.allStemSet = new Set(allWords.map(habStem))
+      h.bodyWordSet = new Set(bodyWords)
+      h.bodyStemSet = new Set(bodyWords.map(habStem))
+    }
+
+    const matchesHabBody = (h, qt) => {
+      const qs = qStemMap.get(qt)
+      if (h.bodyWordSet.has(qt) || h.bodyStemSet.has(qs)) return true
+      const pRe = qPrefixReMap.get(qt)
+      return Boolean(pRe && pRe.test(h.bodyLow))
+    }
+
+    const matchesHabAny = (h, qt) => {
+      const qs = qStemMap.get(qt)
+      if (h.allWordSet.has(qt) || h.allStemSet.has(qs)) return true
+      const pRe = qPrefixReMap.get(qt)
+      return Boolean(pRe && (pRe.test(h.bodyLow) || pRe.test(h.cleanLow)))
+    }
 
     const termDocFreq = new Map()
     for (const qt of qTerms) {
       let dfCnt = 0
       for (const h of habitats) {
-        if (h.bodyLow.includes(qt) || h.cleanLow.includes(qt)) dfCnt += 1
+        if (matchesHabAny(h, qt)) dfCnt += 1
       }
       termDocFreq.set(qt, Math.max(1, dfCnt))
     }
 
     for (const h of habitats) {
       let sc = 0
-      if (h.cleanLow.length >= 3 && qLow.includes(h.cleanLow)) {
+      if (h.cleanLow.length >= 3 && hasBoundPhrase(qLow, h.cleanLow)) {
         sc += 12
       } else if (h.titleWords.length > 0) {
-        const hitTw = h.titleWords.filter((tw) => qTerms.includes(tw)).length
+        const hitTw = h.titleWords.filter((tw) => qTerms.includes(tw) || qStemSet.has(habStem(tw))).length
         if (hitTw > 0) sc += (hitTw / h.titleWords.length) * 6
       }
       for (const qt of qTerms) {
-        if (h.bodyLow.includes(qt)) {
+        if (matchesHabBody(h, qt)) {
           const idfW = 1 + Math.log((habitats.length + 1) / (termDocFreq.get(qt) || 1))
           sc += idfW
         }
@@ -1462,14 +1549,17 @@ void function attachHabitatBridgeV14(root) {
       .filter((h) => h.isHop1)
       .map((h) => h.rawTitle.toLowerCase() + ' ' + h.bodyLow)
       .join(' ')
+    const hop1Words = hop1CorpusLow.match(/[a-z\d]+/g) || []
+    const hop1WordSet = new Set(hop1Words)
+    const hop1StemSet = new Set(hop1Words.map(habStem))
 
     const bridgeCands = []
     for (const h of habitats) {
       if (h.isHop1) continue
       let bSc = 0
-      if (h.cleanLow.length >= 4 && hop1CorpusLow.includes(h.cleanLow)) {
+      if (h.cleanLow.length >= 4 && hasBoundPhrase(hop1CorpusLow, h.cleanLow)) {
         bSc += 10 + Math.min(6, h.cleanLow.length * 0.25)
-      } else if (h.titleWords.length >= 2 && h.titleWords.every((tw) => hop1CorpusLow.includes(tw))) {
+      } else if (h.titleWords.length >= 2 && h.titleWords.every((tw) => hop1WordSet.has(tw) || hop1StemSet.has(habStem(tw)))) {
         bSc += 7
       }
       if (bSc > 0) {
@@ -1520,8 +1610,9 @@ void function attachHabitatBridgeV14(root) {
             let sIdx = -1
             while ((sIdx += 1) < sents.length) {
               const st = sents.at(sIdx)
-              const stLow = st.toLowerCase()
-              const hasQ = qTerms.some((qt) => stLow.includes(qt))
+              const stWords = st.toLowerCase().match(/[a-z\d]+/g) || []
+              const stStemSet = new Set(stWords.map(habStem))
+              const hasQ = qTerms.some((qt) => stWords.includes(qt) || stStemSet.has(qStemMap.get(qt)))
               const hasFact = /\d/.test(st) || ANAPHORA_LEAD_RE.test(st) || /\b(?:is|was|were|born|known|directed|wrote|played|portrayed|located|founded|served|named|american|british)\b/i.test(st)
               if (sIdx === 0 || hasQ || hasFact) keptS.push(st)
             }

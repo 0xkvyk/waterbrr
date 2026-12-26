@@ -98,7 +98,7 @@ void function () {
     if (masterBtn) masterBtn.setAttribute('aria-checked', uiState.enabled ? 'true' : 'false')
     if (subState) {
       subState.textContent = uiState.enabled
-        ? 'Enterprise DLP Active · ChatGPT, Claude & Gemini'
+        ? 'Enterprise DLP Active \u00B7 ChatGPT, Claude & Gemini'
         : 'Paused across all tabs'
       subState.style.color = uiState.enabled ? '#94a3b8' : '#f59e0b'
     }

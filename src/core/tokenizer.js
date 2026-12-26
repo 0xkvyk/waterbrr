@@ -260,7 +260,8 @@ void function calibrateWaterbrrTokenizer(root) {
   if (!api) {
     return
   }
-  const PRETOKEN_RE = /_[a-z]\d+\b|https?:\/\/|[A-Za-z]+|\d+|==|!=|<=|>=|->|--|[^\sA-Za-z\d]/g
+  const PRETOKEN_RE = /_[a-z]\d+\b|https?:\/\/|[A-Za-z]+|\d+|==|!=|<=|>=|->|--|[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[\uac00-\ud7af\u0e00-\u0eff\u1780-\u17ff]+|[\p{L}\p{M}]+|[^\sA-Za-z\d]/gu
+  const NON_ASCII_LETTER_RE = /^\p{L}/u
   api.estimateTokens = function calibratedEstimateTokens(text) {
     if (!text || typeof text !== 'string') {
       return 0
@@ -296,6 +297,16 @@ void function calibrateWaterbrrTokenizer(root) {
         }
       } else if (c0 >= 48 && c0 <= 57) {
         total += Math.ceil(part.length / 3)
+      } else if (c0 > 127) {
+        if ((c0 >= 0x3040 && c0 <= 0x30ff) || (c0 >= 0x3400 && c0 <= 0x9fff) || (c0 >= 0xf900 && c0 <= 0xfaff)) {
+          total += 1
+        } else if ((c0 >= 0xac00 && c0 <= 0xd7af) || (c0 >= 0x0e00 && c0 <= 0x0eff) || (c0 >= 0x1780 && c0 <= 0x17ff)) {
+          total += Math.ceil(part.length * 0.75)
+        } else if (NON_ASCII_LETTER_RE.test(part)) {
+          total += Math.ceil(part.length / 3.2)
+        } else {
+          total += 1
+        }
       } else {
         total += 1
       }
@@ -323,9 +334,9 @@ void function attachWaterbrrDlpShield(root) {
   const PEM_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g
   const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
   const AWS_KEY_RE = /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/g
-  const VENDOR_KEY_RE = /\b(?:sk[-_](?:live|test|proj|ant[-_a-z0-9]*)[-_A-Za-z0-9]{12,}|sk-[A-Za-z0-9]{16,}|rk[-_](?:live|test)[-_A-Za-z0-9]{12,}|whsec_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{18,}|glpat-[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{28,}|hf_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{16,}|SG\.[A-Za-z0-9_-]{14,}\.[A-Za-z0-9_-]{14,}|(?:secret|ntn)_[A-Za-z0-9]{20,}|dapi[0-9a-f]{32}|lin_api_[A-Za-z0-9]{20,}|pplx-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|r8_[A-Za-z0-9]{20,}|\d{8,11}:[A-Za-z0-9_-]{30,45})\b/g
-  const CRED_URI_RE = /(?:https?|sftp|ftp|ssh|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:[^/\s@]+@[^\s"'<>]+/gi
-  const BEARER_CTX_RE = /(\b(?:Authorization\s*:\s*)?Bearer\s+)([A-Za-z0-9._~+/=-]{8,})(?![A-Za-z0-9._~+/=-])/gi
+  const VENDOR_KEY_RE = /\b(?:https:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+)|sk[-_](?:live|test|proj|ant[-_a-z0-9]*)[-_A-Za-z0-9]{12,}|sk-[A-Za-z0-9]{16,}|rk[-_](?:live|test)[-_A-Za-z0-9]{12,}|whsec_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{18,}|glpat-[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{28,}|hf_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{16,}|SG\.[A-Za-z0-9_-]{14,}\.[A-Za-z0-9_-]{14,}|(?:secret|ntn)_[A-Za-z0-9]{20,}|dapi[0-9a-f]{32}|lin_api_[A-Za-z0-9]{20,}|pplx-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|r8_[A-Za-z0-9]{20,}|\d{8,11}:[A-Za-z0-9_-]{30,45})\b/g
+  const CRED_URI_RE = /(?:https?|sftp|ftp|ssh|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:?#@]+:[^/\s?#@]+@[^\s"'<>]+/gi
+  const BEARER_CTX_RE = /(\b(?:(?:Authorization\s*:\s*)?Bearer|Authorization\s*:\s*Basic)\s+)([A-Za-z0-9._~+/=-]{8,})(?![A-Za-z0-9._~+/=-])/gi
   const HEADER_KEY_RE = /(\b(?:x-api-key|x-auth-token|api-key)\s*:\s*["']?)([^\s"',\x3b<>]{6,})(["']?)/gi
   const CURL_AUTH_RE = /(\bcurl\b[^\n]*?\s(?:-u|--user)\s+["']?[^/\s:"']+:)(?!\[REDACTED)([^\s"']{4,})(["']?)/gi
 

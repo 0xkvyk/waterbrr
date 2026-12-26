@@ -25,7 +25,7 @@ function Fetch-Bytes {
     [string]$Label
   )
   $headers = @{
-    'User-Agent' = 'waterbrr-real-bench/1.3.2'
+    'User-Agent' = 'waterbrr-real-bench/1.4.2'
     'Accept' = 'application/json, text/plain, */*'
   }
   $tmpDir =
@@ -47,7 +47,18 @@ function Fetch-Bytes {
       $u =
         [string]$uEnum.Current
       try {
-        Invoke-WebRequest -Uri $u -Headers $headers -OutFile $tmpFile -UseBasicParsing -TimeoutSec 60
+        $reqParams = @{
+          Uri =
+            $u
+          Headers =
+            $headers
+          OutFile =
+            $tmpFile
+          UseBasicParsing =
+            [bool]1
+          TimeoutSec = 60
+        }
+        Invoke-WebRequest @reqParams
         if (Test-Path -LiteralPath $tmpFile) {
           $rawBytes =
             [System.IO.File]::ReadAllBytes(
@@ -60,13 +71,16 @@ function Fetch-Bytes {
               $shaAlg.ComputeHash(
                 $rawBytes
               )
+            $shaAlg.Dispose()
             $shaHex =
               [BitConverter]::ToString(
                 $hBytes
               ).Replace('-', '').Substring(0, 16)
             return @{
-              bytes = $rawBytes
-              sha = $shaHex
+              bytes =
+                $rawBytes
+              sha =
+                $shaHex
             }
           }
         }
@@ -83,6 +97,8 @@ function Fetch-Bytes {
   )
 }
 
+$nl =
+  [string][char]10
 $ranksPath =
   Join-Path -Path $cacheDir -ChildPath 'o200k-ranks.js'
 if (-not (Test-Path -LiteralPath $ranksPath)) {
@@ -90,12 +106,22 @@ if (-not (Test-Path -LiteralPath $ranksPath)) {
     Fetch-Bytes -Label 'o200k_base.tiktoken' -Urls @(
       'https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken'
     )
+  $cr =
+    [string][char]13
+  $crlf =
+    $cr +
+    $nl
   $tikTxt =
     [System.Text.Encoding]::UTF8.GetString(
       $tik.bytes
-    ).Replace("`r`n", "`n").Trim()
+    ).Replace(
+      $crlf,
+      $nl
+    ).Trim()
   $cnt =
-    ($tikTxt -split "`n").Count
+    $tikTxt.Split(
+      [char]10
+    ).Length
   $b64 =
     [Convert]::ToBase64String(
       [System.Text.Encoding]::UTF8.GetBytes(
@@ -103,8 +129,16 @@ if (-not (Test-Path -LiteralPath $ranksPath)) {
       )
     )
   $rJs =
-    "globalThis.__WB_O200K_META = { ranks: " + $cnt + ", sha256: '" + $tik.sha + "' }`n" +
-    "globalThis.__WB_O200K_TIKTOKEN_B64 = '" + $b64 + "'`n"
+    'globalThis.__WB_O200K_META = { ranks: ' +
+    [string]$cnt +
+    ", sha256: '" +
+    [string]$tik.sha +
+    "' }" +
+    $nl +
+    "globalThis.__WB_O200K_TIKTOKEN_B64 = '" +
+    $b64 +
+    "'" +
+    $nl
   [System.IO.File]::WriteAllText(
     $ranksPath,
     $rJs,
@@ -147,35 +181,125 @@ $np =
     'https://registry.npmjs.org/-/v1/search?text=opentelemetry&size=25'
   )
 
-$sb =
-  New-Object System.Text.StringBuilder
 $nowUtc =
   (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-[void]$sb.AppendLine("globalThis.__WB_REAL_PROVENANCE = {")
-[void]$sb.AppendLine("  fetchedAt: '" + $nowUtc + "',")
-[void]$sb.AppendLine("  hotpotSha: '" + $hp.sha + "',")
-[void]$sb.AppendLine("  piiSha: '" + $pii.sha + "',")
-[void]$sb.AppendLine("  apacheSha: '" + $ap.sha + "',")
-[void]$sb.AppendLine("  sshSha: '" + $ssh.sha + "',")
-[void]$sb.AppendLine("  linuxSha: '" + $lx.sha + "',")
-[void]$sb.AppendLine("  vscodeSha: '" + $vs.sha + "',")
-[void]$sb.AppendLine("  reactSha: '" + $rc.sha + "',")
-[void]$sb.AppendLine("  npmSha: '" + $np.sha + "'")
-[void]$sb.AppendLine("}")
-[void]$sb.AppendLine("globalThis.__WB_REAL_HOTPOT_B64 = '" + [Convert]::ToBase64String($hp.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_PII_B64 = '" + [Convert]::ToBase64String($pii.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_APACHE_B64 = '" + [Convert]::ToBase64String($ap.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_SSH_B64 = '" + [Convert]::ToBase64String($ssh.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_LINUX_B64 = '" + [Convert]::ToBase64String($lx.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_VSCODE_B64 = '" + [Convert]::ToBase64String($vs.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_REACT_B64 = '" + [Convert]::ToBase64String($rc.bytes) + "'")
-[void]$sb.AppendLine("globalThis.__WB_REAL_NPM_B64 = '" + [Convert]::ToBase64String($np.bytes) + "'")
+$outLines = @(
+  'globalThis.__WB_REAL_PROVENANCE = {',
+  (
+    "  fetchedAt: '" +
+    $nowUtc +
+    "',"
+  ),
+  (
+    "  hotpotSha: '" +
+    [string]$hp.sha +
+    "',"
+  ),
+  (
+    "  piiSha: '" +
+    [string]$pii.sha +
+    "',"
+  ),
+  (
+    "  apacheSha: '" +
+    [string]$ap.sha +
+    "',"
+  ),
+  (
+    "  sshSha: '" +
+    [string]$ssh.sha +
+    "',"
+  ),
+  (
+    "  linuxSha: '" +
+    [string]$lx.sha +
+    "',"
+  ),
+  (
+    "  vscodeSha: '" +
+    [string]$vs.sha +
+    "',"
+  ),
+  (
+    "  reactSha: '" +
+    [string]$rc.sha +
+    "',"
+  ),
+  (
+    "  npmSha: '" +
+    [string]$np.sha +
+    "'"
+  ),
+  '}',
+  (
+    "globalThis.__WB_REAL_HOTPOT_B64 = '" +
+    [Convert]::ToBase64String(
+      $hp.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_PII_B64 = '" +
+    [Convert]::ToBase64String(
+      $pii.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_APACHE_B64 = '" +
+    [Convert]::ToBase64String(
+      $ap.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_SSH_B64 = '" +
+    [Convert]::ToBase64String(
+      $ssh.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_LINUX_B64 = '" +
+    [Convert]::ToBase64String(
+      $lx.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_VSCODE_B64 = '" +
+    [Convert]::ToBase64String(
+      $vs.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_REACT_B64 = '" +
+    [Convert]::ToBase64String(
+      $rc.bytes
+    ) +
+    "'"
+  ),
+  (
+    "globalThis.__WB_REAL_NPM_B64 = '" +
+    [Convert]::ToBase64String(
+      $np.bytes
+    ) +
+    "'"
+  ),
+  ''
+)
 
+$corpText =
+  [string]::Join(
+    $nl,
+    $outLines
+  )
 $corpOut =
   Join-Path -Path $cacheDir -ChildPath 'real-corpora.js'
 [System.IO.File]::WriteAllText(
   $corpOut,
-  $sb.ToString().Replace("`r`n", "`n"),
+  $corpText,
   $utf8NoBom
 )
 Write-Host '[CACHED] Official o200k_base.tiktoken + 8 real public datasets ready.' -ForegroundColor Green

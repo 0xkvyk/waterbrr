@@ -653,9 +653,13 @@ void function initWaterbrrLosslessPack(root) {
           if (mm) msVals.push(Number(mm.at(1)))
         }
       }
-      const rangeTag = msVals.length >= 2
-        ? ('ms=' + Math.min.apply(null, msVals) + '..' + Math.max.apply(null, msVals))
-        : ''
+      let minMs = Infinity
+      let maxMs = -Infinity
+      for (const mv of msVals) {
+        if (mv < minMs) minMs = mv
+        if (mv > maxMs) maxMs = mv
+      }
+      const rangeTag = msVals.length >= 2 ? ('ms=' + minMs + '..' + maxMs) : ''
       const compacted = []
       let p = -1
       while ((p += 1) < out.length) {
@@ -710,11 +714,13 @@ void function initWaterbrrLosslessPack(root) {
     const HANDLE_RE = /_[tuapihek]\d+\b|\[REDACTED/i
     const SAFE_AFFIX_RE = /^[A-Za-z\d._:/-]+$/
     const HEX_PFX_RE = /^(?:sha)?[\da-f]{10,}$/i
+    const URL_COL0_RE = /(?:^|[._])(?:url|uri|href|endpoint|repo_api)$/i
 
-    let pos = 0
+    let pos = -1
     while ((pos += 1) < outHdrs.length) {
       const colName = outHdrs.at(pos)
       if (ID_KEY_RE.test(colName)) continue
+      if (pos === 0 && !URL_COL0_RE.test(colName)) continue
       const vals = colStringLists.at(pos)
       if (!Array.isArray(vals) || vals.length !== gridRows.length) continue
 
