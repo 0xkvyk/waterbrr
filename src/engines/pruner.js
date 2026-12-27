@@ -1972,7 +1972,7 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
 
   const CODE_STACK_LINE_RE = /^(?:Traceback \(most recent call last\):|\s+File "[^"]+", line \d+|\s+at\s+\S+\s+\([^)]+:\d+:\d+\)|(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception|Warning|Fault):|>>>\s|\.\.\.\s|\s{4,}\S)/
   const CODE_SIGNAL_RE = /(?:`[^`\n]+`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json|html|css)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w*|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[a-z_][A-Za-z0-9_]{2,}\()/
-  const IDENT_EXTRACT_RE = /`([^`\n]{2,80})`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w+\b|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-zA-Z0-9_]{3,}\b|\b([A-Za-z_][A-Za-z0-9_]{2,})\(|\b([A-Za-z_][A-Za-z0-9_]{3,})\s+(?:method|function|class|attribute|property|field|module|lookup|validator)\b/g
+    const IDENT_EXTRACT_RE = /`([^`\n]{2,80})`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w+\b|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[A-Z]{3,}\b|\b([A-Za-z_][A-Za-z0-9_]{2,})\(|\b([A-Za-z_][A-Za-z0-9_]{3,})\s+(?:method|function|class|attribute|property|field|module|lookup|validator)\b/g
 
   function isBugReportWithCode(text) {
     if (text.length < 160) return false
@@ -2095,9 +2095,14 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
     return candidate.length > 0 && candidate.length < raw.length ? candidate : raw
   }
 
-  wb.pruner.pruneText = function pruneTextWithCodeGuard(rawText, opts) {
+    wb.pruner.pruneText = function pruneTextWithCodeGuard(rawText, opts) {
+    if (opts && opts.mode === 'safe') {
+      return origPrune.call(this, rawText, opts)
+    }
     if (typeof rawText === 'string' && isBugReportWithCode(rawText)) {
       const guardedText = pruneCodeAwareBugReport(rawText, opts)
+      const tokFn = wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function' ? wb.tokenizer.estimateTokens : (s) => Math.ceil(String(s || '').length / 4)
+      const saved = Math.max(0, tokFn(rawText) - tokFn(guardedText))
       const baseRes = origPrune.call(this, rawText, opts)
       if (typeof baseRes === 'string') {
         return guardedText
@@ -2105,10 +2110,15 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
       if (baseRes && typeof baseRes === 'object') {
         return Object.assign({}, baseRes, {
           text: guardedText,
-          changed: guardedText !== rawText
+          savedTokens: saved,
+          changed: guardedText !== rawText && saved > 0
         })
       }
-      return guardedText
+      return {
+        text: guardedText,
+        savedTokens: saved,
+        changed: guardedText !== rawText && saved > 0
+      }
     }
     return origPrune.call(this, rawText, opts)
   }
@@ -2128,7 +2138,7 @@ void function installWaterbrrTcocDecisionCliqueShield(root) {
   const SHIELD_OPEN = FENCE + 'wb_shield'
   const SHIELD_UNWRAP_RE = new RegExp(SHIELD_OPEN + '\\r?\\n([\\s\\S]*?)\\r?\\n' + FENCE, 'g')
   const BADGE_CAND_RE = /^(?:\d+(?:\.\d+)?\s*(?:points?|pts?|marks?)|\*?\s*required)$/i
-  const LOG_OR_KV_HEAD_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}:\d{2}:\d{2}|https?:\/\/|[A-Za-z0-9_.-]+:\s+\S)/
+  const LOG_OR_KV_HEAD_RE = /^(?:\d{4}[-/]\d{2}[-/]\d{2}|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\[\w{3}\s+\w{3}\s+\d|\d{2}:\d{2}:\d{2}|https?:\/\/|[A-Za-z0-9_.-]+:\s+\S)/
 
   function estTok(s) {
     const t = wb.tokenizer

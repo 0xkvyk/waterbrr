@@ -587,7 +587,7 @@ void function initWaterbrrLosslessPack(root) {
     while ((idx += 1) < lines.length) {
       const ln = lines.at(idx)
       const t = ln.trim()
-      if (!t || CRITICAL_LOG_RE.test(ln) || STACK_FRAME_RE.test(ln) || ln.includes('?')) {
+      if (!t || STACK_FRAME_RE.test(ln) || ln.includes('?')) {
         lineSigs.push(null)
       } else {
         const sig = logTemplateSignature(ln)
@@ -712,7 +712,7 @@ void function initWaterbrrLosslessPack(root) {
     const DELIM_SET = '.-/_:'
     const PURE_NUM_RE = /^[+-]?\d+(?:\.\d+)?$/
     const HANDLE_RE = /_[tuapihek]\d+\b|\[REDACTED/i
-    const SAFE_AFFIX_RE = /^[A-Za-z\d._:/-]+$/
+    const SAFE_AFFIX_RE = /^[A-Za-z\d._:/{}-]+$/
     const HEX_PFX_RE = /^(?:sha)?[\da-f]{10,}$/i
     const URL_COL0_RE = /(?:^|[._])(?:url|uri|href|endpoint|repo_api)$/i
 
@@ -845,7 +845,7 @@ void function initWaterbrrLosslessPack(root) {
       }
       if (!roundOk || matchedCnt < minMatchedRows) continue
 
-      const spec = '(' + snapP + '*' + snapS + ')'
+      const spec = '(' + snapP.replace(/\{/g, '%7B').replace(/\}/g, '%7D') + '*' + snapS.replace(/\{/g, '%7B').replace(/\}/g, '%7D') + ')'
       if (origCost - (estTok(spec) + newCost) < 8) continue
 
       outHdrs.splice(pos, 1, colName + spec)

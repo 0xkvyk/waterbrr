@@ -448,11 +448,30 @@ void function initWaterbrrEnterpriseDlp(root) {
       return tokenFor(full, 'EMAIL')
     })
 
+        working = working.replace(/(?:\+|00)\d{1,3}[\s.-]+(?:\(0\)[\s.-]*)?(?:\(\d{1,4}\)[\s.-]*)?\d{2,5}(?:[\s.-]+\d{2,6}){1,4}(?:\s*(?:x|ext\.?)\s*\d{1,6})?/gi, (full, offset, whole) => {
+      if (isAlreadyVaulted(full)) return full
+      const dig = full.replace(/\D/g, '')
+      if (dig.length < 9 || dig.length > 16) return full
+      const beforeCtx = whole.slice(Math.max(0, offset - 18), offset)
+      if (/[-./:T_k]$/.test(beforeCtx)) return full
+      if (/\b(?:port|ports|range|rfc|iso|err|error|code|id|build|ver|version|lines?|rows?)\s*$/i.test(beforeCtx)) return full
+      bumpCat('Phone')
+      return tokenFor(full.trim(), 'PHONE')
+    })
+
     PHONE_CTX_RE.lastIndex = 0
     working = working.replace(PHONE_CTX_RE, (full, pre, phVal) => {
       if (isAlreadyVaulted(phVal)) return full
+      let cleanPre = pre
+      let fullPh = phVal
+      const ccTail = pre.match(/((?:\+|00)\d{1,3}[\s.-]+)$/)
+      if (ccTail) {
+        const ccStr = ccTail[0]
+        cleanPre = pre.slice(0, pre.length - ccStr.length)
+        fullPh = ccStr + phVal
+      }
       bumpCat('Phone')
-      return pre + tokenFor(phVal.trim(), 'PHONE')
+      return cleanPre + tokenFor(fullPh.trim(), 'PHONE')
     })
 
     PHONE_POST_RE.lastIndex = 0
@@ -1375,11 +1394,12 @@ void function installWaterbrrTlrDlpUpgrade(root) {
   const DIFF_META_LINE_RE = /^(?:diff --git |index [0-9a-f]{6,}\.\.|--- a\/|\+\+\+ b\/|@@ -\d)/
   const HANDLE_OR_MASK_RE = /(?:\[REDACTED_|\[CHK_|\[NAIVE_|\b_[tuapihek]\d+\b)/
   const SAFE_EMAIL_DOM_RE = /@(?:example\.(?:com|org|net)|localhost|test\.(?:com|org)|invalid|users\.noreply\.github\.com|djangoproject\.com|python\.org)$/i
-  const VER_PREFIX_RE = /(?:version|release|semver|python|django|react|node|npm|chrome|firefox|safari|webkit|v)\s*[:=]?\s*$/i
+    const VER_PREFIX_RE = /(?:version|release|semver|python|django|react|node|npm|chrome|firefox|safari|webkit|v)\s*[:=]?\s*$/i
+  const ID_OR_TS_PRE_RE = /(?:[a-z0-9_]*_id|\b(?:id|uid|uuid|snowflake|trace|span|tx|order|item|sku|serial|timestamp|epoch|usec|nsec|ns|ms|port|version|build|commit|issue|ref))\s*[:=#"]*\s*$/i
 
-  const HW_BIRTH_RE = /\b(?:dob|d\.o\.b|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?|geburtsdatum|naissance)\b/i
-  const HW_PHONE_RE = /\b(?:phone|tel|telephone|mobile|cell|cellular|fax|whatsapp|call\s+(?:me|us)|contact\s*(?:no|num|number)?|reach\s+(?:me|us)\s+(?:at|on)|number\s+is)\b/i
-  const HW_CARD_RE = /\b(?:credit\s*card|debit\s*card|card\s*(?:no|num|number)|visa|mastercard|amex|american\s+express|discover|diners|jcb|cc\s*#|pan)\b/i
+  const HW_BIRTH_RE = /\b(?:dob|d\.o\.b|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?|geburtsdatum|naissance|holder'?s\s+name\s*:\s*(?:mr|ms|mrs|miss|dr)\.?)/i
+  const HW_PHONE_RE = /\b(?:phone|tel|telephone|mobile|cell|cellular|fax|whatsapp|call\s+(?:me|us)|by\s+calling|contact\s*(?:no|num|number)?|reach\s+(?:me|us)\s+(?:at|on)|number\s+is)\b/i
+  const HW_CARD_RE = /\b(?:credit\s*card|debit\s*card|card\s*(?:no|num|number|details)?|visa|mastercard|amex|american\s+express|discover|diners|jcb|cc\s*#|pan|payment\s+is\s+(?:now\s+)?due|pay\s+(?:with|by|via))\b/i
   const HW_BANK_RE = /\b(?:iban|bank\s+account|routing(?:\s+number)?|aba|swift|bic|wire\s+transfer|transit\s+number)\b/i
   const HW_SSN_RE = /\b(?:ssn|social\s+security|taxpayer|tax\s*id|tin|itin|ein|national\s+id|insee|nir|ni\s+number)\b/i
   const HW_IP_RE = /\b(?:ipv4|ipv6|ip\s*address|server\s*address|vpn(?:\s+server)?|client\s+ip|remote\s+ip|host\s+ip|mac\s+address|gateway)\b/i
@@ -1624,13 +1644,14 @@ void function installWaterbrrTlrDlpUpgrade(root) {
       return m
     })
 
-    working = working.replace(/\b(?:(19\d{2}|20[012]\d)[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])|(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](19\d{2}|20[012]\d)|(0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])[-/.](19\d{2}|20[012]\d))\b/g, (m, offset) => {
-      const whole = working
+        working = working.replace(/\b(?:(?:19\d{2}|20[012]\d)[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:19\d{2}|20[012]\d)|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:19\d{2}|20[012]\d))\b/g, (m, offset, whole) => {
       if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const pre32 = whole.slice(Math.max(0, offset - 32), offset)
+      if (VER_PREFIX_RE.test(pre32) || ID_OR_TS_PRE_RE.test(pre32)) return m
       const cue = windowCue(whole, offset, m.length)
       const yrMatch = m.match(/(19\d{2}|20[012]\d)/)
-      const yr = yrMatch ? Number(yrMatch.at(1)) : 2025
-      if (HW_BIRTH_RE.test(cue) || tableCells.get(m) === 'dob' || (!hasCodeFence && piiSignals >= 1 && yr >= 1920 && yr <= 2007)) {
+      const yr = yrMatch ? Number(yrMatch[0]) : 2026
+      if (HW_BIRTH_RE.test(cue) || tableCells.get(m) === 'dob' || (!hasCodeFence && piiSignals >= 1 && yr >= 1905 && yr <= 2009)) {
         extraHits += 1
         piiSignals += 1
         return emit(m, 'DOB')
@@ -1690,7 +1711,37 @@ void function installWaterbrrTlrDlpUpgrade(root) {
       return m
     })
 
-    working = working.replace(/\b(?:\(\d{3,5}\)[\s.-]*\d{3,5}[\s.-]*\d{4,5}|\d{3,5}[.-]\d{3,7}(?:[.-]\d{3,5})?|07\d{3}\s+\d{6}|0[1-9](?:\s+\d{2}){4})(?:\s*(?:x|ext\.?)\s*\d{1,5})?\b/gi, (m, offset, whole) => {
+        working = working.replace(/\b(?:\d{3}[\s.-]\d{2}[\s.-]\d{4}|\d{3}\.\d{4}\.\d{4}|\d{11}|\d{9})\b/g, (m, offset, whole) => {
+      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
+      const pre28 = whole.slice(Math.max(0, offset - 28), offset)
+      if (VER_PREFIX_RE.test(pre28) || ID_OR_TS_PRE_RE.test(pre28)) return m
+      const cue = windowCue(whole, offset, m.length)
+      const isDashed = m.length === 11 && m.charAt(3) === '-' && m.charAt(6) === '-'
+      const isSpaced = m.length === 11 && m.charAt(3) === ' ' && m.charAt(6) === ' '
+      if (HW_SSN_RE.test(cue) || tableCells.get(m) === 'ssn') {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      if (m.length === 9 && HW_BANK_RE.test(cue)) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'ROUTING')
+      }
+      if (!hasCodeFence && piiSignals >= 1 && (isDashed || (isSpaced && /\b(?:include|provide|enter|your)\b/i.test(cue)))) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      if (!hasCodeFence && m.length === 11 && !m.includes('.') && !isSpaced && piiSignals >= 2) {
+        extraHits += 1
+        piiSignals += 1
+        return emit(m, 'SSN_TIN')
+      }
+      return m
+    })
+
+    working = working.replace(/(?:(?<![A-Za-z0-9_])\(\d{3,5}\)[\s.-]*\d{3,5}[\s.-]*\d{4,5}|\b\d{3,5}[.-]\d{3,7}(?:[.-]\d{3,5})?|\b07\d{3}\s+\d{6}|\b0[1-9](?:\s+\d{2}){4})(?:\s*(?:x|ext\.?)\s*\d{1,5})?\b/gi, (m, offset, whole) => {
       if (HANDLE_OR_MASK_RE.test(m)) return m
       const dig = m.replace(/\D/g, '')
       if (dig.length < 9 || dig.length > 15) return m
@@ -1707,39 +1758,19 @@ void function installWaterbrrTlrDlpUpgrade(root) {
       return m
     })
 
-    working = working.replace(/\b\d{3}-\d{2}-\d{4}\b|\b\d{11}\b|\b\d{9}\b/g, (m, offset, whole) => {
-      if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
-      const cue = windowCue(whole, offset, m.length)
-      const isDashed = m.includes('-')
-      if (HW_SSN_RE.test(cue) || tableCells.get(m) === 'ssn') {
-        extraHits += 1
-        piiSignals += 1
-        return emit(m, 'SSN_TIN')
-      }
-      if (m.length === 9 && HW_BANK_RE.test(cue)) {
-        extraHits += 1
-        piiSignals += 1
-        return emit(m, 'ROUTING')
-      }
-      if (!hasCodeFence && isDashed && piiSignals >= 1) {
-        extraHits += 1
-        piiSignals += 1
-        return emit(m, 'SSN_TIN')
-      }
-      if (!hasCodeFence && m.length === 11 && piiSignals >= 2) {
-        extraHits += 1
-        piiSignals += 1
-        return emit(m, 'SSN_TIN')
-      }
-      return m
-    })
-
-    working = working.replace(/\b(?:[3-6]\d{3}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}|3[47]\d{2}[\s-]\d{6}[\s-]\d{5}|[3-6]\d{15})\b/g, (m, offset, whole) => {
+    working = working.replace(/\b(?:[2-6]\d{3}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}|3[47]\d{2}[\s-]\d{6}[\s-]\d{5}|\d{16})\b/g, (m, offset, whole) => {
       if (HANDLE_OR_MASK_RE.test(m) || isDiffMetaLine(whole, offset) || hasWindowGuard(whole, offset, m.length)) return m
       const dig = m.replace(/\D/g, '')
       if (TEST_CARD_PANS.has(dig)) return m
+      const nlPos = whole.lastIndexOf('\n', offset)
+      const lineStart = nlPos === -1 ? 0 : nlPos + 1
+      const preLine = whole.slice(Math.max(lineStart, offset - 44), offset)
+      if (VER_PREFIX_RE.test(preLine) || ID_OR_TS_PRE_RE.test(preLine)) return m
+      const isUnquotedJsonNum = /"\s*:\s*$/.test(preLine)
       const cue = windowCue(whole, offset, m.length)
-      if (HW_CARD_RE.test(cue) || tableCells.get(m) === 'card' || (!hasCodeFence && (piiSignals >= 1 || /\b(?:pay|payment|charge|billing|ending|exp)\b/i.test(cue)))) {
+      const hasCardCue = HW_CARD_RE.test(cue) || tableCells.get(m) === 'card' || /\b(?:pay|payment|charge|billing|ending|exp)\b/i.test(cue)
+      if (isUnquotedJsonNum && !hasCardCue) return m
+      if (hasCardCue || (!hasCodeFence && piiSignals >= 1)) {
         extraHits += 1
         piiSignals += 1
         return emit(m, 'CARD')

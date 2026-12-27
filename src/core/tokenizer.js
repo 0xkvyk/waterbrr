@@ -556,7 +556,7 @@ void function attachWaterbrrDlpShield(root) {
     BEARER_CTX_RE.lastIndex = 0
     working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       secretCount += 1
       return pre + getHandle('t', val)
     })
@@ -564,7 +564,7 @@ void function attachWaterbrrDlpShield(root) {
     HEADER_KEY_RE.lastIndex = 0
     working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       secretCount += 1
       return pre + getHandle('k', val) + post
     })
@@ -586,7 +586,7 @@ void function attachWaterbrrDlpShield(root) {
     STRONG_UNQUOTED_RE.lastIndex = 0
     working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       secretCount += 1
       return pre + getHandle('k', val)
     })
@@ -652,7 +652,7 @@ void function attachWaterbrrDlpShield(root) {
     BEARER_CTX_RE.lastIndex = 0
     working = working.replace(BEARER_CTX_RE, (full, pre, val) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       count += 1
       return pre + '[REDACTED_BEARER_TOKEN]'
     })
@@ -660,7 +660,7 @@ void function attachWaterbrrDlpShield(root) {
     HEADER_KEY_RE.lastIndex = 0
     working = working.replace(HEADER_KEY_RE, (full, pre, val, post) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       count += 1
       return pre + '[REDACTED_HEADER_KEY]' + post
     })
@@ -682,7 +682,7 @@ void function attachWaterbrrDlpShield(root) {
     STRONG_UNQUOTED_RE.lastIndex = 0
     working = working.replace(STRONG_UNQUOTED_RE, (full, pre, val) => {
       const isProseIs = /\bis\s+$/i.test(pre)
-      if (!isValidStrongSecret(val, isProseIs)) return full
+      if (!isValidStrongSecret(val, false)) return full
       count += 1
       return pre + '[REDACTED_SECRET]'
     })
