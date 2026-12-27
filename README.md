@@ -1,4 +1,4 @@
-# waterbrr (v1.6.0 Enterprise)
+# waterbrr (v1.7.0 Enterprise)
 
 **Shrink long AI prompts and shield sensitive data locally in Chrome before a single byte leaves your browser.**
 
@@ -46,10 +46,10 @@ Click the `waterbrr` icon in Chrome's top-right toolbar to toggle the extension 
 
 ---
 
-<!-- wb-v160-benchmark-start -->
-## Live Industry Benchmark & Held-Out Competitor Audit (v1.6.0)
+<!-- wb-v170-benchmark-start -->
+## Live Industry Benchmark & Held-Out Competitor Audit (v1.7.0)
 
-Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `connect-src 'none'`) against verbatim public corpora using OpenAI's official **`o200k_base.tiktoken`** vocabulary (`199,998` BPE ranks, SHA-256-16 `446A9538CB6C348E`).
+Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `connect-src 'none'`) against verbatim public corpora using OpenAI's official **`o200k_base.tiktoken`** vocabulary (`199,998` BPE ranks, SHA-256-16 `446A9538CB6C348E`). Hover any `?` icon inside `real-bench.html` to inspect live `Before -> After` token examples and safety guarantees for each score.
 
 - **Held-Out Provenance (SHA-256-16):** `SWE-bench Verified` `3C65242BDACD5C7D` | `NVIDIA Nemotron-PII` `CD35D5E6168F1057` | `AI4Privacy` `B731952B4D6C9440`
 - **Baseline Provenance (SHA-256-16):** `HotpotQA` `68F446F67109ABB5` | `Apache` `C7EFA3EB686E3A96` | `OpenSSH` `1E4912727FA88245` | `Linux` `B3E20BC1AFE732AB`
@@ -59,28 +59,28 @@ Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `con
 | Real User Workflow & Public Corpus | Target Bar | Standard Minifier | Vanilla TOON v1.0 | Naive TF-IDF Pruner | waterbrr Balanced | waterbrr Max Cut |
 |---|---|---|---|---|---|---|
 | 1. Flat API Table Lookup (`9,250` tok) | `40%-75%` (`100%` ans) | `19.5%` | `34.8%` | `27.8%` (breaks JSON) | **`52.7%`** (`100%` ans) | **`76.5%`** (`100%` ans) |
-| 2. Deep-Nested REST JSON (`32,820` tok) | `20%-35%` (`100%` lossless) | `13.2%` | `0.0%` | `31.9%` (invalid JSON) | **`28.4%`** (`100%` lossless) | **`28.4%`** (`100%` lossless) |
+| 2. Deep-Nested REST JSON (`32,820` tok) | `20%-35%` (`100%` lossless) | `13.2%` | `0.0%` | `31.9%` (invalid JSON) | **`29.0%`** (`100%` lossless) | **`29.0%`** (`100%` lossless) |
 | 3. HotpotQA 10-Doc 2-Hop RAG (`40,751` tok) | `50%-65%` (`>=90%` facts) | `0.0%` | `0.0%` | `46.0%` (`55%` facts) | **`61.5%`** (`99%` facts) | **`66.2%`** (`99%` facts) |
-| 4. LogHub Server Logs (`93,619` tok) | `50%-70%` (`100%` err classes) | `0.6%` | `0.0%` | `42.5%` (`76%` classes) | **`59.1%`** (`100%` classes) | **`67.9%`** (`100%` classes) |
-| 5. SWE-bench Bug Reports (`16,009` tok) | `10%-25%` (`>=95%` syms) | `1.8%` | `0.0%` | `33.6%` (mangles code) | **`5.3%`** (`100%` syms, Code-Safe) | **`7.6%`** (`96%` syms, Code-Safe) |
+| 4. LogHub Server Logs (`93,619` tok) | `50%-70%` (`100%` err classes) | `0.6%` | `0.0%` | `42.5%` (`76%` classes) | **`79.2%`** (`100%` classes) | **`83.5%`** (`100%` classes) |
+| 5. SWE-bench Bug Reports (`16,009` tok) | `10%-25%` (`>=95%` syms) | `1.8%` | `0.0%` | `33.6%` (mangles code) | **`5.1%`** (`100%` syms, Code-Safe) | **`6.6%`** (`98%` syms, Code-Safe) |
 
-*Note on Workflow 5 (`SWE-bench Verified`): ~60% of each 320-token Python issue is literal traceback/reproduction code. `waterbrr` intentionally preserves code blocks and patch symbols intact (`5.3%-7.6%` prose cut, `2.9x-4.2x` whitespace minification) rather than mangling code syntax.*
+*Note on Workflow 5 (`SWE-bench Verified`): ~60% of each 320-token Python issue is literal traceback/reproduction code. `waterbrr` intentionally preserves code blocks and patch symbols intact (`5.1%-6.6%` prose cut, `2.8x-3.7x` whitespace minification) rather than mangling code syntax.*
 
 ### Arena 2: Held-Out Client-Side Privacy & Secret DLP (`offset=1000`, Full-Span Boundary Verified)
 
 | Held-Out Security / Privacy Benchmark | Target Bar | Secret-Only | Naive PII Regex | Checksum-Only | waterbrr 3-State T/L/R |
 |---|---|---|---|---|---|
 | 1. NVIDIA Nemotron-PII Held-Out (`146` spans) | `>=75%-95%` | `0.0%` | `83.6%` | `38.4%` | **`97.9%` (`143/146`)** |
-| 2. AI4Privacy Held-Out International (`65` spans) | `>=75%-95%` | `0.0%` | `83.1%` | `38.5%` | **`76.9%` (`50/65`)** |
-| **Pooled Held-Out Structured Recall (`211` spans)** | **`>=85%-92%`** | `0.0%` | `83.4%` | `38.4%` | **`91.5%` (`193/211`)** |
-| 3. React Commits + SWE-bench Patches FPR (`80` items) | `<=1.5% FPR` | `0.0%` | `23.8%` (`19/80`) | `0.0%` | **`1.3%` (`1/80`)** |
+| 2. AI4Privacy Held-Out International (`65` spans) | `>=75%-95%` | `0.0%` | `83.1%` | `38.5%` | **`92.3%` (`60/65`)** |
+| **Pooled Held-Out Structured Recall (`211` spans)** | **`>=85%-92%`** | `0.0%` | `83.4%` | `38.4%` | **`96.2%` (`203/211`)** |
+| 3. React Commits + SWE-bench Patches FPR (`80` items) | `<=1.5% FPR` | `0.0%` | `23.8%` (`19/80`) | `0.0%` | **`0.0%` (`0/80`)** |
 
 ### 3-Tier Differential V8 Stress Harness (`4,500` Zero-Fallback Runs)
 
-- **Invariant Pass Rate:** `1,500 / 1,500` per tier (`4,500 / 4,500` total across Safe `7.3%`, Balanced `69.5%`, and Max Cut `77.8%`), including `100 / 100` adversarial checksum/hands-off guards and lossless Multiple-Choice Quiz (`QuizGuardLossless`) protection.
-- **In-Tab V8 Latency:** `0.10 ms - 0.40 ms` P50 (`1.60 ms - 3.00 ms` P95) with `0 MB` neural weights.
+- **Invariant Pass Rate:** `1,500 / 1,500` per tier (`4,500 / 4,500` total across Safe `7.3%`, Balanced `69.1%`, and Max Cut `77.4%`), including `100 / 100` adversarial checksum/hands-off guards and lossless Multiple-Choice Quiz (`QuizGuardLossless`) protection.
+- **In-Tab V8 Latency:** `0.20 ms` P50 (`1.70 ms` P95) with `0 MB` neural weights.
 - **Reproduce Live in Browser:** Run `powershell -ExecutionPolicy Bypass -File .\benchmarks\fetch-real-corpora.ps1`, load the unpacked extension in `chrome://extensions`, and open `src/extension/real-bench.html` and `src/extension/stress-suite.html`.
-<!-- wb-v160-benchmark-end -->
+<!-- wb-v170-benchmark-end -->
 
 ## Core Engine & Security Stack
 

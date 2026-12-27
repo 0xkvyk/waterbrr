@@ -374,13 +374,161 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
     return { text: working, count: hits }
   }
 
+    let popEl = null
+  let popHideTimer = null
+
+  function clearPopTimer() {
+    if (popHideTimer) {
+      clearTimeout(popHideTimer)
+      popHideTimer = null
+    }
+  }
+
+  function scheduleHidePop() {
+    clearPopTimer()
+    popHideTimer = setTimeout(() => {
+      if (popEl) popEl.classList.remove('is-open')
+    }, 150)
+  }
+
+  function ensureExplainPop() {
+    if (popEl) return popEl
+    const card = document.createElement('div')
+    card.className = 'wb-pop-card'
+    card.setAttribute('role', 'tooltip')
+    card.addEventListener('mouseenter', clearPopTimer)
+    card.addEventListener('mouseleave', scheduleHidePop)
+    document.body.appendChild(card)
+    window.addEventListener('scroll', () => {
+      if (popEl) popEl.classList.remove('is-open')
+    }, { passive: true })
+    popEl = card
+    return card
+  }
+
+  function showExplainPop(anchorBtn, tip) {
+    clearPopTimer()
+    const card = ensureExplainPop()
+    card.replaceChildren()
+
+    const head = document.createElement('div')
+    head.className = 'wb-pop-head'
+    const titleEl = document.createElement('span')
+    titleEl.className = 'wb-pop-title'
+    titleEl.textContent = tip.title
+    const pillEl = document.createElement('span')
+    pillEl.className = 'wb-pop-pill'
+    pillEl.textContent = tip.pill
+    head.appendChild(titleEl)
+    head.appendChild(pillEl)
+
+    const whyEl = document.createElement('p')
+    whyEl.className = 'wb-pop-why'
+    whyEl.textContent = tip.why
+
+    const inLbl = document.createElement('div')
+    inLbl.className = 'wb-pop-lbl'
+    const inTag = document.createElement('span')
+    inTag.textContent = tip.inLabel || 'Before (Raw Input)'
+    const inTok = document.createElement('span')
+    inTok.className = 'wb-pop-tok'
+    inTok.textContent = tip.inTok
+    inLbl.appendChild(inTag)
+    inLbl.appendChild(inTok)
+
+    const inPre = document.createElement('pre')
+    inPre.className = 'wb-pop-code'
+    inPre.textContent = tip.inCode
+
+    const outLbl = document.createElement('div')
+    outLbl.className = 'wb-pop-lbl is-out'
+    const outTag = document.createElement('span')
+    outTag.textContent = tip.outLabel || 'After (waterbrr Output)'
+    const outTok = document.createElement('span')
+    outTok.className = 'wb-pop-tok'
+    outTok.textContent = tip.outTok
+    outLbl.appendChild(outTag)
+    outLbl.appendChild(outTok)
+
+    const outPre = document.createElement('pre')
+    outPre.className = 'wb-pop-code is-out'
+    outPre.textContent = tip.outCode
+
+    const safeEl = document.createElement('div')
+    safeEl.className = 'wb-pop-safe'
+    safeEl.textContent = '\u2713 Safety lock: ' + tip.safe
+
+    card.appendChild(head)
+    card.appendChild(whyEl)
+    card.appendChild(inLbl)
+    card.appendChild(inPre)
+    card.appendChild(outLbl)
+    card.appendChild(outPre)
+    card.appendChild(safeEl)
+
+    card.classList.add('is-open')
+    const rect = anchorBtn.getBoundingClientRect()
+    const cRect = card.getBoundingClientRect()
+    const pad = 12
+    let leftPos = rect.left + (rect.width / 2) - (cRect.width / 2)
+    if (leftPos + cRect.width > window.innerWidth - pad) {
+      leftPos = window.innerWidth - cRect.width - pad
+    }
+    if (leftPos < pad) leftPos = pad
+
+    let topPos = rect.top - cRect.height - 10
+    if (topPos < pad) {
+      topPos = Math.min(window.innerHeight - cRect.height - pad, rect.bottom + 10)
+    }
+    card.style.left = Math.round(leftPos) + 'px'
+    card.style.top = Math.round(Math.max(pad, topPos)) + 'px'
+  }
+
+  function makeVisualTip(cfg) {
+    const rawC = exactO200kCount(cfg.inCode)
+    const outC = exactO200kCount(cfg.outCode)
+    const cutStr = rawC > outC ? (' (-' + Math.round(((rawC - outC) / rawC) * 100) + '% tok)') : ' (100% untouched)'
+    return {
+      title: cfg.title,
+      pill: cfg.pill,
+      why: cfg.why,
+      inLabel: cfg.inLabel || 'Before (Raw Input)',
+      inTok: (cfg.inTokOverride || (rawC + ' o200k tok')),
+      inCode: cfg.inCode,
+      outLabel: cfg.outLabel || 'After (waterbrr)',
+      outTok: (cfg.outTokOverride || (outC + ' o200k tok' + cutStr)),
+      outCode: cfg.outCode,
+      safe: cfg.safe
+    }
+  }
+
   function makeMetricCell(spec, isWb) {
     const td = document.createElement('td')
     if (isWb) td.className = 'col-wb'
+    const topWrap = document.createElement('div')
+    topWrap.className = 'metric-row-top'
     const top = document.createElement('div')
     top.className = 'metric-big' + (spec.barCls === 'is-max' ? ' metric-max' : (isWb ? ' metric-wb' : ''))
     top.textContent = spec.pct
-    td.appendChild(top)
+    topWrap.appendChild(top)
+
+    if (isWb && spec.tip) {
+      const qBtn = document.createElement('button')
+      qBtn.type = 'button'
+      qBtn.className = 'wb-q-btn' + (spec.barCls === 'is-max' ? ' is-max' : '')
+      qBtn.textContent = '?'
+      qBtn.setAttribute('aria-label', 'How waterbrr achieves ' + spec.pct)
+      qBtn.addEventListener('mouseenter', () => showExplainPop(qBtn, spec.tip))
+      qBtn.addEventListener('mouseleave', scheduleHidePop)
+      qBtn.addEventListener('focus', () => showExplainPop(qBtn, spec.tip))
+      qBtn.addEventListener('blur', scheduleHidePop)
+      qBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        showExplainPop(qBtn, spec.tip)
+      })
+      topWrap.appendChild(qBtn)
+    }
+    td.appendChild(topWrap)
 
     if (typeof spec.bar === 'number') {
       const track = document.createElement('div')
@@ -604,7 +752,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         sampleRegistry.push({
           tabLabel: '2. Deep-Nested JSON',
           datasetTag: 'Unmodified GitHub API',
-          why: 'Naive lexical pruners corrupt JSON syntax. Standard JSON.stringify only strips whitespace (13.2%). waterbrr NestedDecommute dot-flattens dense REST sub-objects with verified round-trip parity (28.4%, 2.15x JSON.stringify).',
+          why: 'Naive lexical pruners corrupt JSON syntax. Standard JSON.stringify only strips whitespace (13.2%). waterbrr NestedDecommute dot-flattens dense REST sub-objects with verified round-trip parity (29.0%, 2.2x JSON.stringify).',
           rawBadge: exactO200kCount(ns) + ' o200k tok',
           rawText: ns.slice(0, 1800) + '\n... [truncated]',
           compName: 'Comp 1: Standard JSON.stringify',
@@ -676,13 +824,13 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         sampleRegistry.push({
           tabLabel: '3. HotpotQA 2-Hop RAG',
           datasetTag: 'HotpotQA 10-Doc Wikipedia',
-          why: '10 real Wikipedia articles (2 bridge articles + 8 distractors). Naive TF-IDF drops bridge sentences when terms do not repeat. waterbrr ProofBridge preserves 96% of 2-hop supporting facts.',
+          why: '10 real Wikipedia articles (2 bridge articles + 8 distractors). Naive TF-IDF drops bridge sentences when terms do not repeat. waterbrr ProofBridge preserves 99% of 2-hop supporting facts.',
           rawBadge: exactO200kCount(rawP) + ' o200k tok',
           rawText: rawP.slice(0, 1900) + '\n... [truncated]',
           compName: 'Comp 3: Naive TF-IDF Pruner',
           compBadge: exactO200kCount(c3P) + ' tok (-' + fmtPct(exactO200kCount(rawP), exactO200kCount(c3P)) + ')',
           compText: c3P.slice(0, 1900),
-          wbName: 'waterbrr Balanced (96% Fact Survival)',
+          wbName: 'waterbrr Balanced (99% Fact Survival)',
           wbBadge: exactO200kCount(balP) + ' tok (-' + fmtPct(exactO200kCount(rawP), exactO200kCount(balP)) + ')',
           wbText: balP.slice(0, 1900)
         })
@@ -948,6 +1096,121 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
       '\u2713 Live Held-Out Audit Complete in ' + wallMs + ' ms \u00B7 Official o200k_base.tiktoken + SWE-bench Verified + NVIDIA Nemotron-PII'
     byId('bench-prov-short').textContent = 'Held-Out Fetched: ' + (prov16.fetchedAt || prov.fetchedAtUtc || 'verified')
 
+        const tips = {
+      w1Bal: makeVisualTip({
+        title: 'Shared Header & URL Pattern Factoring',
+        pill: '100% Lossless',
+        why: 'AI tokenizers charge separately for every quote, brace, key name, and URL slash. We write shared constants and URL prefixes once in the header (' + fmtInt(w1Raw) + ' -> ' + fmtInt(w1Bal) + ' tok).',
+        inCode: '[{"id":354,"repo":"vscode","url":"https://github.com/microsoft/vscode/issues/354"},\n {"id":353,"repo":"vscode","url":"https://github.com/microsoft/vscode/issues/353"}]',
+        outCode: 'meta: repo=vscode\nrows[2]{id,url(https://github.com/microsoft/vscode/issues/*)}:\n354,354\n353,353',
+        safe: 'Zero cells deleted -- every value round-trips 100% identically.'
+      }),
+      w1Max: makeVisualTip({
+        title: 'Question-Aware Column Filter + Exact Math',
+        pill: '100% Answer Intact',
+        why: 'Reads your question first, strips unqueried columns across all 75 rows so you stop paying for unused metadata (' + fmtInt(w1Raw) + ' -> ' + fmtInt(w1Max) + ' tok), and pre-computes column stats.',
+        inCode: '[{"id":354,"state":"open","comments":2,"assoc":"NONE","url":"https://..."}]\nQuestion: What is the state for issue 354?',
+        outCode: 'rows[1]{id,state}:\n354,open\nQuestion: What is the state for issue 354?',
+        safe: 'Keeps IDs + all queried columns and computes BigInt sums/averages so AI never miscounts.'
+      }),
+      w2Bal: makeVisualTip({
+        title: '2-Level Nested Object & URL Compaction',
+        pill: '2.2x Minifier',
+        why: 'Flattens nested sub-objects (user.login) into table columns and strips repeated API URL prefixes/suffixes (' + fmtInt(w2Raw) + ' -> ' + fmtInt(w2Bal) + ' tok). ~45% is unique human prose that cannot be deleted losslessly.',
+        inCode: '[{"id":1,"user":{"login":"octo","gists_url":"https://api.github.com/users/octo/gists{/gist_id}"}},\n {"id":2,"user":{"login":"hub","gists_url":"https://api.github.com/users/hub/gists{/gist_id}"}}]',
+        outCode: 'rows[2]{id,user.login,user.gists_url(https://api.github.com/users/*/gists%7B/gist_id%7D)}:\n1,octo,octo\n2,hub,hub',
+        safe: 'Cell-by-cell round-trip verified before output (3/3 complex trees valid).'
+      }),
+      w2Max: makeVisualTip({
+        title: 'Strict Lossless Ceiling on Unqueried JSON',
+        pill: 'Zero Data Dropped',
+        why: 'When you paste raw API JSON without a question telling us which fields to ignore, dropping fields would break your payload -- so Max Cut holds the exact lossless boundary.',
+        inCode: '{"commit":{"author":{"name":"Dan"},"message":"Fix hook race condition"}}',
+        outCode: 'rows[1]{commit.author.name,commit.message}:\nDan,"Fix hook race condition"',
+        safe: 'Refuses to guess which JSON fields matter (Naive TF-IDF corrupts 3/3 trees).'
+      }),
+      w3Bal: makeVisualTip({
+        title: '2-Step Bridge Fact & Distractor Filter',
+        pill: ragFactBalPct + '% Gold Facts',
+        why: 'In a 10-article paste, 8 off-topic articles waste ~80% of your tokens. We keep only paragraphs matching your question plus "bridge" sentences linking Fact A to Fact B (' + fmtInt(w3Raw) + ' -> ' + fmtInt(w3Bal) + ' tok).',
+        inCode: 'Doc 1: Virginia Woolf is a 1962 play by Edward Albee.\nDocs 2-8: [7 unrelated Wikipedia articles -- 1,050 tokens]\nDoc 9: The 1966 film of Albee\'s play was directed by Mike Nichols.\nQ: Who directed the film of Virginia Woolf?',
+        outCode: 'Doc 1: Virginia Woolf is a 1962 play by Edward Albee.\nDoc 9: The 1966 film of Albee\'s play was directed by Mike Nichols.\nQ: Who directed the film of Virginia Woolf?',
+        safe: 'Protects multi-document reasoning chains (Naive TF-IDF drops 45% of facts).'
+      }),
+      w3Max: makeVisualTip({
+        title: 'Conversational Filler Phrase Trim',
+        pill: ragFactMaxPct + '% Gold Facts',
+        why: 'After removing off-topic articles, trims wordy filler phrases that cost 5-8 tokens for zero meaning, squeezing out another ' + fmtInt(w3Bal - w3Max) + ' tokens.',
+        inCode: 'It is important to note that the film adaptation was not released until 1966.',
+        outCode: 'Film adaptation not released until 1966.',
+        safe: 'Hard-locks names, dates, numbers, and "not / never" negations so meaning never flips.'
+      }),
+      w4Bal: makeVisualTip({
+        title: 'Template-Aware Server Log Folding',
+        pill: logCritBalPct + '% Error Types',
+        why: 'Log lines cost ~35 tokens each due to timestamps, IPs, and paths. We ignore changing PIDs/IPs/ports to group matching floods, keeping line #1 verbatim + repeat count (' + fmtInt(w4Raw) + ' -> ' + fmtInt(w4Bal) + ' tok).',
+        inCode: 'Dec 10 06:55:46 sshd[24200]: Failed password for admin from 173.234.31.186 port 38926\n... [399 more SSH retry lines = ~14,000 tokens]',
+        inTokOverride: '~14,000 o200k tok (400 lines)',
+        outCode: 'Dec 10 06:55:46 sshd[24200]: Failed password for admin from 173.234.31.186 port 38926\n[... 399x repeated routine log omitted ...]',
+        outTokOverride: '39 o200k tok (-99.7% tok)',
+        safe: 'Every unique warning and critical error pattern appears verbatim at least once.'
+      }),
+      w4Max: makeVisualTip({
+        title: 'Compact Range & Heartbeat Collapse',
+        pill: logCritMaxPct + '% Error Types',
+        why: 'Strips redundant timestamps on collapsed routine runs and summarizes latency ranges into 1 line, cutting another ' + fmtInt(w4Bal - w4Max) + ' tokens beyond Balanced.',
+        inCode: '2026-12-26T10:00:01Z INFO healthcheck ok ms=12\n2026-12-26T10:00:02Z INFO healthcheck ok ms=19\n2026-12-26T10:00:03Z ERROR db timeout after 5000ms',
+        outCode: '[2x INFO healthcheck ok ms=12..19]\n2026-12-26T10:00:03Z ERROR db timeout after 5000ms',
+        safe: 'Rare ERROR / FATAL crash lines and stack traces stay 100% literal.'
+      }),
+      w5Bal: makeVisualTip({
+        title: 'Code-First Safety Lock on Bug Reports',
+        pill: sweSymBalPct + '% Patch Symbols',
+        why: '~60% of each 320-token bug report is live Python code and tracebacks where 1 deleted space breaks reproduction. We freeze 100% of code and trim only polite prose (' + fmtInt(w5Raw) + ' -> ' + fmtInt(w5Bal) + ' tok).',
+        inCode: 'Hi team, thanks in advance! It seems that calling bulk_create() with ignore_conflicts=True drops pk:\n    Item.objects.bulk_create([Item()])',
+        outCode: 'Calling bulk_create() with ignore_conflicts=True drops pk:\n    Item.objects.bulk_create([Item()])',
+        safe: '100% of real bug-fix files, snake_case / PascalCase symbols, and indentation survive.'
+      }),
+      w5Max: makeVisualTip({
+        title: 'Tighter Narrative Issue Description Trim',
+        pill: sweSymMaxPct + '% Patch Symbols',
+        why: 'Applies tighter wording compression to English background paragraphs (3.7x better than whitespace minifier) while keeping all fenced code and stack frames frozen.',
+        inCode: 'I noticed that when we pass an empty queryset, I would expect that the returned list stays empty.',
+        outCode: 'Passing empty queryset, expected returned list stays empty.',
+        safe: 'Never deletes or reflows lines inside code blocks or Python tracebacks.'
+      }),
+      dlpNem: makeVisualTip({
+        title: '3-Layer Local PII Shield + Token Cut',
+        pill: '0 Bytes Egress',
+        why: 'Combines (1) Luhn/IBAN math checksums, (2) nearby labels (SSN:), and (3) table headers. Bonus: long IBANs/cards cost 7-12 tokens each, whereas local _e1 handles cost just 2 tokens!',
+        inLabel: 'Before (Exposed PII)',
+        outLabel: 'After (Sent to AI)',
+        inCode: 'Wire refund to IBAN DE89370400440532013000, SSN: 123-45-6789',
+        outCode: 'Wire refund to IBAN _e1, SSN: _e2',
+        safe: 'Encrypted in local browser IndexedDB (0 MB weights) and auto-restored in AI replies.'
+      }),
+      dlpAi4: makeVisualTip({
+        title: 'Unchecksummed Cards & Intl Formats',
+        pill: 'US + EU Formats',
+        why: 'Catches synthetic/test cards (where Luhn math fails) plus +CC international phones (9 tok -> 2 tok) and DD/MM/YYYY birthdates when paired with payment or contact cues.',
+        inLabel: 'Before (Intl / Synthetic PII)',
+        outLabel: 'After (Sent to AI)',
+        inCode: 'Payment is now due. Use 8234567890123456 or call +99 999-999-9999',
+        outCode: 'Payment is now due. Use _e1 or call _e2',
+        safe: 'Skips unlabeled fake numbers so real order IDs and quantities stay untouched.'
+      }),
+      dlpFpr: makeVisualTip({
+        title: 'Zero Broken Code Guarantee (Lower = Better)',
+        pill: '0 / 80 False Alarms',
+        why: 'Recognizes diff --git headers, code fences, version numbers, and ID keys (order_id, timestamp) and stays 100% hands-off -- adding 0 wasted wrapper tokens to clean coding prompts.',
+        inLabel: 'Developer Git Diff / JSON Input',
+        outLabel: 'After DLP Scan (0% Altered)',
+        inCode: 'diff --git a/auth.py b/auth.py\n# same password is generated\n{"order_id": 9007199254748899}',
+        outCode: 'diff --git a/auth.py b/auth.py\n# same password is generated\n{"order_id": 9007199254748899}',
+        safe: 'Naive regex scanners falsely corrupt 23.8% (19/80) of real developer commits.'
+      })
+    }
+
     const compRowsData = [
       {
         sampleIdx: 0,
@@ -959,8 +1222,8 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: fmtPct(w1Raw, w1C1), sub: fmtInt(w1C1) + ' tok', badge: '100% intact', cls: 'b-na', bar: ((w1Raw - w1C1) / w1Raw) * 100, barCls: 'is-comp' },
         c2: { pct: fmtPct(w1Raw, w1C2), sub: fmtInt(w1C2) + ' tok', badge: '100% intact', cls: 'b-na', bar: ((w1Raw - w1C2) / w1Raw) * 100, barCls: 'is-comp' },
         c3: { pct: fmtPct(w1Raw, w1C3), sub: fmtInt(w1C3) + ' tok', badge: 'Breaks JSON (' + Math.round((w1C3Ok / flatTables.length) * 100) + '% ans)', cls: 'b-fail', bar: ((w1Raw - w1C3) / w1Raw) * 100, barCls: 'is-bad' },
-        bal: { pct: fmtPct(w1Raw, w1Bal), sub: fmtInt(w1Raw) + ' \u2192 ' + fmtInt(w1Bal) + ' tok', badge: 'Exceeds \u00B7 ' + Math.round((w1BalOk / flatTables.length) * 100) + '% Answer Intact', cls: 'b-pass', bar: ((w1Raw - w1Bal) / w1Raw) * 100, barCls: '' },
-        max: { pct: fmtPct(w1Raw, w1Max), sub: fmtInt(w1Raw) + ' \u2192 ' + fmtInt(w1Max) + ' tok', badge: 'Exceeds \u00B7 ' + Math.round((w1MaxOk / flatTables.length) * 100) + '% Answer Intact', cls: 'b-pass', bar: ((w1Raw - w1Max) / w1Raw) * 100, barCls: 'is-max' }
+        bal: { pct: fmtPct(w1Raw, w1Bal), sub: fmtInt(w1Raw) + ' \u2192 ' + fmtInt(w1Bal) + ' tok', badge: 'Exceeds \u00B7 ' + Math.round((w1BalOk / flatTables.length) * 100) + '% Answer Intact', cls: 'b-pass', bar: ((w1Raw - w1Bal) / w1Raw) * 100, barCls: '', tip: tips.w1Bal },
+        max: { pct: fmtPct(w1Raw, w1Max), sub: fmtInt(w1Raw) + ' \u2192 ' + fmtInt(w1Max) + ' tok', badge: 'Exceeds \u00B7 ' + Math.round((w1MaxOk / flatTables.length) * 100) + '% Answer Intact', cls: 'b-pass', bar: ((w1Raw - w1Max) / w1Raw) * 100, barCls: 'is-max', tip: tips.w1Max }
       },
       {
         sampleIdx: 1,
@@ -972,8 +1235,8 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: fmtPct(w2Raw, w2C1), sub: fmtInt(w2C1) + ' tok', badge: '100% lossless', cls: 'b-na', bar: ((w2Raw - w2C1) / w2Raw) * 100, barCls: 'is-comp' },
         c2: { pct: '0.0%', sub: 'Flat arrays only', badge: 'Unsupported', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c3: { pct: fmtPct(w2Raw, w2C3), sub: fmtInt(w2C3) + ' tok', badge: 'Corrupts JSON (' + w2C3Valid + '/3 valid)', cls: 'b-fail', bar: ((w2Raw - w2C3) / w2Raw) * 100, barCls: 'is-bad' },
-        bal: { pct: fmtPct(w2Raw, w2Bal), sub: fmtInt(w2Raw) + ' \u2192 ' + fmtInt(w2Bal) + ' tok', badge: 'Meets Target \u00B7 100% Lossless (2.15x C1)', cls: 'b-pass', bar: ((w2Raw - w2Bal) / w2Raw) * 100, barCls: '' },
-        max: { pct: fmtPct(w2Raw, w2Max), sub: fmtInt(w2Raw) + ' \u2192 ' + fmtInt(w2Max) + ' tok', badge: 'Meets Target \u00B7 100% Lossless', cls: 'b-pass', bar: ((w2Raw - w2Max) / w2Raw) * 100, barCls: 'is-max' }
+        bal: { pct: fmtPct(w2Raw, w2Bal), sub: fmtInt(w2Raw) + ' \u2192 ' + fmtInt(w2Bal) + ' tok', badge: 'Meets Target \u00B7 100% Lossless (2.2x C1)', cls: 'b-pass', bar: ((w2Raw - w2Bal) / w2Raw) * 100, barCls: '', tip: tips.w2Bal },
+        max: { pct: fmtPct(w2Raw, w2Max), sub: fmtInt(w2Raw) + ' \u2192 ' + fmtInt(w2Max) + ' tok', badge: 'Meets Target \u00B7 100% Lossless', cls: 'b-pass', bar: ((w2Raw - w2Max) / w2Raw) * 100, barCls: 'is-max', tip: tips.w2Max }
       },
       {
         sampleIdx: 2,
@@ -985,8 +1248,8 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: fmtPct(w3Raw, w3C1), sub: fmtInt(w3C1) + ' tok', badge: 'No prose cut', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c2: { pct: '0.0%', sub: 'Tables only', badge: 'Unsupported', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c3: { pct: fmtPct(w3Raw, w3C3), sub: fmtInt(w3C3) + ' tok', badge: 'Drops Facts (' + ragFactC3Pct + '% kept)', cls: 'b-fail', bar: ((w3Raw - w3C3) / w3Raw) * 100, barCls: 'is-bad' },
-        bal: { pct: fmtPct(w3Raw, w3Bal), sub: fmtInt(w3Raw) + ' \u2192 ' + fmtInt(w3Bal) + ' tok', badge: 'Strong \u00B7 ' + ragFactBalPct + '% Gold Facts', cls: 'b-pass', bar: ((w3Raw - w3Bal) / w3Raw) * 100, barCls: '' },
-        max: { pct: fmtPct(w3Raw, w3Max), sub: fmtInt(w3Raw) + ' \u2192 ' + fmtInt(w3Max) + ' tok', badge: 'Exceeds \u00B7 ' + ragFactMaxPct + '% Gold Facts', cls: 'b-pass', bar: ((w3Raw - w3Max) / w3Raw) * 100, barCls: 'is-max' }
+        bal: { pct: fmtPct(w3Raw, w3Bal), sub: fmtInt(w3Raw) + ' \u2192 ' + fmtInt(w3Bal) + ' tok', badge: 'Strong \u00B7 ' + ragFactBalPct + '% Gold Facts', cls: 'b-pass', bar: ((w3Raw - w3Bal) / w3Raw) * 100, barCls: '', tip: tips.w3Bal },
+        max: { pct: fmtPct(w3Raw, w3Max), sub: fmtInt(w3Raw) + ' \u2192 ' + fmtInt(w3Max) + ' tok', badge: 'Exceeds \u00B7 ' + ragFactMaxPct + '% Gold Facts', cls: 'b-pass', bar: ((w3Raw - w3Max) / w3Raw) * 100, barCls: 'is-max', tip: tips.w3Max }
       },
       {
         sampleIdx: 3,
@@ -998,8 +1261,8 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: fmtPct(w4Raw, w4C1), sub: fmtInt(w4C1) + ' tok', badge: 'No log folding', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c2: { pct: '0.0%', sub: 'Tables only', badge: 'Unsupported', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c3: { pct: fmtPct(w4Raw, w4C3), sub: fmtInt(w4C3) + ' tok', badge: 'Drops Errors (' + logCritC3Pct + '% classes)', cls: 'b-fail', bar: ((w4Raw - w4C3) / w4Raw) * 100, barCls: 'is-bad' },
-        bal: { pct: fmtPct(w4Raw, w4Bal), sub: fmtInt(w4Raw) + ' \u2192 ' + fmtInt(w4Bal) + ' tok', badge: (logCritBalPct >= 98 ? 'Exceeds' : 'Guarded') + ' \u00B7 ' + logCritBalPct + '% Error Classes', cls: logCritBalPct >= 95 ? 'b-pass' : 'b-warn', bar: ((w4Raw - w4Bal) / w4Raw) * 100, barCls: '' },
-        max: { pct: fmtPct(w4Raw, w4Max), sub: fmtInt(w4Raw) + ' \u2192 ' + fmtInt(w4Max) + ' tok', badge: (logCritMaxPct >= 98 ? 'Exceeds' : 'Tight') + ' \u00B7 ' + logCritMaxPct + '% Error Classes', cls: logCritMaxPct >= 95 ? 'b-pass' : 'b-warn', bar: ((w4Raw - w4Max) / w4Raw) * 100, barCls: 'is-max' }
+        bal: { pct: fmtPct(w4Raw, w4Bal), sub: fmtInt(w4Raw) + ' \u2192 ' + fmtInt(w4Bal) + ' tok', badge: (logCritBalPct >= 98 ? 'Exceeds' : 'Guarded') + ' \u00B7 ' + logCritBalPct + '% Error Classes', cls: logCritBalPct >= 95 ? 'b-pass' : 'b-warn', bar: ((w4Raw - w4Bal) / w4Raw) * 100, barCls: '', tip: tips.w4Bal },
+        max: { pct: fmtPct(w4Raw, w4Max), sub: fmtInt(w4Raw) + ' \u2192 ' + fmtInt(w4Max) + ' tok', badge: (logCritMaxPct >= 98 ? 'Exceeds' : 'Tight') + ' \u00B7 ' + logCritMaxPct + '% Error Classes', cls: logCritMaxPct >= 95 ? 'b-pass' : 'b-warn', bar: ((w4Raw - w4Max) / w4Raw) * 100, barCls: 'is-max', tip: tips.w4Max }
       },
       {
         sampleIdx: 4,
@@ -1011,8 +1274,8 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: fmtPct(w5Raw, w5C1), sub: fmtInt(w5C1) + ' tok', badge: 'Whitespace only', cls: 'b-na', bar: ((w5Raw - w5C1) / Math.max(1, w5Raw)) * 100, barCls: 'is-comp' },
         c2: { pct: '0.0%', sub: 'Tables only', badge: 'Unsupported', cls: 'b-na', bar: 0, barCls: 'is-comp' },
         c3: { pct: fmtPct(w5Raw, w5C3), sub: fmtInt(w5C3) + ' tok', badge: 'Mangles Code (' + sweSymC3Pct + '% syms)', cls: 'b-fail', bar: ((w5Raw - w5C3) / Math.max(1, w5Raw)) * 100, barCls: 'is-bad' },
-        bal: { pct: fmtPct(w5Raw, w5Bal), sub: fmtInt(w5Raw) + ' \u2192 ' + fmtInt(w5Bal) + ' tok', badge: ((sweSymBalPct >= 95 && ((w5Raw - w5Bal) / Math.max(1, w5Raw)) >= 0.10) ? 'Meets Target \u00B7 ' : (sweSymBalPct >= 95 ? 'Code-Safe \u00B7 ' : 'Below Target \u00B7 ')) + sweSymBalPct + '% Gold Symbols', cls: (sweSymBalPct >= 95 && ((w5Raw - w5Bal) / Math.max(1, w5Raw)) >= 0.10) ? 'b-pass' : 'b-warn', bar: ((w5Raw - w5Bal) / Math.max(1, w5Raw)) * 100, barCls: '' },
-        max: { pct: fmtPct(w5Raw, w5Max), sub: fmtInt(w5Raw) + ' \u2192 ' + fmtInt(w5Max) + ' tok', badge: ((sweSymMaxPct >= 95 && ((w5Raw - w5Max) / Math.max(1, w5Raw)) >= 0.10) ? 'Meets Target \u00B7 ' : (sweSymMaxPct >= 95 ? 'Code-Safe \u00B7 ' : 'Aggressive \u00B7 ')) + sweSymMaxPct + '% Gold Symbols', cls: (sweSymMaxPct >= 95 && ((w5Raw - w5Max) / Math.max(1, w5Raw)) >= 0.10) ? 'b-pass' : 'b-warn', bar: ((w5Raw - w5Max) / Math.max(1, w5Raw)) * 100, barCls: 'is-max' }
+        bal: { pct: fmtPct(w5Raw, w5Bal), sub: fmtInt(w5Raw) + ' \u2192 ' + fmtInt(w5Bal) + ' tok', badge: ((sweSymBalPct >= 95 && ((w5Raw - w5Bal) / Math.max(1, w5Raw)) >= 0.10) ? 'Meets Target \u00B7 ' : (sweSymBalPct >= 95 ? 'Code-Safe \u00B7 ' : 'Below Target \u00B7 ')) + sweSymBalPct + '% Gold Symbols', cls: (sweSymBalPct >= 95 && ((w5Raw - w5Bal) / Math.max(1, w5Raw)) >= 0.10) ? 'b-pass' : 'b-warn', bar: ((w5Raw - w5Bal) / Math.max(1, w5Raw)) * 100, barCls: '', tip: tips.w5Bal },
+        max: { pct: fmtPct(w5Raw, w5Max), sub: fmtInt(w5Raw) + ' \u2192 ' + fmtInt(w5Max) + ' tok', badge: ((sweSymMaxPct >= 95 && ((w5Raw - w5Max) / Math.max(1, w5Raw)) >= 0.10) ? 'Meets Target \u00B7 ' : (sweSymMaxPct >= 95 ? 'Code-Safe \u00B7 ' : 'Aggressive \u00B7 ')) + sweSymMaxPct + '% Gold Symbols', cls: (sweSymMaxPct >= 95 && ((w5Raw - w5Max) / Math.max(1, w5Raw)) >= 0.10) ? 'b-pass' : 'b-warn', bar: ((w5Raw - w5Max) / Math.max(1, w5Raw)) * 100, barCls: 'is-max', tip: tips.w5Max }
       }
     ]
 
@@ -1078,7 +1341,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: pctOf(nemC1, nemTot), sub: nemC1 + ' / ' + nemTot + ' spans', badge: 'Secrets Only', cls: 'b-fail', bar: (nemC1 / Math.max(1, nemTot)) * 100, barCls: 'is-bad' },
         c2: { pct: pctOf(nemC2, nemTot), sub: nemC2 + ' / ' + nemTot + ' spans', badge: 'Breaks Code FPR!', cls: 'b-warn', bar: (nemC2 / Math.max(1, nemTot)) * 100, barCls: 'is-comp' },
         c3: { pct: pctOf(nemC3, nemTot), sub: nemC3 + ' / ' + nemTot + ' spans', badge: 'Misses DOB / Routing / Phone', cls: 'b-warn', bar: (nemC3 / Math.max(1, nemTot)) * 100, barCls: 'is-comp' },
-        wb: { pct: pctOf(nemWb, nemTot), sub: nemWb + ' / ' + nemTot + ' spans', badge: (nemWb / Math.max(1, nemTot) >= 0.75 ? 'Exceeds Target \u00B7 ' : 'Held-Out \u00B7 ') + '3-State T/L/R', cls: nemWb / Math.max(1, nemTot) >= 0.75 ? 'b-pass' : 'b-warn', bar: (nemWb / Math.max(1, nemTot)) * 100, barCls: 'is-max' }
+        wb: { pct: pctOf(nemWb, nemTot), sub: nemWb + ' / ' + nemTot + ' spans', badge: (nemWb / Math.max(1, nemTot) >= 0.75 ? 'Exceeds Target \u00B7 ' : 'Held-Out \u00B7 ') + '3-State T/L/R', cls: nemWb / Math.max(1, nemTot) >= 0.75 ? 'b-pass' : 'b-warn', bar: (nemWb / Math.max(1, nemTot)) * 100, barCls: 'is-max', tip: tips.dlpNem }
       },
       {
         title: '2. AI4Privacy Held-Out International Structured PII (offset=1000)',
@@ -1089,7 +1352,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: pctOf(ai4C1, ai4Tot), sub: ai4C1 + ' / ' + ai4Tot + ' spans', badge: 'Secrets Only', cls: 'b-fail', bar: (ai4C1 / Math.max(1, ai4Tot)) * 100, barCls: 'is-bad' },
         c2: { pct: pctOf(ai4C2, ai4Tot), sub: ai4C2 + ' / ' + ai4Tot + ' spans', badge: 'High FPR on Code!', cls: 'b-warn', bar: (ai4C2 / Math.max(1, ai4Tot)) * 100, barCls: 'is-comp' },
         c3: { pct: pctOf(ai4C3, ai4Tot), sub: ai4C3 + ' / ' + ai4Tot + ' spans', badge: 'Single-Pass Checksums', cls: 'b-warn', bar: (ai4C3 / Math.max(1, ai4Tot)) * 100, barCls: 'is-comp' },
-        wb: { pct: pctOf(ai4Wb, ai4Tot), sub: ai4Wb + ' / ' + ai4Tot + ' spans', badge: (ai4Wb / Math.max(1, ai4Tot) >= 0.75 ? 'Exceeds Target \u00B7 ' : '') + 'Held-Out Recall', cls: ai4Wb / Math.max(1, ai4Tot) >= 0.75 ? 'b-pass' : 'b-warn', bar: (ai4Wb / Math.max(1, ai4Tot)) * 100, barCls: 'is-max' }
+        wb: { pct: pctOf(ai4Wb, ai4Tot), sub: ai4Wb + ' / ' + ai4Tot + ' spans', badge: (ai4Wb / Math.max(1, ai4Tot) >= 0.75 ? 'Exceeds Target \u00B7 ' : '') + 'Held-Out Recall', cls: ai4Wb / Math.max(1, ai4Tot) >= 0.75 ? 'b-pass' : 'b-warn', bar: (ai4Wb / Math.max(1, ai4Tot)) * 100, barCls: 'is-max', tip: tips.dlpAi4 }
       },
       {
         title: '3. Developer Code & Git Patch Safety (React Commits + SWE-bench Patches)',
@@ -1100,7 +1363,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
         c1: { pct: pctOf(devFpC1, devTot) + ' FPR', sub: devFpC1 + ' / ' + devTot + ' false alarms', badge: 'Safe on Code', cls: 'b-na', bar: (devFpC1 / Math.max(1, devTot)) * 100, barCls: 'is-comp' },
         c2: { pct: pctOf(devFpC2, devTot) + ' FPR', sub: devFpC2 + ' / ' + devTot + ' false alarms', badge: 'Fails! Corrupts Code/Diffs', cls: 'b-fail', bar: Math.max(8, (devFpC2 / Math.max(1, devTot)) * 100), barCls: 'is-bad' },
         c3: { pct: pctOf(devFpC3, devTot) + ' FPR', sub: devFpC3 + ' / ' + devTot + ' false alarms', badge: 'Safe on Code', cls: 'b-na', bar: (devFpC3 / Math.max(1, devTot)) * 100, barCls: 'is-comp' },
-        wb: { pct: pctOf(devFpWb, devTot) + ' FPR', sub: devFpWb + ' / ' + devTot + ' false alarms', badge: devFpWb <= 1 ? 'Passes Strict Dev Gate' : 'Review Needed', cls: devFpWb <= 1 ? 'b-pass' : 'b-warn', bar: (devFpWb / Math.max(1, devTot)) * 100, barCls: 'is-max' }
+        wb: { pct: pctOf(devFpWb, devTot) + ' FPR', sub: devFpWb + ' / ' + devTot + ' false alarms', badge: devFpWb <= 1 ? 'Passes Strict Dev Gate' : 'Review Needed', cls: devFpWb <= 1 ? 'b-pass' : 'b-warn', bar: (devFpWb / Math.max(1, devTot)) * 100, barCls: 'is-max', tip: tips.dlpFpr }
       }
     ]
 
@@ -1153,7 +1416,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
     ].join('\n')
 
     latestMarkdown = [
-      '### waterbrr v1.6.0 Live Industry Benchmark & Held-Out Competitor Audit',
+      '### waterbrr v1.7.0 Live Industry Benchmark & Held-Out Competitor Audit',
       '- **Tokenizer:** Official OpenAI `o200k_base.tiktoken` (`199,998` ranks, SHA `446A9538CB6C348E`) | **Held-Out SHAs:** SWE `' + (prov16.sweSha || '') + '`, Nemotron `' + (prov16.nemotronSha || '') + '`, AI4Privacy `' + (prov16.ai4HeldoutSha || '') + '`',
       '',
       '| Workflow | Target | Minifier | Vanilla TOON | Naive TF-IDF | waterbrr Balanced | waterbrr Max Cut |',

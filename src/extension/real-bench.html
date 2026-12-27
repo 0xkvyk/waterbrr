@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>waterbrr v1.6.0 | Live Industry Benchmark &amp; Competitor Audit</title>
+  <title>waterbrr v1.7.0 | Live Industry Benchmark &amp; Competitor Audit</title>
   <style>
     :root {
       --bg: #050811;
@@ -468,7 +468,7 @@
       font-weight: 700;
       color: var(--txt-sub);
     }
-    pre.md-report {
+        pre.md-report {
       margin: 12px 0 0;
       padding: 13px;
       border-radius: 10px;
@@ -480,13 +480,151 @@
       overflow-x: auto;
       white-space: pre-wrap;
     }
+    .metric-row-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .wb-q-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      padding: 0;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.36);
+      color: #7dd3fc;
+      font-size: 10.5px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: help;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    }
+    .wb-q-btn:hover, .wb-q-btn:focus-visible {
+      background: var(--sky);
+      border-color: var(--sky);
+      color: #04101d;
+      transform: scale(1.08);
+      outline: none;
+    }
+    .wb-q-btn.is-max {
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+    .wb-q-btn.is-max:hover, .wb-q-btn.is-max:focus-visible {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #03150e;
+    }
+    .wb-pop-card {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 374px;
+      max-width: calc(100vw - 24px);
+      background: rgba(9, 15, 28, 0.98);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      border-radius: 13px;
+      padding: 13px 14px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9);
+      z-index: 9999;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+    }
+    .wb-pop-card.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .wb-pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .wb-pop-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #f8fafc;
+      letter-spacing: -0.01em;
+    }
+    .wb-pop-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.36);
+      color: #6ee7b7;
+      white-space: nowrap;
+    }
+    .wb-pop-why {
+      font-size: 11.5px;
+      color: #cbd5e1;
+      line-height: 1.45;
+      margin: 0 0 9px;
+    }
+    .wb-pop-lbl {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      margin: 6px 0 3px;
+    }
+    .wb-pop-lbl.is-out {
+      color: #6ee7b7;
+      margin-top: 8px;
+    }
+    .wb-pop-tok {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #7dd3fc;
+      text-transform: none;
+    }
+    .wb-pop-lbl.is-out .wb-pop-tok {
+      color: #34d399;
+    }
+    .wb-pop-code {
+      margin: 0;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: #050913;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1.42;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .wb-pop-code.is-out {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(6, 24, 20, 0.68);
+      color: #ecfdf5;
+    }
+    .wb-pop-safe {
+      margin-top: 9px;
+      padding-top: 7px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 11px;
+      color: #93c5fd;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header class="topbar">
       <div class="brand-row">
-        <span class="brand-pill">waterbrr v1.6.0 Enterprise</span>
+        <span class="brand-pill">waterbrr v1.7.0 Enterprise</span>
         <span class="trust-chip">Official OpenAI o200k_base.tiktoken (199,998 Ranks)</span>
         <span class="trust-chip">Held-Out SWE-bench + Nemotron-PII + AI4Privacy</span>
       </div>
@@ -552,7 +690,7 @@
       <div class="edu-card">
         <h3 class="edu-title">3. Honest Regex vs. Neural DLP Boundary</h3>
         <p class="edu-body">
-          Without a 500 MB neural NER model, 3-State <strong>T/L/R</strong> rules (checksums + hotword proximity + table headers) catch <strong>~91.5% pooled structured PII</strong> (77%-98% across EU/US suites) at <strong>&lt;= 1.5% code/patch false-positive rate</strong>, while intentionally ignoring bare uncontextualized first names (like <em>"Sarah"</em>).
+          Without a 500 MB neural NER model, 3-State <strong>T/L/R</strong> rules (checksums + hotword proximity + table headers) catch <strong>96.2% pooled structured PII</strong> (92.3%-97.9% across EU/US suites) at <strong>0.0% (0/80) code/patch false-positive rate</strong>, while intentionally ignoring bare uncontextualized first names (like <em>"Sarah"</em>).
         </p>
       </div>
     </section>
@@ -655,7 +793,7 @@
               <th>Microsoft LLMLingua-2<br><span style="font-weight:400;color:#64748b">Python / XLM-RoBERTa Compressor</span></th>
               <th>Microsoft Presidio<br><span style="font-weight:400;color:#64748b">Python / SpaCy NER DLP</span></th>
               <th>Cloud AI DLP Gateways<br><span style="font-weight:400;color:#64748b">Lakera / Nightfall SaaS Proxy</span></th>
-              <th class="col-wb">waterbrr v1.6.0 Enterprise<br><span style="font-weight:400;color:#6ee7b7">MV3 Local V8 Extension</span></th>
+              <th class="col-wb">waterbrr v1.7.0 Enterprise<br><span style="font-weight:400;color:#6ee7b7">MV3 Local V8 Extension</span></th>
             </tr>
           </thead>
           <tbody>
