@@ -11,5 +11,4 @@ test-results/
 .DS_Store
 Thumbs.db
 src/extension/.real-bench-cache/
-src/extension/bench-cache-local/
 audit-backup-*/

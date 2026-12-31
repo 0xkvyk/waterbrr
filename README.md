@@ -2,11 +2,11 @@
 
 **Shrink long AI prompts and shield sensitive data locally in Chrome before a single byte leaves your browser.**
 
-`waterbrr` is a local-first, zero-server Chrome Manifest V3 extension built for **ChatGPT** (`chatgpt.com`), **Claude** (`claude.ai`), and **Google Gemini** (`gemini.google.com`). Developed under **Contrapoise** (`contrapoise.com`), it runs 100% locally inside Chromium V8, compressing bulky tables, deep REST JSON payloads, server logs, code diffs, screenshots, and multi-passage RAG context in milliseconds while intercepting credentials, regulated IDs, and sensitive file uploads before they hit cloud AI endpoints.
+`waterbrr` is a local-first, zero-server Chrome Manifest V3 extension built for **ChatGPT** (`chatgpt.com`), **Claude** (`claude.ai`), and **Google Gemini** (`gemini.google.com`). Developed under **Contrapoise** (`contrapoise.com`), it sits quietly inside your browser, compresses bulky tables, deep REST JSON payloads, server logs, code diffs, screenshots, and multi-passage RAG context in milliseconds, and intercepts credentials, regulated IDs, and sensitive file uploads before they hit cloud AI endpoints.
 
-No cloud relay. No API keys. No telemetry. Everything executes 100% locally in Chrome V8 under a strict `connect-src 'none'` Content Security Policy (`0 MB` neural weights, `0` bytes cloud egress, `USD 0` runtime cost).
+No cloud relay. No API keys. No telemetry. No extra downloads. Everything (including the `4,500`-test invariant stress suite and the full `192,449`-token official `o200k_base` benchmark studio) ships self-contained and executes 100% locally in Chrome V8 under a strict `connect-src 'none'` Content Security Policy (`0 MB` neural weights, `0` bytes cloud egress, `USD 0` runtime cost).
 
-> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the user guide (Sections 1-5) and the authoritative `58`-file architecture, invariant, and coding-law specification (Sections 6-10). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 6 through 10 in full before proposing any code or scripts.**
+> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the product guide (Sections 1-5) and the authoritative `61`-file architecture, invariant, and coding-law specification (Sections 6-10). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 6 through 10 in full before proposing any code or scripts.**
 
 ---
 
@@ -18,24 +18,24 @@ No cloud relay. No API keys. No telemetry. Everything executes 100% locally in C
 | **Accidental copy-paste leaks of keys, PII, and internal files** | Scans typed/pasted prompts and file uploads (`PDF`, `DOCX`, `XLSX`, `CSV`, `JSON`, `TXT`, images) locally in your browser and swaps secrets/IDs with short reversible handles (`_k1`, `_e1`). |
 | **Redacted replies become hard to read** | Automatically unmasks `_k1` and `_e1` handles back to their real values on your screen and when you click Copy, while cloud logs only ever see the placeholder token. |
 | **Naive redactors break URLs and multiple-choice quizzes** | Keeps first-seen public URLs verbatim in-band (stripping ad-tracking params while preserving functional params like `timezone`) and locks Multiple-Choice Question cliques (`QuizGuardLossless`) so LLMs never lose browsing slugs or answer choices. |
-| **Complex toolbars get in the way of writing** | Gives you a clean 1-click **Trim + Undo** pill right beside the chat box, while keeping power settings tucked inside the toolbar **Command Deck**, **Private Paste**, and **Live Split Workbench**. |
+| **Complex toolbars get in the way of writing** | Gives you a clean Shadow-DOM **Preview / Apply / Undo / Compact** pill right beside the chat box, while keeping power tools tucked inside the toolbar **Command Deck**, **Private Paste**, and **Live Split Workbench**. |
 
 ---
 
-## 2. How It Works in Everyday Use
+## 2. How It Works in Everyday Use (100% Out-of-the-Box, Zero Setup)
 
-### 1. The On-Page 1-Click Pill (`Trim` + `Undo` + `Compact`)
-- **Left-click `Trim`:** Compresses your current draft in ChatGPT, Claude, or Gemini and shows exact tokens saved.
+### 1. The On-Page Shadow-DOM Pill (`#waterbrr-host`)
+- **Preview / Apply (`Trim`):** Compresses your current draft in ChatGPT, Claude, or Gemini (`Cancel` aborts preview untouched; draft-change detection auto-invalidates stale previews).
 - **Right-click the pill:** Cycles cleanly through the three optimization tiers (`Balanced` -> `Max Cut` -> `Safe`).
 - **Click `Undo`:** Restores your original text character-for-character.
 - **Click `Compact -XX%` (on long chats):** Compacts multi-turn history into a clean state capsule (`Chrysalis`), stages only referenced `_k1`/`_e1` vault handles into `pending::<host>`, triggers a fresh native chat, pre-fills the composer, and places the cursor at `"Follow-up question: "` (`Shift+Click` copies only).
 
 ### 2. The Toolbar Command Deck (`W` Icon -> `src/extension/private.html`)
-Click the `waterbrr` (`W`) icon in Chrome's top-right toolbar to toggle the extension on or off, choose your default tier, control live AI-reply unmasking, or launch the **Workbench**, **Private Paste**, **Stress Suite**, or **Real-World Benchmark**.
+Click the `waterbrr` (`W`) icon in Chrome's top-right toolbar to use standalone **Private Paste** (`[REDACTED_1]` instant scrub + copy), toggle live AI-reply unmasking, choose your default tier, or open the **Workbench**, **Stress Suite**, or **Real-World `o200k` Benchmark Studio** in 1 click.
 
 ### 3. Live Split Workbench & Interactive Redaction Studio
-- **Workbench v2.0 (`src/extension/workbench.html`):** Side-by-side live editor (`70 ms` debounce) where you can test all 7 engines on your own data, inspect stage-by-stage token receipts, view the local vault handle map, and preview AI reply restoration.
-- **Interactive Redaction Studio (`src/extension/private.js`, `src/core/private-redact.js`, `src/core/pdf-dlp-engine.js`, `src/extension/offscreen.js`):** When you paste or drag a screenshot or PDF containing sensitive text, `waterbrr` inspects it locally (including `/FlateDecode` + `/ToUnicode` PDF streams and offscreen OCR) and lets you paint solid irreversible blackout bars before upload.
+- **Workbench v2.0 (`src/extension/workbench.html`):** Side-by-side live editor (`70 ms` debounce) covering all 7 engine modes (`chroma`, `pruner`, `splice`, `delta`, `chrysalis`, `xylem`, `image`), stage-by-stage token receipts, vault handle inspection, and AI-reply restore simulation.
+- **Interactive Redaction Studio (`src/extension/private.js`, `src/core/private-redact.js`, `src/core/pdf-dlp-engine.js`, `src/extension/offscreen.js`):** Locally inspects pasted or dragged screenshots and PDFs (including `/FlateDecode` + `/ToUnicode` PDF streams and offscreen OCR) and lets you paint solid irreversible blackout bars before upload.
 
 ---
 
@@ -54,7 +54,7 @@ Routed deterministically by `src/core/router.js`:
 <!-- wb-v170-benchmark-start -->
 ## Live Industry Benchmark & Held-Out Competitor Audit (v1.7.0)
 
-Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `connect-src 'none'`) against verbatim public corpora using OpenAI's official **`o200k_base.tiktoken`** vocabulary (`199,998` BPE ranks, SHA-256-16 `446A9538CB6C348E`). Hover any `?` icon inside `real-bench.html` to inspect live `Before -> After` token examples and safety guarantees for each score.
+Every metric below ships **pre-bundled inside the extension** (`src/extension/bench-cache-local/`) and executes locally in Chromium V8 (`0` bytes cloud egress, `connect-src 'none'`, `0` external downloads required) against verbatim public corpora using OpenAI's official **`o200k_base.tiktoken`** vocabulary (`199,998` BPE ranks, SHA-256-16 `446A9538CB6C348E`). Hover any `?` icon inside `real-bench.html` to inspect live `Before -> After` token examples and safety guarantees for each score.
 
 - **Held-Out Provenance (SHA-256-16):** `SWE-bench Verified` `3C65242BDACD5C7D` | `NVIDIA Nemotron-PII` `CD35D5E6168F1057` | `AI4Privacy` `B731952B4D6C9440`
 - **Baseline Provenance (SHA-256-16):** `HotpotQA` `68F446F67109ABB5` | `Apache` `C7EFA3EB686E3A96` | `OpenSSH` `1E4912727FA88245` | `Linux` `B3E20BC1AFE732AB`
@@ -84,30 +84,33 @@ Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `con
 
 - **Invariant Pass Rate:** `1,500 / 1,500` per tier (`4,500 / 4,500` total across Safe `7.3%`, Balanced `69.1%`, and Max Cut `77.4%`), including `100 / 100` adversarial checksum/hands-off guards and lossless Multiple-Choice Quiz (`QuizGuardLossless`) protection.
 - **In-Tab V8 Latency:** `0.20 ms` P50 (`1.70 ms` P95) with `0 MB` neural weights.
-- **Reproduce Live in Browser:** Run `powershell -ExecutionPolicy Bypass -File .\benchmarks\fetch-real-corpora.ps1`, load the unpacked extension in `chrome://extensions`, and open `src/extension/real-bench.html` and `src/extension/stress-suite.html`.
+- **Reproduce Live in 1 Click (Zero External Downloads):** Install from Chrome Web Store or load unpacked in `chrome://extensions`, then open `src/extension/real-bench.html` and `src/extension/stress-suite.html` directly from the **`W`** toolbar popup.
 <!-- wb-v170-benchmark-end -->
 
 ---
 
-## 4. Quick Start (Install in 30 Seconds)
+## 4. Quick Start (Zero Downloads / Zero CLI Required)
 
-1. Clone or download this repository to your machine.
-2. Open Chrome (`v120+`) and navigate to `chrome://extensions`.
-3. Enable **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the root `waterbrr` folder (the folder containing `manifest.json`). Confirm **zero** errors appear on the card.
-5. Open `chatgpt.com`, `claude.ai`, or `gemini.google.com` to use the bottom-right `waterbrr` pill, or click the **`W`** icon in Chrome's toolbar to open the Command Deck, Private Paste, and Live Split Workbench.
+### Option A: Chrome Web Store Users
+1. Click **Add to Chrome** on the Chrome Web Store listing.
+2. Open `chatgpt.com`, `claude.ai`, or `gemini.google.com` to use the on-page `waterbrr` pill, or click the **`W`** toolbar icon to launch **Private Paste**, **Workbench**, **Stress Suite (`4,500` runs)**, or **Real-World `o200k` Benchmark (`192,449` tokens)** immediately.
+
+### Option B: Developers & Security Auditors (Unpacked Repo)
+1. Clone or download this repository.
+2. Open Chrome (`v120+`), go to `chrome://extensions`, and enable **Developer mode**.
+3. Click **Load unpacked** and select the root `waterbrr` folder (containing `manifest.json`). All `o200k` ranks and benchmark corpora are already bundled inside `src/extension/bench-cache-local/`.
 
 ---
 
-## 5. Running the Benchmarks & Verification Suites
+## 5. Verification & Audit Suites
 
-| Suite | Command / Action | What It Verifies |
-|---|---|---|
-| **1. Download Official `o200k` + Public Corpora** | `powershell -ExecutionPolicy Bypass -File benchmarks/fetch-real-corpora.ps1` | Fetches OpenAI `o200k_base.tiktoken` + `SWE-bench Verified`, `NVIDIA Nemotron-PII`, `AI4Privacy`, `HotpotQA`, `LogHub` (`Apache`, `OpenSSH`, `Linux`), and live REST JSON into gitignored `bench-cache-local/` (non-dot folder safe for Chrome MV3 loading). |
-| **2. Run Real-World Benchmark in Chrome V8** | Open `src/extension/real-bench.html` from the `W` popup or `stress-suite.html` | Measures exact `o200k_base` BPE compression (`192,449` tokens), recall, heuristic drift, 3 live V8 competitor columns, `13` `?` visual diff hover cards, and held-out DLP recall/FPR at USD 0 cost. |
-| **3. Run 4,500-Check Invariant Stress Suite** | Open **Stress Suite** (`src/extension/stress-suite.html`) and click **Compare All 3 Tiers Live** | Verifies tier monotonicity, `BigInt` exactness, NRIC/Luhn/IBAN negative guards, `QuizGuardLossless`, PDF `/FlateDecode` stream parsing, and `pending::<host>` cross-chat vault handoff across `1,500` procedural cases x `3` tiers. |
-| **4. Run Node Unit, Stress & E2E CI Suites** | `node tests/run-tests.mjs` | Executes all automated Node unit, vault-isolation, triad, stress, and E2E pipeline suites (`exit code 0` required). |
-| **5. Run CLI Benchmark & Monte Carlo Fuzzing** | `node benchmarks/run-bench.mjs` and `node benchmarks/monte-carlo-stress.mjs` | Runs headless compression/DLP benchmarks and randomized Monte Carlo invariant fuzzing against `benchmarks/pricing-2026.json`. |
+| Suite | How to Run | Extra Download? | What It Verifies |
+|---|---|---|---|
+| **1. Live Real-World `o200k` Benchmark Studio** | Open `src/extension/real-bench.html` from the `W` popup or `stress-suite.html` | **None** *(Bundled in `bench-cache-local/`)* | Runs `192,449` official `o200k_base` tokens + `211` held-out PII spans + `80` dev-code FPR patches live in V8 against 3 live competitors with `13` `?` visual diff hover cards. |
+| **2. 4,500-Check Invariant Stress Suite** | Open `src/extension/stress-suite.html` and click **Compare All 3 Tiers Live** | **None** *(Procedural in V8)* | Verifies tier monotonicity, `BigInt` exactness, NRIC/Luhn/IBAN negative guards, `QuizGuardLossless`, PDF `/FlateDecode` parsing, and `pending::<host>` cross-chat vault handoff. |
+| **3. Node Unit, Stress & E2E CI Suites** | `node tests/run-tests.mjs` | **None** | Executes all automated Node unit, vault-isolation, triad, stress, and E2E pipeline suites (`exit code 0` required). |
+| **4. Playwright Browser E2E Smoke** | `python tests/e2e/release-browser.py` | **None** *(Local Chromium)* | Verifies Shadow-DOM Preview/Apply/Cancel/Undo across Gemini/ChatGPT/Claude, Private Paste, and all 7 Workbench modes (`chroma`, `pruner`, `splice`, `delta`, `chrysalis`, `xylem`, `image`). |
+| **5. Upstream Corpus Regenerator *(Maintainers Only)*** | `powershell -ExecutionPolicy Bypass -File benchmarks/fetch-real-corpora.ps1` | *Optional rebuild only* | Re-fetches raw upstream public datasets to verify SHA-256-16 provenance or rebuild `src/extension/bench-cache-local/*.js`. Never needed by users or auditors. |
 
 ---
 
@@ -115,22 +118,22 @@ Every metric below executes locally in Chromium V8 (`0` bytes cloud egress, `con
 
 Every file and developer script in `waterbrr` enforces **8 strict rules**. Breaking any rule causes Chrome MV3 load failures, hot-reload `SyntaxError` crashes, encoding corruption, or CI failures:
 
-1. **Zero Semicolons (`;`) in `.js` and `.mjs`:**
-   - Never terminate statements with `;` in JavaScript or ES module files. Prefer index-driven `while` loops over `for (a; b; c)` headers so source files remain semicolon-free.
+1. **Zero Semicolons (`;`) in Hand-Authored `.js` and `.mjs`:**
+   - Never terminate statements with `;` in `src/core/`, `src/engines/`, `src/extension/*.js`, `benchmarks/*.mjs`, or `tests/**/*.mjs`. Prefer index-driven `while` loops over `for (a; b; c)` headers so source files remain semicolon-free.
 2. **Zero Em-Dashes (`U+2014`) Anywhere in the Repository:**
    - Never emit `U+2014` in code, comments, UI strings, HTML, CSS, commit messages, or Markdown. Use colons, commas, parentheses, or spaced ASCII hyphens (` - `).
 3. **Mandatory File-Scope IIFE Isolation (`wbIsolatedFileScope`):**
    - Re-injecting or hot-reloading Chrome MV3 scripts shares isolated-world top-level lexical scope.
-   - Wrap top-level `const`, `let`, and internal helpers inside `(function wbIsolatedFileScope() { ... })()` and attach public exports idempotently onto `globalThis`. Bare top-level `const`/`let` declarations throw `SyntaxError` on hot-reload.
+   - Wrap top-level `const`, `let`, and internal helpers inside `(function wbIsolatedFileScope() { ... })()` (or `void function init...(root) { ... }(globalThis)`) and attach public exports idempotently onto `globalThis`. Bare top-level `const`/`let` declarations throw `SyntaxError` on hot-reload.
 4. **ASCII `\uXXXX` Escapes Only in JS:**
    - Never write raw non-ASCII punctuation (such as raw middle dots or smart quotes) inside `.js`/`.mjs` files. Always write explicit escapes like `\u00B7` to prevent GBK / Windows-1252 mojibake (`F-09`).
 5. **Stack-Safe Iterative Loops Only:**
    - Inputs routinely exceed `50,000+` log lines. Never use recursion, `Function.prototype.apply` on unbounded arrays, or spread calls (`Math.max(...arr)` / `arr.push(...large)`) that risk `RangeError: Maximum call stack size exceeded` (`F-10`).
 6. **Chrome MV3 Directory Hygiene (Zero `_` or `.` Cache Folders in Repo):**
-   - Chrome's unpacked MV3 loader rejects extensions containing `_`-prefixed folders (reserved for `_locales` - never create `_wb_chat_parts/` in root) and mishandles dot-cache directories (`.real-bench-cache/` is deprecated).
-   - Cached corpora belong strictly in `bench-cache-local/`. Write any temporary split, build, or backup artifacts outside the repo in OS temp (`[System.IO.Path]::GetTempPath()`).
+   - Chrome's unpacked MV3 loader rejects extensions containing `_`-prefixed folders (reserved for `_locales` - never create `_wb_chat_parts/` in root) and mishandles dot-cache directories (`src/extension/.real-bench-cache/` stays gitignored).
+   - Pre-built benchmark JS bundles live strictly inside `src/extension/bench-cache-local/`. Write any temporary split, build, or backup artifacts outside the repo in OS temp (`[System.IO.Path]::GetTempPath()`).
 7. **Windows PowerShell 5.1 Patching Discipline:**
-   - Keep **at most ONE dollar-sign character per line** in PowerShell scripts so chat Markdown/LaTeX parsers never corrupt inline spans. Split multi-variable calls (`Join-Path`, `Combine`, `.Replace`) across separate lines.
+   - Keep **at most ONE dollar-sign character per line** in PowerShell scripts so chat Markdown/LaTeX parsers never corrupt inline spans. Split multi-variable calls (`[System.IO.Path]::Combine`, `.Substring`, `.Replace`) across separate lines.
    - Prefix PowerShell variables with `wb` (for example `wbRoot`, `wbPath`) so scripts never collide with read-only automatic variables (`PID`, `Host`, `Error`, `Matches`).
    - Always write files with `New-Object System.Text.UTF8Encoding($false)` (UTF-8 **without** BOM) and pass multi-word `git commit` messages via a temp file (`git commit -F`).
 8. **First-Principles Core Fixes Only (Zero Domain Monkey-Patches):**
@@ -138,25 +141,25 @@ Every file and developer script in `waterbrr` enforces **8 strict rules**. Break
 
 ---
 
-## 7. Complete `58`-File Repository Map
+## 7. Complete `61`-File Repository Map
 
 ```text
 waterbrr/
-|-- .gitignore                            # Ignores dist/, bench-cache-local/, node_modules/
+|-- .gitignore                            # Ignores dist/, node_modules/, temp artifacts (tracks src/extension/bench-cache-local/)
 |-- LICENSE                               # MIT License
 |-- manifest.json                         # MV3 manifest: strict CSP (connect-src 'none'), document_start + document_end + MAIN world hooks, offscreen
 |-- README.md                             # Product guide + authoritative AI-agent architecture & invariant spec
-|-- .github/workflows/ci.yml              # GitHub Actions CI workflow running Node unit/stress/E2E gates
+|-- .github/workflows/ci.yml              # GitHub Actions CI workflow running Node unit/stress/E2E & browser gates
 |
-|-- benchmarks/                           # CORPORA FETCHER, PRICING & CLI HARNESSES (4 files)
-|   |-- fetch-real-corpora.ps1            # PowerShell downloader populating bench-cache-local/ with SHA-256-16 verified public datasets + o200k_base.tiktoken
+|-- benchmarks/                           # MAINTAINER PROVENANCE FETCHER, PRICING & CLI HARNESSES (4 files)
+|   |-- fetch-real-corpora.ps1            # Optional maintainer script to regenerate src/extension/bench-cache-local/*.js from upstream corpora
 |   |-- monte-carlo-stress.mjs            # Randomized Monte Carlo invariant & edge-case stress runner
 |   |-- pricing-2026.json                 # LLM token pricing reference matrix for cost-savings telemetry
 |   `-- run-bench.mjs                     # Headless Node CLI benchmark runner
 |
 |-- src/core/                             # CORE ROUTER, TOKENIZER, DLP, VAULT & BINARY PARSERS (8 files)
 |   |-- router.js                         # Master deterministic pipeline router across Safe, Balanced, and Max Cut tiers
-|   |-- tokenizer.js                      # Exact o200k_base BPE rank loader, calibrated estimator, BPE-fertility/class-flip & unquoted prose secret gates
+|   |-- tokenizer.js                      # Calibrated BPE estimator, BPE-fertility/class-flip gate & unquoted prose secret gate
 |   |-- enterprise-dlp.js                 # 3-State (T / L / R) secret + PII classifier (intrinsic checksums, hotword windows, column-header inheritance)
 |   |-- vault.js                          # Conversation-scoped AES-256-GCM non-extractable WebCrypto IndexedDB vault (2,000-record LRU + pending::<host>)
 |   |-- lossless-pack.js                  # RFC-8259 JSON / RFC-4180 CSV minifier, sparse XLSX coordinate padder, RFC-6570 %7B/%7D TOON packer, MultiRegimeLog
@@ -167,16 +170,16 @@ waterbrr/
 |-- src/engines/                          # COMPRESSION, DIFFING, CONTEXT & IMAGE ENGINES (7 files)
 |   |-- chromamorph.js                    # Bijective TOON table encoder, BigInt exact decimal column stats, CircumfixSchema(prefix*suffix), NestedDecommute
 |   |-- chrysalis.js                      # Cross-turn duplicate/assistant-echo folder & state-capsule builder for 1-click Move to New Chat
-|   |-- differ.js                         # DeltaSpike zero-context anchored unified diff compressor
-|   |-- imagepack.js                      # Client-side screenshot border trimmer (16px HiDPI grid snap), safe downscaler & WebP/JPEG re-encoder
+|   |-- differ.js                         # DeltaSpike zero-context anchored unified diff compressor (explicit confirmation gated in Workbench)
+|   |-- imagepack.js                      # Client-side screenshot border trimmer (16px HiDPI grid snap), safe downscaler & WebP/JPEG/PNG encoder
 |   |-- pruner.js                         # OccamSink prose pruner, pruneTextWithCodeGuard (IDENT_EXTRACT_RE), normative locks & QuizGuardLossless MCQ shield
 |   |-- splicer.js                        # SpliceBPE subword/hash deduplicator (_h1) & In-Band Witness URL reference compressor ([Ref _u1: URL])
 |   `-- xylem.js                          # XylemDOM HTML paste tree sanitizer + ProofBridge (sentence entityDf) + HabitatBridge (habituation fold)
 |
-|-- src/extension/                        # CHROME MV3 RUNTIME, FIREWALL, ADAPTERS & STUDIO UIs (21 files)
-|   |-- adapters.js                       # Platform DOM, React & ProseMirror composer/turn adapters for ChatGPT, Claude, and Gemini
+|-- src/extension/                        # CHROME MV3 RUNTIME, FIREWALL, BUNDLED BENCHMARKS & STUDIO UIs (24 files)
+|   |-- adapters.js                       # Platform DOM, React, ProseMirror & rich-textarea composer/turn adapters for ChatGPT, Claude, and Gemini
 |   |-- background.js                     # MV3 service worker managing badge state, offscreen document lifecycle & managed enterprise policies
-|   |-- content.js                        # Isolated-world orchestrator: __wbEarlyQueue drain, TCOC paste diff, Trim/Undo/Compact pill, O(1) turn memoization, reply unmasking
+|   |-- content.js                        # Isolated-world orchestrator: #waterbrr-host Shadow DOM, __wbEarlyQueue drain, TCOC paste diff, O(1) turn memoization, reply unmasking
 |   |-- dlp-early-shield.js               # Slot-0 document_start capture listener queuing paste/drop/submit/file events pre-hydration
 |   |-- file-hook-main.js                 # MAIN-world fetch / XHR / FormData / File wire firewall & binary magic-byte spoof detector
 |   |-- managed-schema.json               # Chrome Enterprise managed policy schema (GPO / MDM organization config)
@@ -184,10 +187,14 @@ waterbrr/
 |   |-- private.html / .js / .css         # Toolbar Command Deck ('W' popup) + standalone Private Paste & Interactive Redaction Studio
 |   |-- real-bench.html / .js             # Live o200k Benchmark Studio (192,449 tokens, 3 live V8 competitors, 13 '?' visual diff hover cards)
 |   |-- stress-suite.html / .js           # In-browser 4,500-run (1,500 x 3 tiers) differential invariant verification studio
-|   |-- workbench.html / .js / .css       # Live Split Workbench v2.0 (70 ms debounced 7-engine inspector, receipts & vault map)
-|   `-- icons/icon-{16,48,128}.png        # Extension icons
+|   |-- workbench.html / .js / .css       # Live Split Workbench v2.0 (7-engine inspector: chroma, pruner, splice, delta, chrysalis, xylem, image)
+|   |-- bench-cache-local/                # PRE-BUNDLED OFFLINE BENCHMARK ASSETS (ships in GitHub + Chrome Web Store)
+|   |   |-- o200k-ranks.js                # Official OpenAI o200k_base.tiktoken 199,998 BPE rank table (__WB_O200K_TIKTOKEN_B64)
+|   |   |-- real-corpora.js               # Baseline SHA-256 verified HotpotQA, LogHub (Apache/OpenSSH/Linux), API Table & REST JSON corpora
+|   |   `-- real-corpora-v16-clean.js     # Held-out SWE-bench Verified, NVIDIA Nemotron-PII, AI4Privacy & React/SWE FPR corpora
+|   `-- icons/icon-{16,48,128}.png        # Extension toolbar and store icons
 |
-`-- tests/                                # AUTOMATED NODE & BROWSER VERIFICATION SUITES (13 files)
+`-- tests/                                # AUTOMATED NODE & PLAYWRIGHT VERIFICATION SUITES (13 files)
     |-- run-tests.mjs                     # Master Node test runner
     |-- helpers/env.mjs                   # Browser DOM / WebCrypto / IndexedDB / Chrome API polyfill environment for Node V8
     |-- unit/core-engines.mjs             # Unit assertions for ChromaMorph, LosslessPack, SpliceBPE, DeltaSpike, Xylem, OccamSink
@@ -200,7 +207,7 @@ waterbrr/
     |-- stress/stress-v070.mjs            # Multi-turn, large log-burst & developer-code false-positive stress suite
     |-- e2e/full-pipeline-e2e.mjs         # End-to-end router + vault + AI-reply unmasking pipeline test
     |-- e2e/deep-audit-suite.mjs          # Regression locks for audit findings F-01 through F-15, TCOC & v1.7.0
-    `-- e2e/release-browser.py            # Automated Chromium unpacked-extension smoke & release zip validator
+    `-- e2e/release-browser.py            # Headless Playwright Chromium smoke suite across Gemini/ChatGPT/Claude Shadow DOM, Private Paste & all 7 Workbench modes
 ```
 
 ---
@@ -246,17 +253,17 @@ waterbrr/
 - **`F-13` & `F-14`:** React/ProseMirror composer dispatch parity (`adapters.js`) + right-click tier cycling on HUD pill (`content.js`).
 - **`F-15` (`v1.5.0`):** Chrysalis 1-click `"Move to New Chat"` + `pending::<host>` handle staging + `O(1)` turn memoization.
 - **`v1.6.0` TCOC:** Zero-measure HTML paste diff, BPE-fertility gate, In-Band URL Witness `[Ref _u1: URL]`, `QuizGuardLossless`, `wbIsolatedFileScope` IIFEs.
-- **`v1.7.0`:** `96.2%` pooled held-out PII recall (`97.9%` Nemotron-PII, `92.3%` AI4Privacy intl), `0.0% (0/80)` dev-code FPR, `%7B`/`%7D` RFC-6570 TOON fix, `79.2%-83.5%` `LogHub` folding, `IDENT_EXTRACT_RE` refinement, 13 `?` live diff hover cards.
+- **`v1.7.0`:** `96.2%` pooled held-out PII recall (`97.9%` Nemotron-PII, `92.3%` AI4Privacy intl), `0.0% (0/80)` dev-code FPR, `%7B`/`%7D` RFC-6570 TOON fix, `79.2%-83.5%` `LogHub` folding, `IDENT_EXTRACT_RE` refinement, 13 `?` live diff hover cards, and out-of-the-box bundled `bench-cache-local/` assets.
 
 ---
 
 ## 10. Pre-Commit Verification Gate (Required Before Every Release)
 
-1. **Hygiene Check:** Confirm `0` semicolons in `.js`/`.mjs`, `0` `U+2014` em-dashes repo-wide, `wbIsolatedFileScope` IIFEs on browser scripts, and `0` `_`-prefixed or `.`-prefixed cache dirs in root.
+1. **Hygiene Check:** Confirm `0` semicolons in hand-authored `.js`/`.mjs`, `0` `U+2014` em-dashes repo-wide, `wbIsolatedFileScope` IIFEs on browser scripts, and `0` `_`-prefixed or `.`-prefixed cache dirs in root.
 2. **Node Test Gate:** Run `node tests/run-tests.mjs` -> `100%` pass (`exit code 0`).
 3. **V8 Stress Gate:** Reload unpacked extension in `chrome://extensions` (`0` errors) and run `src/extension/stress-suite.html` -> **`4,500 / 4,500` green**.
-4. **Official `o200k` Benchmark Gate:** Run `src/extension/real-bench.html` (`192,449` tokens) -> verify zero drift on Arena 1 compression/recall and Arena 2 `0.0% (0/80)` FPR.
-5. **Release Zip:** Bundle production assets (`manifest.json`, `LICENSE`, `src/**` excluding dev caches/temp files) cleanly into `dist\waterbrr-vX.Y.Z-enterprise.zip`.
+4. **Official `o200k` Benchmark Gate:** Run `src/extension/real-bench.html` (`192,449` bundled tokens) -> verify zero drift on Arena 1 compression/recall and Arena 2 `0.0% (0/80)` FPR.
+5. **Release Zip:** Bundle production assets (`manifest.json`, `LICENSE`, `README.md`, `src/**` including `src/extension/bench-cache-local/*.js`) cleanly into `dist\waterbrr-vX.Y.Z-enterprise.zip`.
 
 ---
 
