@@ -256,3 +256,24 @@ void function attachEnterpriseOffscreenBridge(root) {
     return true
   })
 }(typeof globalThis !== 'undefined' ? globalThis : self)
+
+void function wbEnsureMainWorldFirewallOnTabs() {
+  if (typeof chrome === 'undefined' || !chrome.scripting || !chrome.tabs) return
+  const WB_MAIN_HOST_RE = /^https:\/\/(?:chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|aistudio\.google\.com|perplexity\.ai|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|copilot\.microsoft\.com|v0\.dev|bolt\.new|lovable\.dev)\//i
+  if (chrome.tabs.onUpdated && typeof chrome.tabs.onUpdated.addListener === 'function') {
+    chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+      const u = (changeInfo && changeInfo.url) || (tab && tab.url) || ''
+      if (!tabId || !WB_MAIN_HOST_RE.test(String(u))) return
+      if (changeInfo && (changeInfo.status === 'loading' || changeInfo.status === 'complete')) {
+        try {
+          const p = chrome.scripting.executeScript({
+            target: { tabId },
+            files: ['src/extension/file-hook-main.js'],
+            world: 'MAIN'
+          })
+          if (p && typeof p.catch === 'function') p.catch(() => {})
+        } catch (_e) {}
+      }
+    })
+  }
+}()

@@ -17,7 +17,9 @@ async function main() {
     ['8. stress/stress-v070.mjs', () => runNamedExport('./stress/stress-v070.mjs', 'runStressV070Suite')],
     ['9. e2e/full-pipeline-e2e.mjs', () => runNamedExport('./e2e/full-pipeline-e2e.mjs', 'runFullPipelineE2E')],
     ['10. e2e/deep-audit-suite.mjs', () => runNamedExport('./e2e/deep-audit-suite.mjs', 'runDeepAuditSuite')],
-    ['11. unit/v180-upgrade.test.mjs', () => runNamedExport('./unit/v180-upgrade.test.mjs', 'runV180UpgradeTests')]
+    ['11. unit/v180-upgrade.test.mjs', () => runNamedExport('./unit/v180-upgrade.test.mjs', 'runV180UpgradeTests')],
+    ['12. e2e/stringent-v180-audit.mjs', () => runNamedExport('./e2e/stringent-v180-audit.mjs', 'runStringentV180Audit')],
+    ['13. e2e/real-browser-cdp.mjs', () => runNamedExport('./e2e/real-browser-cdp.mjs', 'runRealBrowserCdpSuite')]
   ]
 
   let failedCount = 0
@@ -41,7 +43,7 @@ async function main() {
     console.error('[TEST SUMMARY] ' + failedCount + ' of ' + suites.length + ' suites failed.')
     process.exit(1)
   }
-  console.log('[ALL 11 SUITES GREEN] 100% of waterbrr v1.8.0 Enterprise modules, engines, vault, license-meter & DLP verified!')
+  console.log('[ALL 13 SUITES GREEN] 100% of waterbrr v1.8.0 Enterprise modules, engines, vault, license-meter & DLP verified!')
 }
 
 main().catch((err) => {

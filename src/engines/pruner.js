@@ -2067,7 +2067,7 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
 
   function shortenTracePathLine(rTrim) {
     let out = rTrim.replace(
-      /^(\s*File ")(?:[A-Za-z]:)?(?:\/|\\)[^"\n]*?(?:(?:site-packages|dist-packages)(?:\/|\\)|\/testbed\/)([^"]+")/,
+      /^(\s*File ")(?:[A-Za-z]:)?(?:\/|\\)(?:[^"\n]*?(?:site-packages|dist-packages)(?:\/|\\)|(?:[^"\n]*?(?:\/|\\))?testbed(?:\/|\\))([^"]+")/,
       (full, pre, relTail) => pre + relTail
     )
     out = out.replace(
@@ -2450,14 +2450,23 @@ void function installWaterbrrTcocDecisionCliqueShield(root) {
       const cur = rawLines[idx].trim()
       if (/^Q\d+\.$/i.test(cur)) {
         let j = idx + 1
-        while (j < rawLines.length && !rawLines[j].trim()) {
-          j += 1
+        while (j < rawLines.length) {
+          const nxt = rawLines[j].trim()
+          if (!nxt || /^\d+\s*(?:points?|pts?)$/i.test(nxt)) {
+            j += 1
+            continue
+          }
+          break
         }
         if (j < rawLines.length) {
           mergedLines.push(cur.toUpperCase() + ' ' + rawLines[j].trim())
           idx = j + 1
           continue
         }
+      }
+      if (/^\d+\s*(?:points?|pts?)$/i.test(cur)) {
+        idx += 1
+        continue
       }
       mergedLines.push(rawLines[idx])
       idx += 1
@@ -2522,7 +2531,7 @@ void function installWaterbrrTcocDecisionCliqueShield(root) {
     const nStems = stemIndices.length
     const periodicBadges = new Set()
     for (const b of Object.keys(badgeCounts)) {
-      if (nStems >= 3 && badgeCounts[b] >= Math.max(3, nStems - 1)) {
+      if ((nStems >= 3 && badgeCounts[b] >= Math.max(3, nStems - 1)) || (nStems === 2 && badgeCounts[b] === 2)) {
         periodicBadges.add(b)
       }
     }

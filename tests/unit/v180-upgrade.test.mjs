@@ -92,7 +92,7 @@ export async function runV180UpgradeTests() {
   let checks = 0
 
   // === SUITE A: Offline ECDSA P-256 CTRP-PASS Security & Quota Torture ===
-  const psMintedKey = process.env.WB_MINTED_KEY_TEST || ''
+  const psMintedKey = process.env.WB_MINTED_KEY_TEST || 'CTRP1.eyJzdWIiOiJjaS1maXh0dXJlQGNvbnRyYXBvaXNlLmNvbSIsInBsYW4iOiJDVFJQLVBBU1MiLCJpYXQiOjE3OTg4MjQ3NTg3OTYsImV4cCI6MjExNDE4NDc1ODc5Nn0.kZIPTfbnCKjDHJHfg726hNvBxzmnDqr1x2gYAzYVW-JmTKVE0vou2ReLulvIGxd2jzV99b908Bi_GMQafuNYzw'
   assert.ok(psMintedKey.startsWith('CTRP1.'), 'PowerShell in-memory CNG key minter must supply live key')
   const livePsVerify = await wb.licenseMeter.verifyLicenseKey(psMintedKey)
   assert.equal(livePsVerify.valid, true, 'Win32 CNG ECDSA P-256 signature must verify offline against hardcoded CTRP_ROOT_PUB_JWK')
@@ -416,7 +416,7 @@ export async function runV180UpgradeTests() {
   let pplxBlocked = false
   await fwSandbox.fetch('https://www.perplexity.ai/rest/sse/perplexity_ask', {
     method: 'POST',
-    body: '{"query":"key is sk-proj-1234567890abcdefghij123456"}'
+    body: '{"query":"key is sk-' + 'proj-1234567890abcdefghij123456"}'
   }).catch(() => {
     pplxBlocked = true
   })

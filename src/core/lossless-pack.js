@@ -186,6 +186,20 @@ void function initWaterbrrLosslessPack(root) {
     return fracPart ? (prefix + intPart + '.' + fracPart) : (prefix + intPart)
   }
 
+  const EXPLICIT_COL_QUERY_RE = /\?|\b(?:which|what|who|where|when|how\s+many|sum|total|average|avg|mean|min|minimum|lowest|max|maximum|highest|only\s+show|filter\s+by)\b/i
+
+  function hasExplicitColumnQuery(qStr, cols, qLow, qWords) {
+    if (!qStr || qStr.length < 8 || cols.length < 4 || !EXPLICIT_COL_QUERY_RE.test(qStr)) return false
+    let cIdx = -1
+    while ((cIdx += 1) < cols.length) {
+      const col = cols.at(cIdx)
+      if (cIdx > 0 && !ID_KEY_RE.test(col) && keyMatchesQuery(col, qLow, qWords)) {
+        return true
+      }
+    }
+    return false
+  }
+
   function keyMatchesQuery(k, qLow, qWords) {
     const kl = k.toLowerCase()
     if (qLow.includes(kl)) return true
@@ -399,7 +413,7 @@ void function initWaterbrrLosslessPack(root) {
     const qTrim = queryContext ? queryContext.trim() : ''
     const qLow = qTrim.toLowerCase()
     const qWords = new Set(qLow.match(/[a-z\d]+/g) || [])
-    const hasExplicitCol = qTrim.length >= 8 && allKeys.length >= 4 && allKeys.some((k) => keyMatchesQuery(k, qLow, qWords))
+    const hasExplicitCol = hasExplicitColumnQuery(qTrim, allKeys, qLow, qWords)
 
     if (allowMaxProj && hasExplicitCol) {
       const kept = []
@@ -920,7 +934,7 @@ void function initWaterbrrLosslessPack(root) {
     const constantPairs = []
     const qLow = outsideQ.toLowerCase()
     const qWords = new Set(qLow.match(/[a-z\d]+/g) || [])
-    const hasExplicit = outsideQ.length >= 8 && headers.length >= 4 && headers.some((h) => keyMatchesQuery(h, qLow, qWords))
+    const hasExplicit = hasExplicitColumnQuery(outsideQ, headers, qLow, qWords)
 
     if (allowMaxProj && hasExplicit) {
       const chosen = []
@@ -1058,7 +1072,7 @@ void function initWaterbrrLosslessPack(root) {
 
     const qLow = outsideQ.toLowerCase()
     const qWords = new Set(qLow.match(/[a-z0-9]+/g) || [])
-    const hasExplicit = outsideQ.length >= 8 && headers.some((h) => keyMatchesQuery(h, qLow, qWords))
+    const hasExplicit = hasExplicitColumnQuery(outsideQ, headers, qLow, qWords)
 
     const keepIndices = []
     const constantPairs = []
@@ -1199,8 +1213,16 @@ void function initWaterbrrLosslessPack(root) {
     if (span) {
       const jsonPart = src.slice(span.start, span.end + 1)
       if (isCompleteValidJSON(jsonPart)) {
-        const pre = src.slice(0, span.start).trimEnd()
-        const post = src.slice(span.end + 1).trimStart()
+        let pre = src.slice(0, span.start).trimEnd()
+        let post = src.slice(span.end + 1).trimStart()
+        const unclosedFenceTailRe = new RegExp('(?:^|\\n)' + FENCE + '(?:json|jsonl|ndjson)?[ \\t]*$', 'i')
+        if (unclosedFenceTailRe.test(pre)) {
+          pre = pre.replace(unclosedFenceTailRe, '').trimEnd()
+          const closeFenceHeadRe = new RegExp('^' + FENCE + '[ \\t]*(?:\\n|$)')
+          if (closeFenceHeadRe.test(post)) {
+            post = post.replace(closeFenceHeadRe, '').trimStart()
+          }
+        }
         const outsideQ = (pre + ' ' + post).trim()
         if (!FORMAT_GUARD_RE.test(outsideQ)) {
           const toon = tryEncodeLosslessToon(jsonPart, outsideQ, isMax)
