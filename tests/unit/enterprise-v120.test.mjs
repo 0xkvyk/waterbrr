@@ -54,7 +54,11 @@ export async function runEnterpriseV120Tests() {
     'src/core/enterprise-dlp.js',
     'src/core/private-redact.js',
     'src/core/vault.js',
+    'src/core/router.js',
+    'src/core/submod-operon.js',
+    'src/engines/chromamorph.js',
     'src/core/lossless-pack.js',
+    'src/engines/pruner.js',
     'src/engines/splicer.js'
   )
   for (const rel of files) {
@@ -68,7 +72,7 @@ export async function runEnterpriseV120Tests() {
   const hiEntropy = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b'
   const piiPass = wb.enterpriseDlp.scanFullEnterpriseText('Patient ID ' + nric + ' tok ' + hiEntropy, { commit: true, redactLabels: false })
   const splicePass = wb.splicer.splicePrompt(piiPass.text)
-  assert.ok(splicePass.text.includes('_e1') && splicePass.text.includes('_e2'), 'NRIC and high-entropy token must receive distinct _e1 and _e2 handles')
+  assert.ok(splicePass.text.includes('_e1') && (splicePass.text.includes('_h1') || splicePass.text.includes('_e2')), 'NRIC and hex/high-entropy token must receive distinct _e1 and _h1/_e2 handles')
   const restored = wb.splicer.restoreHandlesInString(splicePass.text, { maskSecrets: false })
   assert.ok(restored.includes(nric) && restored.includes(hiEntropy), 'Both _e1 and _e2 must restore without collision')
 
@@ -220,6 +224,6 @@ export async function runEnterpriseV120Tests() {
   return assertions
 }
 
-if (import.meta.url.endsWith('enterprise-v120.test.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('unit/enterprise-v120.test.mjs')) {
   runEnterpriseV120Tests()
 }

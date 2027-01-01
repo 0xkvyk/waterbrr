@@ -1,27 +1,50 @@
 import './helpers/env.mjs'
-import { runEnterpriseV120Tests } from './unit/enterprise-v120.test.mjs'
-import { runTriadV060Tests } from './unit/triad-v060.mjs'
-import { runChrysalisV070UnitTests } from './unit/chrysalis-v070.mjs'
-import { runStressV060Suite } from './stress/stress-v060.mjs'
-import { runStressV070Suite } from './stress/stress-v070.mjs'
-import { runFullPipelineE2E } from './e2e/full-pipeline-e2e.mjs'
-import { runDeepAuditSuite } from './e2e/deep-audit-suite.mjs'
+
+async function runNamedExport(modPath, exportName) {
+  const mod = await import(modPath)
+  return mod[exportName]()
+}
 
 async function main() {
-  await import('./unit/core-engines.mjs')
-  await import('./unit/submod-operon.test.mjs')
-  await import('./unit/vault-isolation.test.mjs')
-  await runEnterpriseV120Tests()
-  await runTriadV060Tests()
-  await runChrysalisV070UnitTests()
-  await runStressV060Suite()
-  await runStressV070Suite()
-  await runFullPipelineE2E()
-  await runDeepAuditSuite()
-  console.log('[ALL 10 SUITES GREEN] 100% of waterbrr v1.4.1 Enterprise modules, engines, vault & DLP verified')
+  const suites = [
+    ['1. unit/core-engines.mjs', () => import('./unit/core-engines.mjs')],
+    ['2. unit/submod-operon.test.mjs', () => import('./unit/submod-operon.test.mjs')],
+    ['3. unit/vault-isolation.test.mjs', () => import('./unit/vault-isolation.test.mjs')],
+    ['4. unit/enterprise-v120.test.mjs', () => runNamedExport('./unit/enterprise-v120.test.mjs', 'runEnterpriseV120Tests')],
+    ['5. unit/triad-v060.mjs', () => runNamedExport('./unit/triad-v060.mjs', 'runTriadV060Tests')],
+    ['6. unit/chrysalis-v070.mjs', () => runNamedExport('./unit/chrysalis-v070.mjs', 'runChrysalisV070UnitTests')],
+    ['7. stress/stress-v060.mjs', () => runNamedExport('./stress/stress-v060.mjs', 'runStressV060Suite')],
+    ['8. stress/stress-v070.mjs', () => runNamedExport('./stress/stress-v070.mjs', 'runStressV070Suite')],
+    ['9. e2e/full-pipeline-e2e.mjs', () => runNamedExport('./e2e/full-pipeline-e2e.mjs', 'runFullPipelineE2E')],
+    ['10. e2e/deep-audit-suite.mjs', () => runNamedExport('./e2e/deep-audit-suite.mjs', 'runDeepAuditSuite')],
+    ['11. unit/v180-upgrade.test.mjs', () => runNamedExport('./unit/v180-upgrade.test.mjs', 'runV180UpgradeTests')]
+  ]
+
+  let failedCount = 0
+  let idx = 0
+  while (idx < suites.length) {
+    const entry = suites[idx]
+    const label = entry[0]
+    const runner = entry[1]
+    try {
+      await runner()
+      console.log('[SUITE PASS] ' + label)
+    } catch (err) {
+      failedCount += 1
+      console.error('[SUITE FAIL] ' + label)
+      console.error(err && err.stack ? err.stack : err)
+    }
+    idx += 1
+  }
+
+  if (failedCount > 0) {
+    console.error('[TEST SUMMARY] ' + failedCount + ' of ' + suites.length + ' suites failed.')
+    process.exit(1)
+  }
+  console.log('[ALL 11 SUITES GREEN] 100% of waterbrr v1.8.0 Enterprise modules, engines, vault, license-meter & DLP verified!')
 }
 
 main().catch((err) => {
-  console.error('[TEST FAILURE]', err)
+  console.error('[FATAL TEST ERROR]', err)
   process.exit(1)
 })

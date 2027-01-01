@@ -5,7 +5,7 @@ globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const HANDLE_REGEX = /\b_([tuapihek]\d+)\b/g
 const STREAM_SAFE_HANDLE_REGEX = /\b_([tuapihek]\d+)(?=\D)/g
-const SECRET_HANDLE_RE = /^_(?:t|e|k)\d+$/
+const SECRET_HANDLE_RE = /^_(?:t|e|k|c)\d+$/
 
 function isSecretHandle(handle) {
   return SECRET_HANDLE_RE.test(String(handle || ''))
@@ -153,7 +153,7 @@ void function attachSpliceHandleContract(root) {
 
   const CONTRACT_TAG = '[Handles _'
   const REF_TAG = '[Ref _'
-  const CONTRACT_LINE = '[Handles _k1/_t1/_e1: keep exact]'
+  const CONTRACT_LINE = '[Handles _k1/_t1/_e1/_c1: keep exact]'
   const STRIP_LINE_RE = /^(?:\[Handles _[^\]]*\]|\[Ref _[a-z]\d+:[^\]]*\])\r?\n?/gm
   const STRIP_NODE_RE = /(?:\[Handles _[^\]]*\]|\[Ref _[a-z]\d+:[^\]]*\])\s*/g
   const ANGLE_HANDLE_RE = /<(_[a-z]\d+(?::\d+)?)>/g
@@ -242,7 +242,7 @@ void function attachSpliceHandleContract(root) {
     })
     bodyOut = bodyOut.replace(/https?:\/\/[^\s)>\]"'`]+/g, cleanAdBeaconsFromUrl)
 
-    const hasSec = /\b_(?:t|e|k)\d+\b/.test(bodyOut)
+    const hasSec = /\b_(?:t|e|k|c)\d+\b/.test(bodyOut)
     const headers = []
     if (hasSec && !bodyOut.includes(CONTRACT_TAG)) {
       headers.push(CONTRACT_LINE)
@@ -290,7 +290,7 @@ void function attachSpliceHandleContract(root) {
       }
       if (tok && typeof tok.estimateTokens === 'function') {
         const netSaved = tok.estimateTokens(rawInput) - tok.estimateTokens(copy.text)
-        const hasSecret = Boolean(copy.count > 0 && /\b_(?:t|e|k)\d+\b/.test(copy.text))
+        const hasSecret = Boolean(copy.count > 0 && /\b_(?:t|e|k|c)\d+\b/.test(copy.text))
         if (netSaved <= 0 && !hasSecret) {
           return { text: rawInput, savedTokens: 0, count: 0 }
         }
@@ -405,8 +405,8 @@ void function attachDlpLookupToSplicer(root) {
     }
   }
 
-  const DLP_FULL_RE = /\b_(?:t|k|e|h)\d+\b/g
-  const DLP_STREAM_RE = /\b_(?:t|k|e|h)\d+(?=\D)/g
+  const DLP_FULL_RE = /\b_(?:t|k|e|h|c)\d+\b/g
+  const DLP_STREAM_RE = /\b_(?:t|k|e|h|c)\d+(?=\D)/g
 
   const origRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
   wb.splicer.restoreHandlesInString = function dlpAwareRestore(str, opts) {
@@ -427,8 +427,8 @@ void function attachEnterpriseLookupToSplicer(root) {
   const wb = root && root.Waterbrr ? root.Waterbrr : null
   if (!wb || !wb.splicer || wb.splicer.wbEntLookupHooked) return
   wb.splicer.wbEntLookupHooked = true
-  const ENT_FULL_RE = /\b_(?:e|k)\d+\b/g
-  const ENT_STREAM_RE = /\b_(?:e|k)\d+(?=\D)/g
+  const ENT_FULL_RE = /\b_(?:e|k|c)\d+\b/g
+  const ENT_STREAM_RE = /\b_(?:e|k|c)\d+(?=\D)/g
   const prevRestore = wb.splicer.restoreHandlesInString.bind(wb.splicer)
   wb.splicer.restoreHandlesInString = function entAwareRestore(str, opts) {
     if (Boolean(opts && opts.maskSecrets)) return prevRestore(str, opts)

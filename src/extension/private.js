@@ -98,7 +98,7 @@ void function () {
     if (masterBtn) masterBtn.setAttribute('aria-checked', uiState.enabled ? 'true' : 'false')
     if (subState) {
       subState.textContent = uiState.enabled
-        ? 'Enterprise DLP Active \u00B7 ChatGPT, Claude & Gemini'
+        ? 'Enterprise DLP Active \u00B7 11 AI Platforms'
         : 'Paused across all tabs'
       subState.style.color = uiState.enabled ? '#94a3b8' : '#f59e0b'
     }
@@ -297,3 +297,128 @@ void function () {
     }
   })
 }()
+
+/* wb-v180-popup-hook-start */
+void function attachV180PopupControls() {
+  const byId = (id) => document.getElementById(id)
+  const st = globalThis.wbSafeStorageLocal
+  const licInput = byId('license-input')
+  const licSave = byId('license-save')
+  const licClear = byId('license-clear')
+  const licBadge = byId('license-badge')
+  const licStatus = byId('license-status')
+  const codeBox = byId('codenames-box')
+  const saveCodeBtn = byId('save-codenames')
+  const codeStatus = byId('codenames-status')
+  const benchBtn = byId('real-bench-runner')
+
+  function fmtTok(n) {
+    return Math.round(Number(n) || 0).toLocaleString('en-US')
+  }
+
+  function syncLicBadge() {
+    const meter = globalThis.Waterbrr && globalThis.Waterbrr.licenseMeter
+    if (!meter || typeof meter.inspectTokenUsage !== 'function') return
+    meter.inspectTokenUsage().then((info) => {
+      if (licBadge) {
+        licBadge.textContent = info.isLicensed ? String(info.plan || 'CTRP-PASS').toUpperCase() : 'FREE TIER'
+      }
+      if (licStatus && (!licStatus.dataset || !licStatus.dataset.flash)) {
+        licStatus.textContent = info.isLicensed
+          ? ('\u2713 ' + info.plan + ' active (Unlimited offline compression + DLP)')
+          : ('Free quota: ' + fmtTok(info.savedTotal) + ' / ' + fmtTok(meter.FREE_LIMIT) + ' saved tok (DLP always free)')
+      }
+    }).catch(() => {})
+  }
+
+  function persistCodenames(rawStr, showConfirm) {
+    const ent = globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp
+    const list = ent && typeof ent.setCustomCodenames === 'function'
+      ? ent.setCustomCodenames(rawStr)
+      : []
+    if (st && typeof st.set === 'function') st.set({ customCodenames: list })
+    if (showConfirm && codeStatus) {
+      codeStatus.textContent = list.length > 0
+        ? ('\u2713 Protecting ' + list.length + ' custom term(s) live as _c handles.')
+        : 'Cleared custom codenames.'
+    }
+    return list
+  }
+
+  if (st && typeof st.get === 'function') {
+    st.get(['customCodenames', 'ctrpLicenseKey'], (res) => {
+      if (res && Array.isArray(res.customCodenames)) {
+        const ent = globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp
+        if (ent && typeof ent.setCustomCodenames === 'function') {
+          ent.setCustomCodenames(res.customCodenames)
+        }
+        if (codeBox) codeBox.value = res.customCodenames.join(', ')
+        if (codeStatus && res.customCodenames.length > 0) {
+          codeStatus.textContent = '\u2713 Protecting ' + res.customCodenames.length + ' custom term(s) live as _c handles.'
+        }
+      }
+      if (res && typeof res.ctrpLicenseKey === 'string' && licInput) {
+        licInput.value = res.ctrpLicenseKey
+      }
+      syncLicBadge()
+    })
+  }
+
+  if (licSave && licInput) {
+    licSave.addEventListener('click', async () => {
+      const meter = globalThis.Waterbrr && globalThis.Waterbrr.licenseMeter
+      if (!meter) return
+      const res = await meter.activateLicenseKey(licInput.value)
+      if (licStatus) {
+        if (licStatus.dataset) licStatus.dataset.flash = '1'
+        licStatus.textContent = res.valid ? ('\u2713 ' + res.reason) : ('Invalid: ' + res.reason)
+        setTimeout(() => {
+          if (licStatus.dataset) delete licStatus.dataset.flash
+        }, 2500)
+      }
+      syncLicBadge()
+    })
+  }
+
+  if (licClear && licInput) {
+    licClear.addEventListener('click', async () => {
+      licInput.value = ''
+      const meter = globalThis.Waterbrr && globalThis.Waterbrr.licenseMeter
+      if (meter) await meter.activateLicenseKey('')
+      if (licStatus) licStatus.textContent = 'License cleared (Free Tier active).'
+      syncLicBadge()
+    })
+  }
+
+  let codeDebounce = null
+  if (codeBox) {
+    codeBox.addEventListener('input', () => {
+      clearTimeout(codeDebounce)
+      codeDebounce = setTimeout(() => {
+        persistCodenames(codeBox.value, true)
+      }, 220)
+    })
+  }
+
+  if (saveCodeBtn && codeBox) {
+    saveCodeBtn.addEventListener('click', () => {
+      clearTimeout(codeDebounce)
+      persistCodenames(codeBox.value, true)
+    })
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((ch) => {
+      if (ch.savedTokens || ch.ctrpLicenseKey) syncLicBadge()
+    })
+  }
+
+  if (benchBtn) {
+    benchBtn.addEventListener('click', () => {
+      if (typeof chrome !== 'undefined' && chrome.tabs && chrome.runtime && typeof chrome.runtime.getURL === 'function') {
+        chrome.tabs.create({ url: chrome.runtime.getURL('src/extension/real-bench.html') })
+      }
+    })
+  }
+}()
+/* wb-v180-popup-hook-end */

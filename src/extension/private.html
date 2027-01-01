@@ -24,9 +24,9 @@
       <div>
         <div class="brand-row">
           <span class="brand-name">waterbrr</span>
-          <span class="badge-local">v1.6.0 ENTERPRISE</span>
+          <span class="badge-local">v1.8.0 ENTERPRISE</span>
         </div>
-        <div class="brand-sub" id="SubState">Enterprise DLP Active · ChatGPT, Claude &amp; Gemini</div>
+        <div class="brand-sub" id="SubState">Enterprise DLP Active · 11 AI Platforms</div>
       </div>
     </div>
     <button id="master-toggle" class="switch" type="button" role="switch" aria-checked="true" title="Enable or pause waterbrr">
@@ -97,6 +97,29 @@
       <input id="mask-dom" type="checkbox" checked>
     </label>
 
+    <details class="ctrp-details" id="ctrp-license-box">
+      <summary class="ctrp-summary">
+        <span>CTRP-PASS Offline License</span>
+        <span id="license-badge" class="badge-local">FREE TIER</span>
+      </summary>
+      <div class="ctrp-body">
+        <input id="license-input" class="ctrp-input" type="text" placeholder="Paste CTRP1.<payload>.<sig> key..." spellcheck="false" autocomplete="off">
+        <div class="actions">
+          <button id="license-save" class="btn-primary" type="button">Verify Offline</button>
+          <button id="license-clear" class="btn-ghost" type="button">Clear</button>
+        </div>
+        <div id="license-status" class="metric-sub">Verified 100% offline via WebCrypto P-256 (0 network calls).</div>
+      </div>
+    </details>
+
+    <button id="real-bench-runner" class="workbench-cta" style="margin-bottom:7px" type="button">
+      <div>
+        <div class="cta-title">Open Live o200k Benchmark Studio</div>
+        <div class="cta-sub">Run 192,449 bundled tokens + Held-Out PII &amp; SWE-bench</div>
+      </div>
+      <span class="cta-arrow" aria-hidden="true">&#8599;</span>
+    </button>
+
     <button id="workbench" class="workbench-cta" type="button">
       <div>
         <div class="cta-title">Open 7-Engine Workbench</div>
@@ -130,6 +153,12 @@
       </div>
       <input id="file-dlp" type="checkbox" checked>
     </label>
+    <div class="section-label" style="margin-top:6px">PROTECTED CODENAMES &amp; CLIENTS (_c1 VAULT)</div>
+    <textarea id="codenames-box" rows="2" placeholder="Project Nightfall, Acme Bio, sg-prod-vault" spellcheck="false"></textarea>
+    <div class="actions">
+      <button id="save-codenames" class="btn-primary" type="button">Save Protected Words</button>
+    </div>
+    <div id="codenames-status" class="metric-sub" style="margin-bottom:6px">Vaults custom terms locally as _c handles across all 11 AI sites.</div>
     <div class="section-label" style="margin-top:8px">LOCAL COMPLIANCE LOG (ZERO RAW PII STORED)</div>
     <textarea id="audit-log-box" rows="5" readonly placeholder="No DLP interceptions logged yet." spellcheck="false"></textarea>
     <div class="actions">
@@ -152,6 +181,7 @@
     <p id="status" class="status-note" role="status">Nothing is saved or sent by this panel.</p>
   </section>
 </div>
+<script src="../core/license-meter.js"></script>
 <script src="../core/tokenizer.js"></script>
 <script src="../core/pdf-dlp-engine.js"></script>
 <script src="../core/enterprise-dlp.js"></script>

@@ -24,10 +24,10 @@ void function initWaterbrrEnterpriseV12Hud(root) {
   const CHECK = '\u2713 '
   const SHIELD = '\u26E8 '
   const FENCE_SIG = String.fromCharCode(96, 96, 96)
-  const CONTRACT_HEADER = '[Handles _u1/_k1/_t1/_e1: keep exact]'
+  const CONTRACT_HEADER = '[Handles _u1/_k1/_t1/_e1/_c1: keep exact]'
   const STRIP_CONTRACT_RE = /^\[Handles _[^\]]*\]\r?\n?/
-  const ANY_HANDLE_RE = /\b_[tuapihek]\d+\b/
-  const SECRET_HANDLE_TEST_RE = /\b_(?:t|e|k)\d+\b/
+  const ANY_HANDLE_RE = /\b_[tuapihekc]\d+\b/
+  const SECRET_HANDLE_TEST_RE = /\b_(?:t|e|k|c)\d+\b/
   const WEB_HTML_RE = /<(?:table|nav|footer|aside|header|article|main|th|td|h1|h2|h3|h4|h5|h6)\b|aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\D|$)|font-size\s*:\s*0(?:px|em|rem|%|\b)/i
   const IDE_HTML_RE = /vscode-editor-data|urn:schemas-microsoft-com:office/i
 
@@ -92,7 +92,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
   function getPrefs(cb) {
     if (root.wbSafeStorageLocal && typeof root.wbSafeStorageLocal.get === 'function') {
-      root.wbSafeStorageLocal.get( ['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'piiAutoShield', 'fileDlpEnabled', 'reviewScreenshots', 'v1StableReady', 'wbPendingCapsule'],
+      root.wbSafeStorageLocal.get( ['enabled', 'savedTokens', 'compressionMode', 'maskSecretsInDom', 'dlpAutoBlock', 'piiAutoShield', 'fileDlpEnabled', 'reviewScreenshots', 'v1StableReady', 'wbPendingCapsule', 'customCodenames'],
         cb
       )
     } else {
@@ -192,7 +192,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
   function expandPreviewMap(str, map) {
     if (!str || !map || map.size === 0) return str
-    return str.replace(/\b_[tuapihek]\d+\b/g, (h) => (map.has(h) ? map.get(h) : h))
+    return str.replace(/\b_[tuapihekc]\d+\b/g, (h) => (map.has(h) ? map.get(h) : h))
   }
 
   function scanPromptSensitiveItems(raw, commitVault) {
@@ -219,6 +219,15 @@ void function initWaterbrrEnterpriseV12Hud(root) {
         parts.push(pOut.categories[k] + ' ' + k)
       }
       summary = parts.join(', ')
+    } else if (ent && typeof ent.scanCodenamesOnly === 'function') {
+      const cOnly = ent.scanCodenamesOnly(working, { commit: commitVault, redactLabels: false })
+      if (cOnly.hits > 0) {
+        working = cOnly.text
+        piiCnt = cOnly.hits
+        summary = (secCnt > 0 ? (secCnt + ' secret, ') : '') + cOnly.hits + ' Custom Codename'
+      } else if (secCnt > 0) {
+        summary = secCnt + (secCnt === 1 ? ' secret' : ' secrets')
+      }
     } else if (secCnt > 0) {
       summary = secCnt + (secCnt === 1 ? ' secret' : ' secrets')
     }
@@ -256,6 +265,26 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       ? wb.splicer.cleanAdBeaconsFromUrl
       : (u) => u
 
+    const meter = wb.licenseMeter
+    if (meter && typeof meter.isCompressionQuotaExhaustedSync === 'function' && meter.isCompressionQuotaExhaustedSync(state.savedTotal, getOrgPolicy())) {
+      let capText = baseInput
+      if (totalSens > 0 && !capText.startsWith('[Handles _')) {
+        capText = CONTRACT_HEADER + '\n' + capText
+      }
+      return {
+        changed: totalSens > 0 && capText !== origRaw,
+        hasSecret: totalSens > 0,
+        secretCount: totalSens,
+        piiCount: sens.piiCount,
+        summary: sens.summary,
+        text: totalSens > 0 ? capText : origRaw,
+        before,
+        after: totalSens > 0 ? estTok(capText) : before,
+        saved: 0,
+        quotaCapped: true,
+        label: totalSens > 0 ? 'vaulted' : 'free-cap'
+      }
+    }
     if (state.compressionMode === 'safe') {
       const safeOut = wb.pruner && typeof wb.pruner.pruneText === 'function'
         ? wb.pruner.pruneText(baseInput, { mode: 'safe' })
@@ -582,6 +611,12 @@ void function initWaterbrrEnterpriseV12Hud(root) {
       state.pill.style.backgroundColor = 'rgba(120, 53, 15, 0.94)'
       state.pill.style.color = '#fde68a'
       state.pill.style.borderColor = 'rgba(251, 191, 36, 0.78)'
+    } else if (plan.quotaCapped) {
+      syncArmedAttribute(false)
+      state.pill.textContent = 'waterbrr' + DOT + 'Free 250k cap' + DOT + 'Unlock CTRP-PASS in W menu (DLP active)'
+      state.pill.style.backgroundColor = 'rgba(46, 16, 101, 0.92)'
+      state.pill.style.color = '#ddd6fe'
+      state.pill.style.borderColor = 'rgba(167, 139, 250, 0.65)'
     } else if (plan.changed && plan.saved > 0) {
       syncArmedAttribute(false)
       state.pill.textContent = 'waterbrr' + DOT + 'Trim -' + fmtNum(plan.saved) + ' tok (' + fmtNum(plan.before) + ARROW + fmtNum(plan.after) + ')'
@@ -609,14 +644,15 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     state.isInternalWrite = true
     try {
       const ok = await adapters.writeComposerText(el, nextText)
-      const afterRead = adapters.readComposerText(el)
+      const liveEl = (el && el.isConnected) ? el : (adapters.findComposer() || el)
+      const afterRead = adapters.readComposerText(liveEl)
       const sqA = afterRead.replace(/\s+/g, '')
       const sqB = nextText.replace(/\s+/g, '')
       const targetLines = nextText.split('\n').filter((x) => x.trim()).length
       const actualLines = afterRead.split('\n').filter((x) => x.trim()).length
 
       if (!ok || sqA !== sqB || (targetLines >= 3 && actualLines === 1)) {
-        await adapters.writeComposerText(el, rawBefore)
+        await adapters.writeComposerText(liveEl, rawBefore)
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           await navigator.clipboard.writeText(nextText).catch(() => {})
         }
@@ -666,6 +702,11 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
     const plan = computePlan(raw, true)
     if (!plan.changed || (!plan.hasSecret && plan.saved <= 0)) {
+      if (plan.quotaCapped) {
+        state.lastNote = 'Free 250k cap reached (Add CTRP-PASS in W menu)'
+        renderPill()
+        return
+      }
       const isFormatProtected = /\b(?:prettify|pretty-print|format\s+json|validate\s+json|keep\s+valid\s+json|translate|proofread|rewrite|verbatim)\b/i.test(raw)
       state.lastNote = isFormatProtected
         ? 'Protected (format/verbatim task)'
@@ -743,7 +784,7 @@ void function initWaterbrrEnterpriseV12Hud(root) {
 
   function isFreshChatPath(pathname) {
     const p = String(pathname || '/')
-    return p === '/' || p === '/new' || p === '/app' || p === '/chat'
+    return p === '/' || p === '/new' || p === '/app' || p === '/chat' || p === '/prompts/new_chat'
   }
 
   function findHostNewChatControl() {
@@ -906,7 +947,8 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (/\b(?:stop|cancel|voice|mic|microphone|attach|upload|plus|menu|history|new chat|auto|model)\b/.test(meta)) {
       return false
     }
-    return hasSendIcon || /\bsend\b|\bsubmit\b/.test(meta) || btn.getAttribute('type') === 'submit'
+    const isAiStudioRun = location.hostname === 'aistudio.google.com' && (iconTxt.startsWith('run') || /\brun\b/.test(meta))
+    return hasSendIcon || isAiStudioRun || /\bsend\b|\bsubmit\b/.test(meta) || btn.getAttribute('type') === 'submit'
   }
 
   function checkAndBlockRawSecretSend(e) {
@@ -1752,6 +1794,9 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     }
 
     getPrefs((res) => {
+      if (res.customCodenames && root.Waterbrr && root.Waterbrr.enterpriseDlp && typeof root.Waterbrr.enterpriseDlp.setCustomCodenames === 'function') {
+        root.Waterbrr.enterpriseDlp.setCustomCodenames(res.customCodenames)
+      }
       if (typeof res.enabled === 'boolean') state.enabled = res.enabled
       if (typeof res.savedTokens === 'number') state.savedTotal = res.savedTokens
       if (typeof res.maskSecretsInDom === 'boolean') state.maskSecretsInDom = res.maskSecretsInDom
@@ -1785,10 +1830,21 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes) => {
         const pol = getOrgPolicy()
+        if (changes.customCodenames && root.Waterbrr && root.Waterbrr.enterpriseDlp && typeof root.Waterbrr.enterpriseDlp.setCustomCodenames === 'function') {
+          root.Waterbrr.enterpriseDlp.setCustomCodenames(changes.customCodenames.newValue || [])
+          state.appliedSnapshot = ''
+          const cEl = root.Waterbrr.adapters && root.Waterbrr.adapters.findComposer ? root.Waterbrr.adapters.findComposer() : null
+          const cRaw = cEl && root.Waterbrr.adapters.readComposerText ? root.Waterbrr.adapters.readComposerText(cEl) : ''
+          const cSens = cRaw && cRaw.trim() ? scanPromptSensitiveItems(cRaw, false) : { totalSensitive: 0 }
+          syncArmedAttribute(cSens.totalSensitive > 0)
+        }
         if (changes.enabled && !pol.enterpriseForceDlp) state.enabled = Boolean(changes.enabled.newValue)
         if (changes.compressionMode && typeof changes.compressionMode.newValue === 'string') {
           state.compressionMode = pol.forcedCompressionMode || changes.compressionMode.newValue
           state.appliedSnapshot = ''
+        }
+        if (changes.ctrpLicenseKey && root.Waterbrr.licenseMeter && typeof root.Waterbrr.licenseMeter.refreshLicenseState === 'function') {
+          root.Waterbrr.licenseMeter.refreshLicenseState(() => renderPill())
         }
         if (changes.savedTokens && typeof changes.savedTokens.newValue === 'number') {
           state.savedTotal = changes.savedTokens.newValue

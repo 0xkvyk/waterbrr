@@ -122,6 +122,7 @@ void function initWbSafeStorage(root) {
 
 const WB_CONTENT_BUNDLE = [
   'src/extension/dlp-early-shield.js',
+  'src/core/license-meter.js',
   'src/core/tokenizer.js',
   'src/core/pdf-dlp-engine.js',
   'src/core/enterprise-dlp.js',
@@ -145,10 +146,19 @@ function reinjectOpenAiTabs() {
   chrome.tabs.query(
     {
       url: [
-        'https://chatgpt.com/*',
+                'https://chatgpt.com/*',
         'https://chat.openai.com/*',
         'https://claude.ai/*',
-        'https://gemini.google.com/*'
+        'https://gemini.google.com/*',
+        'https://aistudio.google.com/*',
+        'https://perplexity.ai/*',
+        'https://www.perplexity.ai/*',
+        'https://chat.deepseek.com/*',
+        'https://grok.com/*',
+        'https://copilot.microsoft.com/*',
+        'https://v0.dev/*',
+        'https://bolt.new/*',
+        'https://lovable.dev/*'
       ]
     },
     (tabs) => {

@@ -1601,7 +1601,7 @@ void function attachTelegraphicEngineV1(root) {
   const FENCE_BLOCK_RE = new RegExp(FENCE + '[\\s\\S]*?' + FENCE, 'g')
   const INLINE_CODE_RE = /`[^`\n]+`/g
   const QUOTED_SPECIMEN_RE = /"[^"\n]+\s+[^"\n]+\s+[^"\n]+"/g
-  const URL_OR_HANDLE_RE = /https?:\/\/[^\s)>\]"']+|(?:\b_[tuapihek]\d+\b)/gi
+  const URL_OR_HANDLE_RE = /https?:\/\/[^\s)>\]"']+|(?:\b_[tuapihekc]\d+\b)/gi
   const CONTRACT_LINE_RE = /^\[Handles _[^\]]*\]\r?\n?/
 
   const VERBATIM_INTENT_RE = /\b(?:proofread|grammar|spellcheck|spelling|fix\s+typos?|translate|translation|rewrite|rephrase|paraphrase|polite|politely|formal|empathetic|tone|email\s+to|letter\s+to|reply\s+to|message\s+to|verbatim|exact\s+wording|validate\s+json|pretty-print|prettify|format\s+json)\b/i
@@ -1731,7 +1731,7 @@ void function attachTelegraphicEngineV1(root) {
   function capitalizeSentenceStart(str) {
     const t = str.trim()
     if (!t) return ''
-    if (/^\x02S\d+\x03/.test(t) || /^_[tuapihek]\d+/.test(t)) return t
+    if (/^\x02S\d+\x03/.test(t) || /^_[tuapihekc]\d+/.test(t)) return t
     return t.charAt(0).toUpperCase() + t.slice(1)
   }
 
@@ -1968,105 +1968,340 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
   if (!wb || !wb.pruner || typeof wb.pruner.pruneText !== 'function') return
   if (wb.pruner.__wbCodeSymbolGuardV16) return
 
+  const FENCE = String.fromCharCode(96, 96, 96)
+  const STRUCT_FENCE_RE = new RegExp(FENCE + '(?:json|jsonl|ndjson|csv|tsv)\\b[\\s\\S]*?' + FENCE, 'gi')
   const origPrune = wb.pruner.pruneText
+  const CODE_STACK_LINE_RE = /^(?:Traceback \x28most recent call last\x29:|\s+File "[^"]+", line \d+|\s+at\s+\S+\s+\x28[^)]+:\d+:\d+\x29|(?:\x5bA-Za-z_\x5d\w*\.)*\x5bA-Za-z_\x5d\w*(?:Error|Exception|Warning|Fault):|>>>\s|\.\.\.\s|\s{4,}\S)/
+  const CODE_SIGNAL_RE = /(?:`+[^`\n]+`+|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json|html|css)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w*|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[a-z_][A-Za-z0-9_]{2,}\x28)/
+  const IDENT_EXTRACT_RE = /`+([A-Za-z0-9_./:-]{2,80})`+|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w+\b|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\b([A-Za-z_][A-Za-z0-9_]{2,})\x28|\b([A-Za-z_][A-Za-z0-9_]{3,})\s+(?:method|function|class|attribute|property|field|module|lookup|validator)\b/g
+  const ISSUE_HEAD_RE = /^(?:#{1,6}\s*|\*\*)?(?:Description(?:\s*\x28last modified by [^)]+\x29)?|\x28last modified by [^)]+\x29|Bug\s+(?:description|summary|report)|Problem\s+description|Issue\s+description|Summary|Code\s+for\s+reproduction|Steps\s+to\s+reproduce|How\s+to\s+reproduce|Reproduction\s+steps|Reproducer|Minimal\s+reproducible\s+example|Expected\s+(?:behavio(?:u)?r|results?|output|outcome)|Actual\s+(?:behavio(?:u)?r|results?|output|outcome)|Current\s+behavio(?:u)?r|Additional\s+(?:context|information)|System\s+(?:details|information)|Environment|Versions?)(?:\*\*)?\s*:?\s*$/i
+  const HR_LINE_RE = /^\s*(?:---+|===+|\*\*\*+)\s*$/
+  const NORM_LOCK_RE = /\b(?:must|never|not|do\s+not|shall|cannot|can't|won't|shouldn't|forbid|forbidden|prohibit|prohibited|require|required|mandatory|unless|except|without|only)\b/i
+  const VENV_PREFIX_RE = /^(?:[A-Za-z]:)?(?:\/|\\)?[^"\s]*?(?:(?:site-packages|dist-packages)(?:\/|\\)|(?:^|\/)testbed\/)/
 
-  const CODE_STACK_LINE_RE = /^(?:Traceback \(most recent call last\):|\s+File "[^"]+", line \d+|\s+at\s+\S+\s+\([^)]+:\d+:\d+\)|(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception|Warning|Fault):|>>>\s|\.\.\.\s|\s{4,}\S)/
-  const CODE_SIGNAL_RE = /(?:`[^`\n]+`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json|html|css)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w*|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[a-z_][A-Za-z0-9_]{2,}\()/
-    const IDENT_EXTRACT_RE = /`([^`\n]{2,80})`|\b[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|mjs|rs|go|java|cpp|c|h|rb|php|cs|sql|yml|yaml|toml|json)\b|\b[A-Za-z_]\w*\.[A-Za-z_]\w+\b|\b_[A-Za-z0-9_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9_]*\b|\b[A-Z]{3,}\b|\b([A-Za-z_][A-Za-z0-9_]{2,})\(|\b([A-Za-z_][A-Za-z0-9_]{3,})\s+(?:method|function|class|attribute|property|field|module|lookup|validator)\b/g
+  const PROSE_TIGHT_RULES = [
+    [/\b(?:hi(?:\s+there|\s+all|\s+team)?,?\s+|hello(?:\s+there|\s+all|\s+team)?,?\s+|hey\s+team,?\s+|greetings,?\s+)/gi, ''],
+    [/\b(?:thanks\s+in\s+advance[.!]?\s*|thank\s+you(?:\s+so\s+much|\s+very\s+much)?(?:\s+in\s+advance)?[.!]?\s*|many\s+thanks[.!]?\s*|best\s+regards,?\s*)/gi, ''],
+    [/\b(?:here\s+is\s+(?:a\s+)?(?:minimal\s+)?(?:reproducible\s+|small\s+|simple\s+)?(?:example|reproducer|snippet|script|test\s+case)|minimal\s+reproducible\s+example|the\s+following\s+(?:code|example|snippet|test|model|models)\s+(?:reproduces|demonstrates|shows|triggers)\s+(?:the\s+(?:issue|bug|problem|error)|this)|consider\s+the\s+following\s+(?:example|code|snippet|model|models|case|setup))\s*:/gi, 'Repro:'],
+    [/\b(?:raises|produces|gives|throws|results\s+in|fails\s+with|outputs|prints)\s+the\s+following\s+(?:exception|traceback|error|output|stack\s*trace|warning|message)\s*:/gi, 'raises:'],
+    [/\b(?:it\s+(?:seems|appears|looks)\s+(?:that|like|as\s+if|as\s+though)\s+|i\s+(?:just\s+|recently\s+|have\s+)?(?:noticed|found|discovered|observed|ran\s+into|came\s+across|encountered)\s+(?:that\s+|an\s+issue\s+where\s+|a\s+bug\s+where\s+)?|as\s+far\s+as\s+i\s+can\s+(?:tell|see),?\s*)/gi, ''],
+    [/\b(?:i\s+am\s+trying\s+to|i'm\s+trying\s+to|we\s+are\s+trying\s+to|when\s+(?:i|we)\s+(?:try|attempt)\s+to|when\s+trying\s+to)\b/gi, 'trying to'],
+    [/\b(?:i\s+would\s+have\s+expected(?:\s+that)?|i\s+would\s+expect(?:\s+that)?|one\s+would\s+expect(?:\s+that)?|it\s+is\s+expected\s+that)\b/gi, 'expected'],
+    [/\b(?:it\s+would\s+be\s+(?:nice|great|helpful|useful|better)\s+if|would\s+be\s+(?:nice|great)\s+if)\b/gi, 'should'],
+    [/\b(?:due\s+to\s+the\s+fact\s+that|owing\s+to\s+the\s+fact\s+that|for\s+the\s+reason\s+that)\b/gi, 'because'],
+    [/\bin\s+order\s+to\b/gi, 'to'],
+    [/\bfor\s+the\s+purpose\s+of\b/gi, 'for'],
+    [/\b(?:with\s+regard\s+to|with\s+respect\s+to|in\s+regard\s+to|in\s+reference\s+to)\b/gi, 'for'],
+    [/\b(?:in\s+the\s+case\s+where|in\s+cases\s+where|in\s+situations\s+where)\b/gi, 'when'],
+    [/\bin\s+the\s+case\s+of\b/gi, 'for'],
+    [/\b(?:for\s+example,|for\s+instance,)\s*/gi, 'e.g. '],
+    [/\b(?:in\s+other\s+words,|that\s+is\s+to\s+say,)\s*/gi, 'i.e. '],
+    [/\b(?:at\s+this\s+point\s+in\s+time|at\s+the\s+present\s+time)\b/gi, 'now'],
+    [/\bit\s+is\s+not\s+possible\s+to\b/gi, 'cannot'],
+    [/\bit\s+is\s+possible\s+to\b/gi, 'can'],
+    [/\b(?:is|are)\s+currently\b/gi, 'is'],
+    [/\b(?:was|were)\s+previously\b/gi, 'was'],
+    [/\b(?:is|are)\s+able\s+to\b/gi, 'can'],
+    [/\bshould\s+be\s+able\s+to\b/gi, 'should'],
+    [/\b(?:has|have)\s+the\s+ability\s+to\b/gi, 'can'],
+    [/\ba\s+(?:large|wide)\s+(?:number|variety)\s+of\b/gi, 'many'],
+    [/\bin\s+addition\s+to\b/gi, 'besides'],
+    [/\bas\s+well\s+as\b/gi, 'and'],
+    [/\bwhether\s+or\s+not\b/gi, 'whether'],
+    [/\bprior\s+to\b/gi, 'before'],
+    [/\bsubsequent\s+to\b/gi, 'after'],
+    [/\b(?:basically|essentially|honestly|actually|simply|currently|apparently|obviously|clearly)\s+(?=[a-z])/gi, ''],
+    [/\b(?:furthermore|moreover|additionally|specifically|unfortunately|interestingly),\s+/gi, ''],
+    [/\bthere\s+(?:is|are)\s+([a-z]+\s+that)\b/gi, '$1']
+  ]
 
   function isBugReportWithCode(text) {
     if (text.length < 160) return false
+    if (/(?:^|\n)(?:meta:\s+|[A-Za-z_]\w*\x5b\d+(?:\/\d+)?\x5d\x7b)/.test(text)) return false
+    const tsLogs = text.match(/^(?:\d{4}-\d{2}-\d{2}[T ]|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})/gm)
+    if (tsLogs && tsLogs.length >= 5) return false
+    const ragTitles = text.match(/^[A-Z][^\n:]{1,65}:\s+[A-Z]/gm)
+    if (ragTitles && ragTitles.length >= 5 && /\n\nQuestion:\s+/i.test(text)) return false
+
+    STRUCT_FENCE_RE.lastIndex = 0
+    const hasStructFence = STRUCT_FENCE_RE.test(text)
+    const stripped = hasStructFence ? text.replace(STRUCT_FENCE_RE, ' ') : text
+    if (hasStructFence && !stripped.includes('Traceback (most recent call last)') && !/\n\s{4,}(?:def |class )/.test(stripped)) {
+      return false
+    }
+
     let hits = 0
-    if (text.includes('```') || text.includes('~~~')) hits += 2
-    if (text.includes('Traceback (most recent call last)') || text.includes('>>> ')) hits += 2
-    if (/\n\s{4,}(?:def |class |from |import |return |raise |assert |with |for |if )/.test(text)) hits += 2
-    if (/\b[A-Za-z0-9_./-]+\.(?:py|js|ts|go|rs|java|rb)\b/.test(text)) hits += 2
-    const snakeMatches = text.match(/\b[a-z]+_[a-z0-9_]+\b/g)
+    const nonShieldText = stripped.replace(new RegExp(FENCE + 'wb_shield[\\s\\S]*?' + FENCE, 'g'), ' ')
+    if (nonShieldText.includes(FENCE) || nonShieldText.includes('~~~') || nonShieldText.includes('{{{')) hits += 2
+    if (nonShieldText.includes('Traceback (most recent call last)') || nonShieldText.includes('>>> ')) hits += 2
+    if (/\n\s{4,}(?:def |class |from |import |return |raise |assert |with |for |if )/.test(nonShieldText)) hits += 2
+    if (/\b(?!(?:Node|Next|Nuxt|Vue|React|Angular|Three|Chart|D3)\.js\b)[A-Za-z0-9_./-]+\.(?:py|js|ts|go|rs|java|rb)\b/i.test(nonShieldText)) hits += 2
+    const snakeMatches = nonShieldText.match(/\b[a-z]+_[a-z0-9_]+\b/g)
     if (snakeMatches && snakeMatches.length >= 1) hits += 1
-    const tickMatches = text.match(/`[^`\n]{2,80}`/g)
+    const tickMatches = nonShieldText.match(/`+[^`\n]{2,80}`+/g)
     if (tickMatches && tickMatches.length >= 1) hits += 1
-    const dottedCalls = text.match(/\b[A-Za-z_]\w*\.[A-Za-z_]\w*/g)
+    const dottedCalls = nonShieldText.match(/\b[A-Za-z_]\w*\.[A-Za-z_]\w*/g)
     if (dottedCalls && dottedCalls.length >= 2) hits += 1
     return hits >= 2
+  }
+
+  function normalizeProtectedToken(tok) {
+    const clean = String(tok || '').trim().replace(VENV_PREFIX_RE, '')
+    const dupRepo = clean.match(/^(?:[A-Za-z]:)?\/?(?:home|Users|root|var|tmp|opt|workspace|repos?|src|work)\/[^/\s]+\/([^/\s]+\/.+)$/)
+    if (dupRepo) return dupRepo[1]
+    return clean
   }
 
   function extractProtectedTokens(paragraph) {
     const syms = new Set()
     const matches = paragraph.matchAll(IDENT_EXTRACT_RE)
     for (const m of matches) {
-      const tok = (m.at(1) || m.at(2) || m.at(3) || m.at(0) || '').trim()
-      if (tok.length >= 3 && !/^(?:This|That|When|What|Where|With|From|Here|There|Does|Should|Could|Would|Steps|Expected|Actual|Note|Python|Django)$/.test(tok)) {
+      const rawTok = (m.at(1) || m.at(2) || m.at(3) || m.at(0) || '').trim()
+      const tok = normalizeProtectedToken(rawTok)
+      if (tok.length >= 3 && !/^(?:This|That|When|What|Where|With|From|Here|There|Does|Should|Could|Would|Steps|Expected|Actual|Note|Python|Django|Currently|However|Therefore|Instead)$/.test(tok)) {
         syms.add(tok)
       }
     }
     return Array.from(syms)
   }
 
+  function shortenTracePathLine(rTrim) {
+    let out = rTrim.replace(
+      /^(\s*File ")(?:[A-Za-z]:)?(?:\/|\\)[^"\n]*?(?:(?:site-packages|dist-packages)(?:\/|\\)|\/testbed\/)([^"]+")/,
+      (full, pre, relTail) => pre + relTail
+    )
+    out = out.replace(
+      /^(\s*File ")(?:[A-Za-z]:)?\/(?:home|Users|root|var|tmp|opt|workspace|repos?|work)\/[^/"\n]+\/(?:[^/"\n]+\/)?([A-Za-z_][A-Za-z0-9_]*\/[^"]+")/,
+      (full, pre, relTail) => pre + relTail
+    )
+    return out
+  }
+
+  function compactCodeOrTraceLines(linesArr, isMax) {
+    const cleaned = []
+    let prevBlank = false
+    for (const rawLn of linesArr) {
+      const rTrim = rawLn.replace(/[ \t]+$/g, '')
+      if (/^\s*#\s*[-=*_]{4,}\s*$/.test(rTrim)) continue
+      if (isMax && /^\s*#\s+(?!(?:coding|type:|noqa|pylint|pragma|fmt:))/.test(rTrim) && rTrim.length > 28 && !/[()]/.test(rTrim)) {
+        continue
+      }
+      if (rTrim === '') {
+        if (!prevBlank) cleaned.push('')
+        prevBlank = true
+        continue
+      }
+      prevBlank = false
+      if (/^\s*File "/.test(rTrim)) {
+        cleaned.push(shortenTracePathLine(rTrim))
+      } else {
+        cleaned.push(rTrim)
+      }
+    }
+    const compactBlank = []
+    let bIdx = 0
+    while (bIdx < cleaned.length) {
+      if (
+        cleaned[bIdx] === '' &&
+        bIdx > 0 &&
+        bIdx + 1 < cleaned.length &&
+        /^\s*(?:import |from \S+ import |File "|@\w)/.test(cleaned[bIdx - 1]) &&
+        /^\s*(?:import |from \S+ import |File "|def |class )/.test(cleaned[bIdx + 1])
+      ) {
+        bIdx += 1
+        continue
+      }
+      compactBlank.push(cleaned[bIdx])
+      bIdx += 1
+    }
+    const out = []
+    let idx = 0
+    while (idx < compactBlank.length) {
+      const cur = compactBlank[idx]
+      const nxt = idx + 1 < compactBlank.length ? compactBlank[idx + 1] : ''
+      if (/^\s*File "/.test(cur) && nxt && !/^\s*File "/.test(nxt) && /^\s{4,}\S/.test(nxt)) {
+        let pairRuns = 1
+        while (
+          idx + (pairRuns * 2) + 1 < compactBlank.length &&
+          compactBlank[idx + (pairRuns * 2)] === cur &&
+          compactBlank[idx + (pairRuns * 2) + 1] === nxt
+        ) {
+          pairRuns += 1
+        }
+        out.push(cur)
+        out.push(nxt)
+        if (pairRuns >= 2) {
+          out.push('  [... ' + (pairRuns - 1) + 'x recursive frames omitted ...]')
+        }
+        idx += pairRuns * 2
+        continue
+      }
+      if (/^\s*File "/.test(cur)) {
+        let singleRuns = 1
+        while (idx + singleRuns < compactBlank.length && compactBlank[idx + singleRuns] === cur) {
+          singleRuns += 1
+        }
+        out.push(cur)
+        if (singleRuns >= 2) {
+          out.push('  [... ' + (singleRuns - 1) + 'x recursive frames omitted ...]')
+        }
+        idx += singleRuns
+        continue
+      }
+      out.push(cur)
+      idx += 1
+    }
+    return out.join('\n').trim()
+  }
+
+  function tightenLockedBugProse(paraText, mustSyms, isMax) {
+    if (!paraText || paraText.length < 18) return paraText
+    const slots = []
+    const lock = (m) => {
+      const id = slots.length
+      slots.push(m)
+      return '\x02K' + id + '\x03'
+    }
+    let work = paraText
+      .replace(/`+[^`\n]+`+/g, lock)
+      .replace(/"[^"\n]{2,120}"/g, lock)
+      .replace(/'[^'\n]{2,80}'/g, lock)
+      .replace(/https?:\/\/[^\s)>\x5d"']+/g, lock)
+      .replace(/\b_[tuapihekc]\d+\b/g, lock)
+
+    const sortedSyms = mustSyms.slice().sort((a, b) => b.length - a.length)
+    for (const sym of sortedSyms) {
+      if (sym && work.includes(sym)) {
+        work = work.split(sym).join(lock(sym))
+      }
+    }
+
+    for (const rule of PROSE_TIGHT_RULES) {
+      work = work.replace(rule[0], rule[1])
+    }
+
+    work = work.replace(/\s*\x28([^\x28\x29\x02]{10,95})\x29/g, (full, inner) => {
+      if (/\d/.test(inner) || NORM_LOCK_RE.test(inner)) return full
+      return ''
+    })
+
+    work = work
+      .replace(/\b(?:the|a|an)\s+(?=[a-z]{3,})/gi, '')
+      .replace(/\b(?:that)\s+(?=(?:it|we|this|they|\x02K))/gi, '')
+      .replace(/\b(?:in|on|of|for)\s+order\s+to\b/gi, 'to')
+
+    if (isMax) {
+      work = work
+        .replace(/\b(?:which|that)\s+(?:is|are|was|were)\s+/gi, '')
+        .replace(/\b(?:very|quite|really|rather|somewhat|fairly|particular|specific|certain|exact|existing|current)\s+(?=[a-z])/gi, '')
+        .replace(/\b(?:as\s+shown\s+(?:below|above)|see\s+below(?:\s+for\s+details)?|as\s+follows|below\s+is)\s*:?/gi, ':')
+        .replace(/\b(?:would|should)\s+like\s+to\s+/gi, '')
+        .replace(/\b(?:for|in)\s+example\b/gi, 'e.g.')
+    }
+
+    work = work
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\s+([,.:!?])/g, (m, p1) => p1)
+      .replace(/::+/g, ':')
+      .trim()
+
+    const restored = work.replace(/\x02K(\d+)\x03/g, (m, idStr) => slots[Number(idStr)] || '')
+    for (const sym of mustSyms) {
+      if (!restored.includes(sym)) return paraText
+    }
+    return restored || paraText
+  }
+
   function pruneCodeAwareBugReport(raw, opts) {
+    const isMax = Boolean(opts && String(opts.mode || '').toLowerCase() === 'max')
     const lines = raw.split('\n')
+    const nonHeaderLines = lines.filter((l) => !ISSUE_HEAD_RE.test(l.trim()) && !HR_LINE_RE.test(l.trim()))
+    const allMustSyms = extractProtectedTokens(nonHeaderLines.join('\n'))
     const outBlocks = []
     let proseBuf = []
 
     function flushProse() {
       if (proseBuf.length === 0) return
-      const joined = proseBuf.join('\n')
-      proseBuf = []
-      if (joined.trim().length < 65) {
-        outBlocks.push(joined)
-        return
+      const keptLines = []
+      for (const pl of proseBuf) {
+        const pt = pl.trim()
+        if (ISSUE_HEAD_RE.test(pt) || HR_LINE_RE.test(pt)) continue
+        if (isMax && /^(?:-\s*)?(?:OS|Operating\s+System|Browser|Platform|Installation\s+method)\s*:\s*[^\n]{2,40}$/i.test(pt) && !CODE_SIGNAL_RE.test(pt)) {
+          continue
+        }
+        keptLines.push(pl)
       }
+      proseBuf = []
+      const joined = keptLines.join('\n').trim()
+      if (!joined) return
       const paraList = joined.split(/\n{2,}/)
       const keptParas = []
       for (const p of paraList) {
         const trimmed = p.trim()
         if (!trimmed) continue
-        if (trimmed.length < 60 || /^\s*[#>|]/.test(trimmed)) {
-          keptParas.push(p)
+        if (/^\s*\|.*\|/.test(trimmed)) {
+          keptParas.push(trimmed)
           continue
         }
-        const sents = p.split(/(?<=[.!?])\s+(?=[A-Z"`'(])/)
         const mustSyms = extractProtectedTokens(p)
-        const prunedRes = origPrune.call(wb.pruner, p, opts)
-        let prunedStr = typeof prunedRes === 'string' ? prunedRes : (prunedRes && typeof prunedRes.text === 'string' ? prunedRes.text : p)
-        if (mustSyms.length > 0 && mustSyms.some((sym) => !prunedStr.includes(sym))) {
-          const rescued = []
-          for (const s of sents) {
-            const st = s.trim()
-            if (!st) continue
-            const hasMust = mustSyms.some((sym) => st.includes(sym))
-            if (hasMust || CODE_SIGNAL_RE.test(st) || prunedStr.includes(st.slice(0, 20))) {
-              rescued.push(st)
+        let workingP = trimmed
+        if (trimmed.length >= 48 && !/^\s*[#>|]/.test(trimmed)) {
+          const sents = p.split(/(?<=[.!?])\s+(?=[A-Z"`'\x28])/)
+          const prunedRes = origPrune.call(wb.pruner, p, opts)
+          let cand = typeof prunedRes === 'string' ? prunedRes : (prunedRes && typeof prunedRes.text === 'string' ? prunedRes.text : p)
+          if (typeof wb.pruner.telegraphicCompress === 'function') {
+            const tele = wb.pruner.telegraphicCompress(cand, opts)
+            if (tele && typeof tele.text === 'string' && tele.savedTokens > 0) {
+              cand = tele.text
             }
           }
-          const joinedRescue = rescued.length > 0 ? rescued.join(' ') : p
-          prunedStr = joinedRescue
-            .replace(/\b(?:Hi(?: there| all| team)?,?\s+|Hello,?\s+|Thanks in advance[.!]?\s*|Thank you[.!]?\s*)/gi, '')
-            .replace(/\b(?:It seems (?:that|like) |I noticed that |I would expect (?:that )?|As far as I can tell,?\s+|In other words,?\s+)/gi, '')
-            .replace(/[ \t]{2,}/g, ' ')
-            .trim()
+          if (mustSyms.length > 0 && mustSyms.some((sym) => !cand.includes(sym))) {
+            const rescued = []
+            for (const s of sents) {
+              const st = s.trim()
+              if (!st) continue
+              if (mustSyms.some((sym) => st.includes(sym)) || CODE_SIGNAL_RE.test(st) || NORM_LOCK_RE.test(st) || cand.includes(st.slice(0, 20))) {
+                rescued.push(st)
+              }
+            }
+            workingP = rescued.length > 0 ? rescued.join(' ') : p
+          } else {
+            workingP = cand
+          }
         }
-        keptParas.push(prunedStr)
+        keptParas.push(tightenLockedBugProse(workingP, mustSyms, isMax))
       }
-      outBlocks.push(keptParas.join('\n\n'))
+      if (keptParas.length > 0) {
+        outBlocks.push(keptParas.join('\n'))
+      }
     }
 
     let i = 0
     while (i < lines.length) {
       const ln = lines.at(i)
       const trimLn = ln.trim()
-      if (trimLn.startsWith('```') || trimLn.startsWith('~~~')) {
+      if (trimLn.startsWith(FENCE) || trimLn.startsWith('~~~') || trimLn.startsWith('{{{')) {
         flushProse()
+        const isTrac = trimLn.startsWith('{{{')
+        const closeTag = isTrac ? '}}}' : (trimLn.startsWith('~~~') ? '~~~' : FENCE)
         const fenceGroup = [ln]
         i += 1
         while (i < lines.length) {
           const fl = lines.at(i)
           fenceGroup.push(fl)
           i += 1
-          if (fl.trim().startsWith('```') || fl.trim().startsWith('~~~')) {
-            break
-          }
+          if (isTrac ? fl.trim() === '}}}' : fl.trim().startsWith(closeTag)) break
         }
-        outBlocks.push(fenceGroup.join('\n'))
+        if (trimLn.startsWith(FENCE + 'wb_shield')) {
+          outBlocks.push(fenceGroup.join('\n'))
+        } else if (fenceGroup.length >= 3) {
+          const openF = isTrac ? FENCE : fenceGroup[0].trim()
+          const closeF = isTrac ? FENCE : fenceGroup[fenceGroup.length - 1].trim()
+          const innerBody = compactCodeOrTraceLines(fenceGroup.slice(1, -1), isMax)
+          outBlocks.push(openF + '\n' + innerBody + '\n' + closeF)
+        } else {
+          outBlocks.push(fenceGroup.join('\n'))
+        }
         continue
       }
       if (CODE_STACK_LINE_RE.test(ln)) {
@@ -2082,20 +2317,22 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
             break
           }
         }
-        const compactStack = stackGroup.map((sl) => sl.replace(/[ \t]+$/g, '')).join('\n')
-        outBlocks.push(compactStack)
+        outBlocks.push(compactCodeOrTraceLines(stackGroup, isMax))
         continue
       }
       proseBuf.push(ln)
       i += 1
     }
     flushProse()
-
     const candidate = outBlocks.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-    return candidate.length > 0 && candidate.length < raw.length ? candidate : raw
+    if (!candidate || candidate.length >= raw.length) return raw
+    for (const sym of allMustSyms) {
+      if (!candidate.includes(sym)) return raw
+    }
+    return candidate
   }
 
-    wb.pruner.pruneText = function pruneTextWithCodeGuard(rawText, opts) {
+  wb.pruner.pruneText = function pruneTextWithCodeGuard(rawText, opts) {
     if (opts && opts.mode === 'safe') {
       return origPrune.call(this, rawText, opts)
     }
@@ -2103,26 +2340,15 @@ void function installWaterbrrCodeSymbolGuardV16(root) {
       const guardedText = pruneCodeAwareBugReport(rawText, opts)
       const tokFn = wb.tokenizer && typeof wb.tokenizer.estimateTokens === 'function' ? wb.tokenizer.estimateTokens : (s) => Math.ceil(String(s || '').length / 4)
       const saved = Math.max(0, tokFn(rawText) - tokFn(guardedText))
-      const baseRes = origPrune.call(this, rawText, opts)
-      if (typeof baseRes === 'string') {
-        return guardedText
-      }
-      if (baseRes && typeof baseRes === 'object') {
-        return Object.assign({}, baseRes, {
-          text: guardedText,
-          savedTokens: saved,
-          changed: guardedText !== rawText && saved > 0
-        })
-      }
       return {
         text: guardedText,
         savedTokens: saved,
-        changed: guardedText !== rawText && saved > 0
+        changed: guardedText !== rawText && saved > 0,
+        kind: 'code-safe bug trim'
       }
     }
     return origPrune.call(this, rawText, opts)
   }
-
   wb.pruner.__wbCodeSymbolGuardV16 = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-code-symbol-guard-end */

@@ -6,6 +6,7 @@ if (typeof globalThis.self === 'undefined') {
 }
 
 export async function loadWaterbrrCore() {
+  await import('../../src/core/license-meter.js')
   await import('../../src/core/tokenizer.js')
   await import('../../src/core/router.js')
   await import('../../src/core/submod-operon.js')

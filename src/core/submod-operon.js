@@ -45,7 +45,7 @@ void function initSubModOperon(root) {
   const QUERY_LEAD_RE = /^(?:what|when|where|which|who|whom|whose|why|how|under\s+what|in\s+what|summarize|explain|describe|list|extract|identify|compare|calculate|determine|review|audit|tell\s+me|give\s+me|can\s+a|does\s+|is\s+|are\s+)\b/i
 
   const NEGATION_RE = /(?:\b(?:never|not|no|none|neither|nor|cannot|can't|won't|shouldn't|mustn't|unless|except|without|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|deny|denied|zero)\b|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
-  const STRICT_MODAL_RE = /(?:\b(?:must|shall|mandatory|require|requires|required|strictly|only|always)\b|[<>!=]=|\u5FC5\u987B|\u5FC5\u9808|\u4E25\u7981|\u7981\u6B62|\u3066\u306F\u306A\u3089\u306A\u3044)/i
+  const STRICT_MODAL_RE = /(?:\b(?:must|shall|mandatory|require|requires|(?:is|are|be)\s+required|strictly|only|always)\b|[<>!=]=|\u5FC5\u987B|\u5FC5\u9808|\u4E25\u7981|\u7981\u6B62|\u3066\u306F\u306A\u3089\u306A\u3044)/i
   const NORMATIVE_RULE_RE = /(?:\b(?:must|never|shall|cannot|can't|won't|shouldn't|mustn't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|disallow|disallows|disallowed|mandatory|strictly|requires|require|unless)\b|[<>!=]=|\u7EDD\u4E0D|\u4E0D\u5F97|\u4E25\u7981|\u7981\u6B62|\u5FC5\u987B|\u5FC5\u9808|\u9664\u975E|\u3066\u306F\u306A\u3089\u306A\u3044|\u306A\u3044\u9650\u308A)/i
   const CONDITIONAL_GUARD_RE = /(?:\b(?:if|unless|when|whenever|until|except|where|who|whose|whom|provided|assuming)\b|\u9664\u975E|\u306A\u3044\u9650\u308A)/i
   const CAUSAL_BONUS_RE = /\b(?:because|therefore|thus|consequently|hence|prevent|prevents|prevented|causes|caused)\b/i
@@ -1637,9 +1637,9 @@ void function attachHabitatBridgeV14(root) {
   }
 
   const origCompress = wb.submodOperon.compressPrompt.bind(wb.submodOperon)
-  wb.submodOperon.compressPrompt = function habitatAwareCompressPrompt(rawInput, opts) {
+  wb.submodOperon.compressPrompt = function habitatAwareCompressPrompt(rawInput, opts, legacyPruneFn) {
     const habOut = compressMultiDocHabitats(rawInput, opts)
     if (habOut) return habOut
-    return origCompress(rawInput, opts)
+    return origCompress(rawInput, opts, legacyPruneFn)
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)

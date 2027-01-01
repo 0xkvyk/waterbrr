@@ -752,3 +752,31 @@ void function attachChrysalisModeTiersV13(root) {
     }
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-v180-multihost-chrysalis-start */
+void function attachMultiHostTurnExtractorV18(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.chrysalis || wb.chrysalis.__wbMultiHostV18) return
+  wb.chrysalis.__wbMultiHostV18 = true
+  const origExtract = wb.chrysalis.extractThreadTurns.bind(wb.chrysalis)
+  wb.chrysalis.extractThreadTurns = function multiHostExtract(doc, hostHint) {
+    const base = origExtract(doc, hostHint)
+    if (base && base.length >= 2) return base
+    if (!doc || typeof doc.querySelectorAll !== 'function') return base || []
+    const nodes = Array.from(doc.querySelectorAll('ms-chat-turn, [data-testid*="user-message" i], [data-testid*="bot-message" i], .ds-markdown'))
+    if (nodes.length < 2) return base || []
+    const turns = []
+    let i = 0
+    while (i < nodes.length) {
+      const el = nodes[i]
+      const txt = String(el.textContent || '').replace(/\s+/g, ' ').trim()
+      if (txt) {
+        const meta = String((el.getAttribute && (el.getAttribute('data-testid') || el.getAttribute('class'))) || '').toLowerCase()
+        turns.push({ role: (meta.includes('user') || (i % 2 === 0 && !meta.includes('ds-markdown'))) ? 'user' : 'assistant', text: txt })
+      }
+      i += 1
+    }
+    return turns.length >= 2 ? turns : (base || [])
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v180-multihost-chrysalis-end */

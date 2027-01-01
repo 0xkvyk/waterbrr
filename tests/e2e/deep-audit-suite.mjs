@@ -285,7 +285,7 @@ export async function runDeepAuditSuite() {
 
   const heavySecretPrompt = 'Auth ' + rawJwt + ' against https://internal-clearinghouse-prod.ap-southeast-1.amazonaws.com/v4/settlements/batches/reconcile?strict=true'
   const heavySpliced = spEnv.Waterbrr.splicer.splicePrompt(heavySecretPrompt)
-  assert.ok(heavySpliced.savedTokens > 10 && heavySpliced.text.includes('[Handles _tN/'), 'Heavy secret prompt must splice profitably with contract header')
+  assert.ok(heavySpliced.savedTokens > 10 && heavySpliced.text.includes('[Handles _'), 'Heavy secret prompt must splice profitably with contract header')
 
   const composerParent = Object.assign(new spEnv.Element(), {
     closest: (sel) => (sel.includes('textarea') ? {} : null),

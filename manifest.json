@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "waterbrr",
-  "version": "1.7.0",
-  "description": "Zero-Cloud Enterprise AI DLP (PII/PHI, CSV, Office, PDF, Image Redactor) & Prompt Compressor.",
+  "version": "1.8.0",
+  "description": "Zero-Cloud Enterprise AI DLP (PII/PHI, Codenames, CSV, Office, PDF, Image Redactor) & Prompt Compressor.",
   "icons": {
     "16": "src/extension/icons/icon-16.png",
     "48": "src/extension/icons/icon-48.png",
@@ -17,7 +17,16 @@
     "https://chatgpt.com/*",
     "https://chat.openai.com/*",
     "https://claude.ai/*",
-    "https://gemini.google.com/*"
+    "https://gemini.google.com/*",
+    "https://aistudio.google.com/*",
+    "https://perplexity.ai/*",
+    "https://www.perplexity.ai/*",
+    "https://chat.deepseek.com/*",
+    "https://grok.com/*",
+    "https://copilot.microsoft.com/*",
+    "https://v0.dev/*",
+    "https://bolt.new/*",
+    "https://lovable.dev/*"
   ],
   "storage": {
     "managed_schema": "src/extension/managed-schema.json"
@@ -26,7 +35,7 @@
     "service_worker": "src/extension/background.js"
   },
   "action": {
-    "default_title": "waterbrr Enterprise v1.6.0",
+    "default_title": "waterbrr Enterprise v1.8.0",
     "default_popup": "src/extension/private.html",
     "default_icon": {
       "16": "src/extension/icons/icon-16.png",
@@ -47,7 +56,16 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://claude.ai/*",
-        "https://gemini.google.com/*"
+        "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://grok.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://v0.dev/*",
+        "https://bolt.new/*",
+        "https://lovable.dev/*"
       ],
       "js": [
         "src/extension/file-hook-main.js"
@@ -60,7 +78,16 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://claude.ai/*",
-        "https://gemini.google.com/*"
+        "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://grok.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://v0.dev/*",
+        "https://bolt.new/*",
+        "https://lovable.dev/*"
       ],
       "js": [
         "src/extension/dlp-early-shield.js"
@@ -72,9 +99,19 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://claude.ai/*",
-        "https://gemini.google.com/*"
+        "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://grok.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://v0.dev/*",
+        "https://bolt.new/*",
+        "https://lovable.dev/*"
       ],
       "js": [
+        "src/core/license-meter.js",
         "src/core/tokenizer.js",
         "src/core/pdf-dlp-engine.js",
         "src/core/enterprise-dlp.js",

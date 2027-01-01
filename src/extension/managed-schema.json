@@ -3,7 +3,7 @@
   "properties": {
     "enterpriseForceDlp": {
       "title": "Enforce Zero-Cloud Enterprise DLP",
-      "description": "Locks waterbrr active and enforces PII/PHI, secret, PDF, Office, and image interception.",
+      "description": "Locks waterbrr active and enforces PII/PHI, secret, codename, PDF, Office, and image interception.",
       "type": "boolean"
     },
     "disallowBypass": {
@@ -15,6 +15,23 @@
       "title": "Forced Optimization Tier",
       "type": "string",
       "enum": ["safe", "balanced", "max"]
+    },
+    "enterpriseCustomCodenames": {
+      "title": "Protected Organization Codenames",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "thymusParityPolicy": {
+      "title": "Zero-Knowledge ThymusDLP Syndrome Policy",
+      "type": "object",
+      "properties": {
+        "salt": { "type": "string" },
+        "syndromes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ctrpEnterpriseLicenseKey": {
+      "title": "Organization CTRP-PASS License Key",
+      "type": "string"
     }
   }
 }

@@ -427,7 +427,7 @@ void function initWaterbrrLosslessPack(root) {
       }
     }
 
-    if (activeKeys === allKeys && allKeys.length >= 6 && rows.length >= 5) {
+    if (activeKeys === allKeys && (allKeys.length >= 6 || (needsDecommute && allKeys.length >= 5)) && rows.length >= 5) {
       const nonConstKeys = []
       let kIdx = -1
       while ((kIdx += 1) < allKeys.length) {
@@ -711,7 +711,7 @@ void function initWaterbrrLosslessPack(root) {
     if (totalOrigCols < 6 || gridRows.length < 5) return outHdrs
     const DELIM_SET = '.-/_:'
     const PURE_NUM_RE = /^[+-]?\d+(?:\.\d+)?$/
-    const HANDLE_RE = /_[tuapihek]\d+\b|\[REDACTED/i
+    const HANDLE_RE = /_[tuapihekc]\d+\b|\[REDACTED/i
     const SAFE_AFFIX_RE = /^[A-Za-z\d._:/{}-]+$/
     const HEX_PFX_RE = /^(?:sha)?[\da-f]{10,}$/i
     const URL_COL0_RE = /(?:^|[._])(?:url|uri|href|endpoint|repo_api)$/i

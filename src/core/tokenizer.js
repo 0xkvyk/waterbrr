@@ -126,7 +126,7 @@ void function initWbSafeStorage(root) {
 globalThis.Waterbrr = globalThis.Waterbrr || {}
 
 const BPE_PIECE_REGEX = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+|[^A-Za-z0-9\s]/g
-const HANDLE_TOKEN_REGEX = /^_[tuapihek]\d+$/
+const HANDLE_TOKEN_REGEX = /^_[tuapihekc]\d+$/
 const CAMEL_IDENTIFIER_RE = /^(?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z]{2,})+$/
 
 const STRUCTURED_SPLICE_RULES = [
@@ -213,7 +213,7 @@ function isNaturalSegmentedCompound(token) {
 
 function isHighEntropyMachineToken(token) {
   if (!token || token.length < 22) return false
-  if (/^_[tuapihek]\d+$/.test(token) || /_[tuapihek]\d+/.test(token)) return false
+  if (/^_[tuapihekc]\d+$/.test(token) || /_[tuapihekc]\d+/.test(token)) return false
   if (/^[a-z_-]+$/.test(token)) return false
   if (/^[A-Z_-]+$/.test(token)) return false
   if (CAMEL_IDENTIFIER_RE.test(token) || isNaturalSegmentedCompound(token)) return false
@@ -460,7 +460,7 @@ void function attachWaterbrrDlpShield(root) {
   function isSkippedPlaceholder(val) {
     const v = String(val || '').trim().replace(/[.?!]+$/, '')
     if (v.length < 4) return true
-    if (/^_[tuapihek]\d+$/i.test(v)) return true
+    if (/^_[tuapihekc]\d+$/i.test(v)) return true
     if (/^\[REDACTED/i.test(v)) return true
     if (/^(?:\*+|\.+|x+|-+)$/i.test(v)) return true
     if (PLACEHOLDERS.has(v.toLowerCase())) return true
@@ -541,7 +541,7 @@ void function attachWaterbrrDlpShield(root) {
     const replaceDirect = (re, prefix) => {
       re.lastIndex = 0
       working = working.replace(re, (match) => {
-        if (/^_[tuapihek]\d+$/.test(match)) return match
+        if (/^_[tuapihekc]\d+$/.test(match)) return match
         secretCount += 1
         return getHandle(prefix, match)
       })
@@ -715,5 +715,27 @@ void function attachWaterbrrDlpShield(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 
+/* wb-v180-o200k-calib-start */
+void function refineJsonTableEstimatorV18(root) {
+  const wb = root && root.Waterbrr
+  const api = wb && wb.tokenizer
+  if (!api) return
+  const prevEst = api.__wbBaseCalibratedEst || api.estimateTokens.bind(api)
+  api.__wbBaseCalibratedEst = prevEst
+  const TOON_MARKER_RE = /(?:^|\n)[A-Za-z_]\w*\x5b\d+/
+  const INVARIANT_MERGE_RE = /":|"[A-Za-z_]{2,}|,[A-Za-z_]{2,}|\/[A-Za-z0-9_-]{2,}|\.[a-z]{2,4}\b/g
+  api.estimateTokens = function o200kAlignedEstimateTokens(text) {
+    const base = prevEst(text)
+    if (!text || typeof text !== 'string' || text.length < 48) return base
+    if (text.indexOf('":') === -1 && text.indexOf('://') === -1 && !TOON_MARKER_RE.test(text)) {
+      return base
+    }
+    const hits = text.match(INVARIANT_MERGE_RE)
+    if (!hits || hits.length < 4) return base
+    const credit = Math.round(hits.length * 0.82)
+    return Math.max(1, base - credit)
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v180-o200k-calib-end */
 }()
 /* wb-iife-scope-guard-close */

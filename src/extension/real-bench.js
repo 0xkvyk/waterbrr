@@ -1416,7 +1416,7 @@ void function initWaterbrrIndustryBenchmarkStudioV16(root) {
     ].join('\n')
 
     latestMarkdown = [
-      '### waterbrr v1.7.0 Live Industry Benchmark & Held-Out Competitor Audit',
+      '### waterbrr v1.8.0 Live Industry Benchmark & Held-Out Competitor Audit',
       '- **Tokenizer:** Official OpenAI `o200k_base.tiktoken` (`199,998` ranks, SHA `446A9538CB6C348E`) | **Held-Out SHAs:** SWE `' + (prov16.sweSha || '') + '`, Nemotron `' + (prov16.nemotronSha || '') + '`, AI4Privacy `' + (prov16.ai4HeldoutSha || '') + '`',
       '',
       '| Workflow | Target | Minifier | Vanilla TOON | Naive TF-IDF | waterbrr Balanced | waterbrr Max Cut |',

@@ -201,7 +201,7 @@ void function initWaterbrrEnterpriseDlp(root) {
     const kept = []
     for (const w of words) {
       const low = w.toLowerCase()
-      if (NON_NAME_STOPWORDS.has(low) || /^_[tuapihek]\d+$/i.test(w) || /^\[REDACTED/i.test(w)) {
+      if (NON_NAME_STOPWORDS.has(low) || /^_[tuapihekc]\d+$/i.test(w) || /^\[REDACTED/i.test(w)) {
         break
       }
       kept.push(w)
@@ -288,7 +288,7 @@ void function initWaterbrrEnterpriseDlp(root) {
       totalCount += 1
     }
 
-    const isAlreadyVaulted = (s) => /^_[tuapihek]\d+$/i.test(String(s || '').trim()) || /^\[REDACTED/i.test(String(s || '').trim())
+    const isAlreadyVaulted = (s) => /^_[tuapihekc]\d+$/i.test(String(s || '').trim()) || /^\[REDACTED/i.test(String(s || '').trim())
 
     const tokenFor = (rawVal, labelTag) => {
       if (redactMode) return '[REDACTED_' + labelTag + ']'
@@ -1392,7 +1392,7 @@ void function installWaterbrrTlrDlpUpgrade(root) {
 
   const NEG_FIXTURE_RE = /\b(?:invalid|fake|dummy|mock|fixture|placeholder|checksum\s+fail|bad\s+luhn|bad\s+iban|test[_\s-]?(?:card|iban|ssn|nric|pii|number|pan)|assert(?:Equal|True|False|Raises)?|expect\(|sha256|semver)\b/i
   const DIFF_META_LINE_RE = /^(?:diff --git |index [0-9a-f]{6,}\.\.|--- a\/|\+\+\+ b\/|@@ -\d)/
-  const HANDLE_OR_MASK_RE = /(?:\[REDACTED_|\[CHK_|\[NAIVE_|\b_[tuapihek]\d+\b)/
+  const HANDLE_OR_MASK_RE = /(?:\[REDACTED_|\[CHK_|\[NAIVE_|\b_[tuapihekc]\d+\b)/
   const SAFE_EMAIL_DOM_RE = /@(?:example\.(?:com|org|net)|localhost|test\.(?:com|org)|invalid|users\.noreply\.github\.com|djangoproject\.com|python\.org)$/i
     const VER_PREFIX_RE = /(?:version|release|semver|python|django|react|node|npm|chrome|firefox|safari|webkit|v)\s*[:=]?\s*$/i
   const ID_OR_TS_PRE_RE = /(?:[a-z0-9_]*_id|\b(?:id|uid|uuid|snowflake|trace|span|tx|order|item|sku|serial|timestamp|epoch|usec|nsec|ns|ms|port|version|build|commit|issue|ref))\s*[:=#"]*\s*$/i
@@ -1833,3 +1833,341 @@ void function installWaterbrrTlrDlpUpgrade(root) {
   wb.enterpriseDlp.__wbTlrV160Installed = true
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v160-tlr-upgrade-end */
+
+/* wb-v180-thymus-codename-start */
+void function installWaterbrrThymusCodenameDlpV18(root) {
+  const wb = root && root.Waterbrr
+  if (!wb || !wb.enterpriseDlp) return
+
+  const ent = wb.enterpriseDlp
+  const origProtectPii = ent.__wbOrigProtectBeforeThymus || ent.scanAndProtectPii.bind(ent)
+  const origFullScan = ent.__wbOrigFullScanBeforeThymus || ent.scanFullEnterpriseText.bind(ent)
+  const origLookup = ent.__wbOrigLookupBeforeThymus || ent.lookupPiiHandle.bind(ent)
+  const origReset = ent.__wbOrigResetBeforeThymus || ent.resetFallbackPii.bind(ent)
+  const origSyncManaged = ent.__wbOrigSyncBeforeThymus || ent.syncManagedPolicy.bind(ent)
+  const origGetPolicy = ent.__wbOrigGetPolBeforeThymus || ent.getPolicyState.bind(ent)
+
+  ent.__wbOrigProtectBeforeThymus = origProtectPii
+  ent.__wbOrigFullScanBeforeThymus = origFullScan
+  ent.__wbOrigLookupBeforeThymus = origLookup
+  ent.__wbOrigResetBeforeThymus = origReset
+  ent.__wbOrigSyncBeforeThymus = origSyncManaged
+  ent.__wbOrigGetPolBeforeThymus = origGetPolicy
+
+  const CODE_SKIP = new Set([
+    'Array', 'Object', 'String', 'Number', 'Boolean', 'Promise', 'Function', 'Symbol', 'BigInt',
+    'Error', 'TypeError', 'ValueError', 'KeyError', 'IndexError', 'RuntimeError', 'AttributeError',
+    'Django', 'Python', 'React', 'JavaScript', 'TypeScript', 'GitHub', 'Windows', 'Linux', 'Docker',
+    'Apache', 'OpenSSL', 'PostgreSQL', 'SQLite', 'MySQL', 'Redis', 'Traceback', 'QuerySet', 'Model'
+  ])
+
+  let userCodenames = []
+  let orgCodenames = []
+  let thymusSalt = ''
+  let thymusSet = new Set()
+
+  const fbFwd = new Map()
+  const fbRev = new Map()
+  const fbSeq = new Map()
+
+  function getScope() {
+    if (root.location && root.location.hostname) {
+      return String(root.location.hostname) + '::' + String(root.location.pathname || '/')
+    }
+    return 'global'
+  }
+
+  function escapeRegex(s) {
+    return String(s || '').replace(/[.*+?^\x24\x7b\x7d\x28\x29|\x5b\x5d\\]/g, (ch) => '\\' + ch)
+  }
+
+  function normList(arr) {
+    if (!Array.isArray(arr)) return []
+    const uniq = new Map()
+    for (const raw of arr) {
+      if (typeof raw !== 'string') continue
+      const clean = raw.replace(/\s+/g, ' ').trim()
+      if (clean.length < 3 || clean.length > 80) continue
+      const low = clean.toLowerCase()
+      if (!uniq.has(low)) uniq.set(low, clean)
+    }
+    return Array.from(uniq.values()).sort((a, b) => b.length - a.length)
+  }
+
+  function computeSyndrome(term, saltStr) {
+    const norm = String(saltStr || 'wb-thymus-v18') + '::' + String(term || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    let h1 = 0xcbf29ce484222325n
+    let h2 = 0x84222325cbf29ce4n
+    const p1 = 0x100000001b3n
+    const p2 = 0x100000001b5n
+    const mask = 0xffffffffffffffffn
+    let i = 0
+    while (i < norm.length) {
+      const b = BigInt(norm.charCodeAt(i))
+      h1 = ((h1 ^ b) * p1) & mask
+      const rot = ((h2 << 7n) | (h2 >> 57n)) & mask
+      h2 = ((rot ^ (b + 0x9dn)) * p2) & mask
+      i += 1
+    }
+    return ((h1 ^ ((h2 << 13n) | (h2 >> 51n))) & mask).toString(16).padStart(16, '0')
+  }
+
+  function compileThymusPolicy(wordsList, saltStr) {
+    const cleanSalt = String(saltStr || 'wb-thymus-v18')
+    const syndromes = normList(wordsList).map((w) => computeSyndrome(w, cleanSalt))
+    return { salt: cleanSalt, syndromes }
+  }
+
+  function setThymusPolicy(polObj) {
+    if (!polObj || typeof polObj !== 'object' || !Array.isArray(polObj.syndromes)) {
+      thymusSalt = ''
+      thymusSet = new Set()
+      return
+    }
+    thymusSalt = String(polObj.salt || 'wb-thymus-v18')
+    thymusSet = new Set(polObj.syndromes.map((s) => String(s || '').toLowerCase()).filter(Boolean))
+  }
+
+  function setCustomCodenames(listOrStr) {
+    if (typeof listOrStr === 'string') {
+      userCodenames = normList(listOrStr.split(/[\r\n,]+/))
+    } else {
+      userCodenames = normList(listOrStr)
+    }
+    return userCodenames.slice()
+  }
+
+  function allocCustomHandle(rawVal, commitFlag) {
+    const v = wb.vault
+    if (v && typeof v.findExistingHandle === 'function') {
+      const known = v.findExistingHandle(rawVal, 'c') || v.findExistingHandle(rawVal)
+      if (known) return known
+      if (commitFlag && typeof v.getOrCreateHandle === 'function') return v.getOrCreateHandle('c', rawVal)
+      if (!commitFlag && typeof v.nextIndex === 'function') return '_c' + v.nextIndex('c')
+    }
+    const sc = getScope()
+    const rev = fbRev.get(sc)
+    if (rev && rev.has(rawVal)) return rev.get(rawVal)
+    const nxt = (fbSeq.get(sc) || 0) + 1
+    const cand = '_c' + nxt
+    if (commitFlag) {
+      fbSeq.set(sc, nxt)
+      if (!fbRev.has(sc)) fbRev.set(sc, new Map())
+      if (!fbFwd.has(sc)) fbFwd.set(sc, new Map())
+      fbRev.get(sc).set(rawVal, cand)
+      fbFwd.get(sc).set(cand, rawVal)
+    }
+    return cand
+  }
+
+  function scanThymusSlidingLine(lineStr, emitFn) {
+    if (/^(?:diff --git |--- a\/|\+\+\+ b\/|@@ )/.test(lineStr)) {
+      return { line: lineStr, hits: 0 }
+    }
+    const capRe = /\b[A-Z][A-Za-z0-9-]{2,31}\b/g
+    const toks = []
+    let m = capRe.exec(lineStr)
+    while (m !== null) {
+      toks.push({ word: m[0], start: m.index, end: m.index + m[0].length })
+      m = capRe.exec(lineStr)
+    }
+    if (toks.length === 0) return { line: lineStr, hits: 0 }
+    const edits = []
+    let i = 0
+    while (i < toks.length) {
+      let matchedSpan = 0
+      let win = Math.min(3, toks.length - i)
+      while (win >= 1) {
+        let contiguous = true
+        let k = i
+        while (k < i + win - 1) {
+          const gap = lineStr.slice(toks[k].end, toks[k + 1].start)
+          if (!/^[ \t]+$/.test(gap)) {
+            contiguous = false
+            break
+          }
+          k += 1
+        }
+        if (contiguous) {
+          const cand = lineStr.slice(toks[i].start, toks[i + win - 1].end)
+          if (cand.length >= 5 && !(win === 1 && CODE_SKIP.has(cand))) {
+            if (thymusSet.has(computeSyndrome(cand, thymusSalt))) {
+              edits.push({ start: toks[i].start, end: toks[i + win - 1].end, raw: cand })
+              matchedSpan = win
+              break
+            }
+          }
+        }
+        win -= 1
+      }
+      i += matchedSpan > 0 ? matchedSpan : 1
+    }
+    if (edits.length === 0) return { line: lineStr, hits: 0 }
+    let rebuilt = ''
+    let cursor = 0
+    for (const ed of edits) {
+      rebuilt += lineStr.slice(cursor, ed.start) + emitFn(ed.raw)
+      cursor = ed.end
+    }
+    rebuilt += lineStr.slice(cursor)
+    return { line: rebuilt, hits: edits.length }
+  }
+
+  function runCodenamePass(text, opts) {
+    let working = String(text || '')
+    if (!working || (opts && opts._thymusDone)) return { text: working, hits: 0 }
+    const commitFlag = Boolean(opts && opts.commit)
+    const redactFlag = Boolean(opts && opts.redactLabels)
+    const inlineWords = (opts && Array.isArray(opts.customCodenames)) ? normList(opts.customCodenames) : []
+    const activeWords = normList(inlineWords.concat(orgCodenames).concat(userCodenames))
+    if (activeWords.length === 0 && thymusSet.size === 0) return { text: working, hits: 0 }
+
+    const previewMap = new Map()
+    let previewSeq = 0
+    const emitC = (rawMatch) => {
+      if (redactFlag) return '[REDACTED_CODENAME]'
+      if (commitFlag) return allocCustomHandle(rawMatch, true)
+      const v = wb.vault
+      if (v && typeof v.findExistingHandle === 'function') {
+        const hit = v.findExistingHandle(rawMatch, 'c') || v.findExistingHandle(rawMatch)
+        if (hit) return hit
+      }
+      const sc = getScope()
+      const rev = fbRev.get(sc)
+      if (rev && rev.has(rawMatch)) return rev.get(rawMatch)
+      if (previewMap.has(rawMatch)) return previewMap.get(rawMatch)
+      const baseN = (v && typeof v.nextIndex === 'function') ? (v.nextIndex('c') - 1) : (fbSeq.get(sc) || 0)
+      previewSeq += 1
+      let h = '_c' + (baseN + previewSeq)
+      while (working.includes(h)) {
+        previewSeq += 1
+        h = '_c' + (baseN + previewSeq)
+      }
+      previewMap.set(rawMatch, h)
+      return h
+    }
+
+    let hits = 0
+    for (const term of activeWords) {
+      const re = new RegExp('(?<![A-Za-z0-9_])' + escapeRegex(term) + '(?![A-Za-z0-9_])', 'gi')
+      working = working.replace(re, (m, offset, whole) => {
+        if (/^_[tuapihekc]\d+$/i.test(m)) return m
+        if (whole.slice(Math.max(0, offset - 14), offset).endsWith('[REDACTED_')) return m
+        hits += 1
+        return emitC(m)
+      })
+    }
+
+    if (thymusSet.size > 0) {
+      const lines = working.split('\n')
+      let li = 0
+      while (li < lines.length) {
+        const lRes = scanThymusSlidingLine(lines[li], emitC)
+        if (lRes.hits > 0) {
+          lines[li] = lRes.line
+          hits += lRes.hits
+        }
+        li += 1
+      }
+      working = lines.join('\n')
+    }
+    return { text: working, hits }
+  }
+
+  ent.scanAndProtectPii = function scanAndProtectPiiWithThymus(input, opts) {
+    const cOut = runCodenamePass(input, opts)
+    const nextOpts = Object.assign({}, opts || {}, { _thymusDone: true })
+    const baseOut = origProtectPii(cOut.text, nextOpts)
+    if (cOut.hits > 0 && baseOut && typeof baseOut === 'object') {
+      baseOut.totalCount = Number(baseOut.totalCount || 0) + cOut.hits
+      baseOut.categories = Object.assign({}, baseOut.categories)
+      baseOut.categories['Custom Codename'] = (baseOut.categories['Custom Codename'] || 0) + cOut.hits
+    }
+    return baseOut
+  }
+
+  ent.scanFullEnterpriseText = function scanFullEnterpriseTextWithThymus(rawText, opts) {
+    const cOut = runCodenamePass(rawText, opts)
+    const nextOpts = Object.assign({}, opts || {}, { _thymusDone: true })
+    const baseRes = origFullScan(cOut.text, nextOpts)
+    if (cOut.hits > 0 && baseRes && typeof baseRes === 'object') {
+      baseRes.piiCount = Number(baseRes.piiCount || 0) + cOut.hits
+      baseRes.totalFindings = Number(baseRes.totalFindings || 0) + cOut.hits
+      baseRes.categories = Object.assign({}, baseRes.categories)
+      baseRes.categories['Custom Codename'] = (baseRes.categories['Custom Codename'] || 0) + cOut.hits
+      const parts = []
+      for (const k of Object.keys(baseRes.categories)) {
+        parts.push(baseRes.categories[k] + ' ' + k)
+      }
+      baseRes.summary = parts.join(', ')
+    }
+    return baseRes
+  }
+
+  ent.scanCodenamesOnly = function scanCodenamesOnly(input, opts) {
+    return runCodenamePass(input, opts)
+  }
+
+  ent.lookupPiiHandle = function lookupPiiOrCodename(handle) {
+    const hit = origLookup(handle)
+    if (typeof hit === 'string') return hit
+    const m = fbFwd.get(getScope())
+    return m && m.has(handle) ? m.get(handle) : undefined
+  }
+
+  ent.resetFallbackPii = function resetAllFallback() {
+    fbFwd.clear()
+    fbRev.clear()
+    fbSeq.clear()
+    return origReset()
+  }
+
+  ent.syncManagedPolicy = function syncManagedThymus(cb) {
+    origSyncManaged(() => {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.managed) {
+        try {
+          chrome.storage.managed.get(['enterpriseCustomCodenames', 'thymusParityPolicy'], (mRes) => {
+            if (mRes) {
+              if (Array.isArray(mRes.enterpriseCustomCodenames)) orgCodenames = normList(mRes.enterpriseCustomCodenames)
+              if (mRes.thymusParityPolicy) setThymusPolicy(mRes.thymusParityPolicy)
+            }
+            if (cb) cb(ent.getPolicyState())
+          })
+          return
+        } catch (e) {}
+      }
+      if (cb) cb(ent.getPolicyState())
+    })
+  }
+
+  ent.getPolicyState = function getThymusPolicyState() {
+    return Object.assign({}, origGetPolicy(), {
+      orgCodenameCount: orgCodenames.length,
+      thymusSyndromeCount: thymusSet.size
+    })
+  }
+
+  ent.setCustomCodenames = setCustomCodenames
+  ent.getCustomCodenames = () => userCodenames.slice()
+  ent.compileThymusPolicy = compileThymusPolicy
+  ent.setThymusPolicy = setThymusPolicy
+  ent.allocCustomHandle = allocCustomHandle
+
+  const stBoot = root.wbSafeStorageLocal
+  if (stBoot && typeof stBoot.get === 'function') {
+    stBoot.get(['customCodenames'], (r) => {
+      if (r && r.customCodenames) setCustomCodenames(r.customCodenames)
+    })
+  }
+  if (!ent.__wbThymusStorageBound && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    ent.__wbThymusStorageBound = true
+    try {
+      chrome.storage.onChanged.addListener((ch) => {
+        if (ch && ch.customCodenames) {
+          setCustomCodenames(ch.customCodenames.newValue || [])
+        }
+      })
+    } catch (e) {}
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-v180-thymus-codename-end */

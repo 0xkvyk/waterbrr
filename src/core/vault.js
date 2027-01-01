@@ -43,7 +43,7 @@ void function initWaterbrrUnifiedVault(root) {
     const host = String(loc.hostname)
     const rawPath = String(loc.pathname || '/')
     const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/'
-    if (path === '/' || path === '/app' || path === '/new' || path === '/chat') {
+    if (path === '/' || path === '/app' || path === '/new' || path === '/chat' || path === '/prompts/new_chat') {
       return 'pending::' + host
     }
     return host + '::' + path
@@ -153,7 +153,7 @@ void function initWaterbrrUnifiedVault(root) {
     if (!host) return 0
     const fromScope = opts && opts.fromScope ? String(opts.fromScope) : ''
     const targetPending = 'pending::' + host
-    const matches = capsuleText.match(/\b_[tuapihek]\d+\b/g)
+    const matches = capsuleText.match(/\b_[tuapihekc]\d+\b/g)
     if (!matches || matches.length === 0) return 0
     const uniq = Array.from(new Set(matches))
     let staged = 0
