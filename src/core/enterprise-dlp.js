@@ -2171,3 +2171,144 @@ void function installWaterbrrThymusCodenameDlpV18(root) {
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 /* wb-v180-thymus-codename-end */
+/* wb-longest-codename-sort-guard */
+void function wbEnsureUrlSecretsLongestAndUnicodeCodenames() {
+  const ed = globalThis.Waterbrr && globalThis.Waterbrr.enterpriseDlp
+  if (!ed || ed.__wbUrlSecretAndUnicodeReady || typeof ed.setCustomCodenames !== 'function') return
+  const origSet = ed.setCustomCodenames.bind(ed)
+  const origProtect = ed.scanAndProtectPii.bind(ed)
+  const origFull = ed.scanFullEnterpriseText.bind(ed)
+  const splitDelimRe = new RegExp('[\\r\\n,' + String.fromCharCode(59) + ']+')
+  const URL_SPAN_RE = /https?:\/\/[^\s"'<>)\]]+/gi
+  const EMBEDDED_URL_CRED_RE = /(?:sk-(?:proj-|ant-|live-|test-)[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
+  const BASIC_USERINFO_URL_RE = /^(https?:\/\/[^/\s:@]+:)([^/\s@]{8,})(@)/i
+  let nonLatinTerms = []
+
+  function escapeRx(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+
+  function normalizeCodenameInput(raw) {
+    const arr = Array.isArray(raw)
+      ? raw
+      : (typeof raw === 'string' ? raw.split(splitDelimRe) : [])
+    return Array.from(new Set(arr.map((x) => String(x || '').trim()).filter(Boolean))).sort((a, b) => b.length - a.length)
+  }
+
+  ed.setCustomCodenames = function wbSortedSetCustomCodenames(raw) {
+    const clean = normalizeCodenameInput(raw)
+    nonLatinTerms = clean.filter((t) => /[^\u0000-\u007F]/.test(t))
+    return origSet(clean)
+  }
+
+  function scrubUrlEmbeddedSecrets(srcText, vault, commit, redactLabels) {
+    if (!srcText || srcText.indexOf('http') === -1) return { text: srcText, count: 0 }
+    let hits = 0
+    const nextText = String(srcText).replace(URL_SPAN_RE, (fullUrl) => {
+      if (/^https:\/\/(?:hooks\.slack\.com\/services\/|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/)/i.test(fullUrl)) {
+        return fullUrl
+      }
+      let modifiedUrl = fullUrl.replace(BASIC_USERINFO_URL_RE, (_m, pre, pwd, post) => {
+        if (/^_[kt]\d+$/.test(pwd)) return _m
+        hits += 1
+        if (redactLabels) return pre + '[REDACTED_SECRET]' + post
+        if (commit && vault && typeof vault.getOrCreateHandle === 'function') {
+          return pre + vault.getOrCreateHandle('k', pwd) + post
+        }
+        return pre + '_k1' + post
+      })
+      modifiedUrl = modifiedUrl.replace(EMBEDDED_URL_CRED_RE, (cred) => {
+        hits += 1
+        if (redactLabels) return '[REDACTED_SECRET]'
+        if (commit && vault && typeof vault.getOrCreateHandle === 'function') {
+          return vault.getOrCreateHandle('k', cred)
+        }
+        return '_k1'
+      })
+      return modifiedUrl
+    })
+    return { text: nextText, count: hits }
+  }
+
+  function applyNonLatinCodenames(srcText, vault, commit, redactLabels) {
+    if (!srcText || nonLatinTerms.length === 0) return { text: srcText, count: 0 }
+    let out = String(srcText)
+    let hits = 0
+    let idx = 0
+    while (idx < nonLatinTerms.length) {
+      const term = nonLatinTerms[idx]
+      const rx = new RegExp(escapeRx(term), 'gi')
+      out = out.replace(rx, (matched) => {
+        hits += 1
+        if (redactLabels) return '[REDACTED_CODENAME]'
+        if (commit && vault && typeof vault.getOrCreateHandle === 'function') {
+          return vault.getOrCreateHandle('c', matched)
+        }
+        return '_c1'
+      })
+      idx += 1
+    }
+    return { text: out, count: hits }
+  }
+
+  function resolveProtectArgs(arg2, arg3) {
+    const fallbackVault = globalThis.Waterbrr && globalThis.Waterbrr.vault
+    if (arg2 && typeof arg2.getOrCreateHandle === 'function') {
+      const optsObj = (arg3 && typeof arg3 === 'object') ? arg3 : {}
+      return {
+        vault: arg2,
+        opts: Object.assign({}, optsObj, { vault: arg2 })
+      }
+    }
+    const optsObj = (arg2 && typeof arg2 === 'object') ? arg2 : {}
+    const v = optsObj.vault || fallbackVault || null
+    return {
+      vault: v,
+      opts: v ? Object.assign({}, optsObj, { vault: v }) : optsObj
+    }
+  }
+
+  ed.scanAndProtectPii = function wbEnhancedScanAndProtectPii(text, arg2, arg3) {
+    const resolved = resolveProtectArgs(arg2, arg3)
+    const commit = !resolved.opts || resolved.opts.commit !== false
+    const urlPass = scrubUrlEmbeddedSecrets(text, resolved.vault, commit, false)
+    const base = origProtect.length >= 3
+      ? origProtect(urlPass.text, resolved.vault, resolved.opts)
+      : origProtect(urlPass.text, resolved.opts)
+    const cjkPass = applyNonLatinCodenames(base.text, resolved.vault, commit, false)
+    const addedCount = urlPass.count + cjkPass.count
+    if (addedCount === 0) return base
+    const nextCats = Array.isArray(base.categories) ? base.categories.slice() : []
+    if (urlPass.count > 0 && !nextCats.includes('SECRET')) nextCats.push('SECRET')
+    if (cjkPass.count > 0 && !nextCats.includes('CODENAME')) nextCats.push('CODENAME')
+    return Object.assign({}, base, {
+      text: cjkPass.text,
+      count: (base.count || 0) + addedCount,
+      categories: nextCats
+    })
+  }
+
+  ed.scanFullEnterpriseText = function wbEnhancedScanFullEnterpriseText(text, opts) {
+    const redactLabels = Boolean(opts && opts.redactLabels)
+    const commit = Boolean(opts && opts.commit)
+    const vault = (opts && opts.vault) || (globalThis.Waterbrr && globalThis.Waterbrr.vault) || null
+    const urlPass = scrubUrlEmbeddedSecrets(text, vault, commit, redactLabels)
+    const base = origFull(urlPass.text, opts)
+    const cjkPass = applyNonLatinCodenames(base.text, vault, commit, redactLabels)
+    const addedCount = urlPass.count + cjkPass.count
+    if (addedCount === 0) return base
+    const nextCats = Array.isArray(base.categories) ? base.categories.slice() : []
+    if (urlPass.count > 0 && !nextCats.includes('SECRET')) nextCats.push('SECRET')
+    if (cjkPass.count > 0 && !nextCats.includes('CODENAME')) nextCats.push('CODENAME')
+    return Object.assign({}, base, {
+      text: cjkPass.text,
+      count: (base.count || 0) + addedCount,
+      categories: nextCats
+    })
+  }
+
+  if (typeof ed.getCustomCodenames === 'function') {
+    ed.setCustomCodenames(ed.getCustomCodenames())
+  }
+  ed.__wbUrlSecretAndUnicodeReady = true
+}()

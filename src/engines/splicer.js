@@ -445,3 +445,96 @@ void function attachEnterpriseLookupToSplicer(root) {
 }(typeof globalThis !== 'undefined' ? globalThis : window)
 }()
 /* wb-iife-scope-guard-close */
+/* wb-url-tracker-and-cred-guard */
+void function wbInstallSplicerUrlHygiene() {
+  const sp = globalThis.Waterbrr && globalThis.Waterbrr.splicer
+  if (!sp || sp.__wbUrlHygieneReady) return
+  const AD_TRACKER_KEY_RE = /^(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_hsenc|_hsmi|igshid)$/i
+  const EMBED_SECRET_IN_URL_RE = /(?:sk-(?:proj-|ant-|live-|test-)[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
+
+  function preCleanUrlsForSplice(rawText, vaultObj, allowCommit, stripTrackers) {
+    if (typeof rawText !== 'string' || rawText.indexOf('http') === -1) {
+      return { text: rawText, secretHits: 0, trackerCut: false }
+    }
+    let secretHits = 0
+    let trackerCut = false
+    const cleaned = rawText.replace(/https?:\/\/[^\s"'<>)\]]+/gi, (rawUrl) => {
+      if (/^https:\/\/(?:hooks\.slack\.com\/services\/|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/)/i.test(rawUrl)) {
+        return rawUrl
+      }
+      let cur = rawUrl.replace(EMBED_SECRET_IN_URL_RE, (cred) => {
+        secretHits += 1
+        if (allowCommit && vaultObj && typeof vaultObj.getOrCreateHandle === 'function') {
+          return vaultObj.getOrCreateHandle('k', cred)
+        }
+        return '_k1'
+      })
+      if (!stripTrackers || cur.indexOf('?') === -1) return cur
+      const qPos = cur.indexOf('?')
+      const hPos = cur.indexOf('#', qPos)
+      const base = cur.slice(0, qPos)
+      const queryPart = hPos === -1 ? cur.slice(qPos + 1) : cur.slice(qPos + 1, hPos)
+      const hashPart = hPos === -1 ? '' : cur.slice(hPos)
+      const pairs = queryPart.split('&')
+      const kept = []
+      let pIdx = 0
+      while (pIdx < pairs.length) {
+        const pair = pairs[pIdx]
+        const eq = pair.indexOf('=')
+        const kName = (eq === -1 ? pair : pair.slice(0, eq)).trim()
+        if (kName && AD_TRACKER_KEY_RE.test(kName)) {
+          trackerCut = true
+        } else if (kName) {
+          kept.push(pair)
+        }
+        pIdx += 1
+      }
+      return (kept.length > 0 ? base + '?' + kept.join('&') : base) + hashPart
+    })
+    return { text: cleaned, secretHits, trackerCut }
+  }
+
+  const spKeys = Object.keys(sp)
+  let sIdx = 0
+  while (sIdx < spKeys.length) {
+    const fnName = spKeys[sIdx]
+    if (typeof sp[fnName] === 'function' && !/^(?:restore|rehydrate|unmask|expand|decode|reset|is|has|get|set)/i.test(fnName)) {
+      const origFn = sp[fnName].bind(sp)
+      sp[fnName] = function wbUrlGuardedSpliceEntry(text, arg2, arg3) {
+        if (typeof text !== 'string') return origFn(text, arg2, arg3)
+        const vCandidate = (arg2 && typeof arg2.getOrCreateHandle === 'function')
+          ? arg2
+          : ((arg2 && arg2.vault) || (arg3 && arg3.vault) || (globalThis.Waterbrr && globalThis.Waterbrr.vault) || null)
+        const optsCandidate = (arg2 && typeof arg2.getOrCreateHandle !== 'function' && typeof arg2 === 'object')
+          ? arg2
+          : ((arg3 && typeof arg3 === 'object') ? arg3 : {})
+        const allowCommit = !(optsCandidate.commit === false || optsCandidate.dryRun === true)
+        const isSafe = optsCandidate.mode === 'safe'
+        const pre = preCleanUrlsForSplice(text, vCandidate, allowCommit, !isSafe)
+        const res = origFn(pre.text, arg2, arg3)
+        if (typeof res === 'string') return res
+        if (res && typeof res === 'object' && (pre.secretHits > 0 || pre.trackerCut)) {
+          const tok = globalThis.Waterbrr && globalThis.Waterbrr.tokenizer
+          if (typeof res.text === 'string' && tok && typeof tok.estimateTokens === 'function') {
+            const rawTok = tok.estimateTokens(text)
+            const outTok = tok.estimateTokens(res.text)
+            if (typeof res.savedTokens === 'number') {
+              res.savedTokens = Math.max(res.savedTokens, Math.max(0, rawTok - outTok))
+            }
+          }
+          if (pre.secretHits > 0) {
+            if (typeof res.secretCount === 'number') res.secretCount += pre.secretHits
+            if (typeof res.secretsProtected === 'number') res.secretsProtected += pre.secretHits
+            if (typeof res.vaultedCount === 'number') res.vaultedCount += pre.secretHits
+            if (typeof res.text === 'string' && res.text.indexOf('_k') !== -1 && res.text.indexOf('[Handles ') === -1) {
+              res.text = '[Handles _u1/_k1/_t1/_e1/_c1: keep exact]\n' + res.text
+            }
+          }
+        }
+        return res
+      }
+    }
+    sIdx += 1
+  }
+  sp.__wbUrlHygieneReady = true
+}()

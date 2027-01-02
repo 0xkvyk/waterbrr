@@ -2167,3 +2167,39 @@ void function initWaterbrrEnterpriseV12Hud(root) {
     window.addEventListener('DOMContentLoaded', mount, { once: true })
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-master-toggle-live-sync */
+void function wbInstallMasterToggleLiveSync() {
+  if (typeof document === 'undefined' || typeof chrome === 'undefined' || !chrome.storage) return
+  function syncMasterHostVisibility(enabledVal) {
+    const isOn = enabledVal !== false
+    const host = document.getElementById('waterbrr-host')
+    if (host) {
+      host.hidden = !isOn
+      host.style.display = isOn ? '' : 'none'
+    }
+    const de = document.documentElement
+    if (de && !isOn) {
+      de.setAttribute('data-wb-dlp-armed', '0')
+      de.setAttribute('data-wb-file-dlp', '0')
+      de.setAttribute('data-wb-secret-dlp', '0')
+    } else if (de && isOn) {
+      de.setAttribute('data-wb-secret-dlp', '1')
+    }
+  }
+  if (chrome.storage.local && typeof chrome.storage.local.get === 'function') {
+    try {
+      chrome.storage.local.get({ enabled: true }, (snap) => {
+        if (snap && typeof snap.enabled === 'boolean') syncMasterHostVisibility(snap.enabled)
+      })
+    } catch (_e) {}
+  }
+  if (chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area && area !== 'local') return
+      if (changes && Object.prototype.hasOwnProperty.call(changes, 'enabled')) {
+        syncMasterHostVisibility(changes.enabled.newValue)
+      }
+    })
+  }
+}()

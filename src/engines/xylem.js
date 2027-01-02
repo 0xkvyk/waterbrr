@@ -410,3 +410,83 @@ void function initWaterbrrXylem(root) {
     extractHiddenSpanTexts
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-zero-measure-html-sanitizer */
+void function wbInstallZeroMeasureHtmlSanitizer() {
+  const xy = globalThis.Waterbrr && globalThis.Waterbrr.xylem
+  if (!xy || xy.__wbSanitizeHtmlReady) return
+  const SEMI_CH = String.fromCharCode(59)
+  const ZERO_STYLE_RE = new RegExp(
+    '(?:^|[' + SEMI_CH + '\\s])(?:' +
+    'display\\s*:\\s*none|' +
+    'visibility\\s*:\\s*(?:hidden|collapse)|' +
+    'opacity\\s*:\\s*0(?:\\.0+)?(?![0-9])|' +
+    'font-size\\s*:\\s*0(?:px|em|rem|%|pt|vh|vw)?(?![0-9])|' +
+    'transform\\s*:\\s*scale\\(\\s*0\\s*\\)|' +
+    'max-height\\s*:\\s*0(?:px)?(?![0-9])' +
+    ')(?=[' + SEMI_CH + '\\s"\']|$)',
+    'i'
+  )
+
+  function stripZeroMeasureHtml(rawHtml) {
+    if (typeof rawHtml !== 'string' || rawHtml.indexOf('<') === -1) return String(rawHtml || '')
+    if (typeof DOMParser !== 'undefined') {
+      try {
+        const doc = new DOMParser().parseFromString(rawHtml, 'text/html')
+        if (doc && doc.body) {
+          const all = Array.from(doc.body.querySelectorAll('*'))
+          let i = 0
+          while (i < all.length) {
+            const el = all[i]
+            const tag = el.tagName ? el.tagName.toUpperCase() : ''
+            const st = el.getAttribute('style') || ''
+            const ariaHid = el.getAttribute('aria-hidden') === 'true'
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE' || el.hasAttribute('hidden') || ariaHid || (st && ZERO_STYLE_RE.test(st))) {
+              el.remove()
+            }
+            i += 1
+          }
+          const codeNodes = Array.from(doc.body.querySelectorAll('code'))
+          let c = 0
+          while (c < codeNodes.length) {
+            const cn = codeNodes[c]
+            const txt = cn.textContent || ''
+            if (txt && txt.indexOf('`') === -1) {
+              cn.textContent = '`' + txt + '`'
+            }
+            c += 1
+          }
+          return (doc.body.textContent || '').replace(/[ \t]+/g, ' ').trim()
+        }
+      } catch (_e) {}
+    }
+    let cur = rawHtml.replace(/<(?:script|style|noscript|template)\b[^>]*>[\s\S]*?<\/(?:script|style|noscript|template)>/gi, '')
+    const leafHiddenRe = /<([a-zA-Z0-9-]+)\b([^>]*)>([^<]*)<\/\1>/g
+    let pass = 0
+    while (pass < 24) {
+      let changed = false
+      cur = cur.replace(leafHiddenRe, (full, _tag, attrs) => {
+        if (/\bhidden\b/i.test(attrs) || /\baria-hidden\s*=\s*["']true["']/i.test(attrs)) {
+          changed = true
+          return ''
+        }
+        const stM = attrs.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
+        const stVal = stM ? (stM[1] || stM[2] || '') : ''
+        if (stVal && ZERO_STYLE_RE.test(stVal)) {
+          changed = true
+          return ''
+        }
+        return full
+      })
+      if (!changed) break
+      pass += 1
+    }
+    cur = cur.replace(/<code\b[^>]*>([^<]*)<\/code>/gi, (_m, codeTxt) => '`' + codeTxt + '`')
+    return cur.replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim()
+  }
+
+  xy.sanitizeHtml = function wbSanitizeHtml(htmlStr) {
+    return stripZeroMeasureHtml(htmlStr)
+  }
+  xy.__wbSanitizeHtmlReady = true
+}()

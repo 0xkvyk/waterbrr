@@ -739,3 +739,39 @@ void function refineJsonTableEstimatorV18(root) {
 /* wb-v180-o200k-calib-end */
 }()
 /* wb-iife-scope-guard-close */
+
+/* wb-url-embedded-secret-scanner-guard */
+void function wbExposeEmbeddedUrlCredentialsToScanner() {
+  const tk = globalThis.Waterbrr && globalThis.Waterbrr.tokenizer
+  if (!tk || tk.__wbUrlCredScannerReady) return
+  const URL_RE = /https?:\/\/[^\s"'<>)\]]+/gi
+  const EMBED_CRED_RE = /(?:sk-(?:proj-|ant-|live-|test-)[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/
+
+  function unmaskCredInsideUrlForScan(rawText) {
+    if (typeof rawText !== 'string' || rawText.indexOf('http') === -1) return rawText
+    return rawText.replace(URL_RE, (u) => {
+      if (/^https:\/\/(?:hooks\.slack\.com\/services\/|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/)/i.test(u)) {
+        return u
+      }
+      const m = EMBED_CRED_RE.exec(u)
+      if (!m) return u
+      const preLen = m.index
+      const postLen = u.length - (preLen + m[0].length)
+      return ' '.repeat(preLen) + m[0] + ' '.repeat(Math.max(0, postLen))
+    })
+  }
+
+  const keys = Object.keys(tk)
+  let i = 0
+  while (i < keys.length) {
+    const k = keys[i]
+    if (typeof tk[k] === 'function' && /secret|cred|leak|sensitive/i.test(k)) {
+      const orig = tk[k].bind(tk)
+      tk[k] = function wbUrlAwareSecretScan(inputStr, a2, a3) {
+        return orig(unmaskCredInsideUrlForScan(inputStr), a2, a3)
+      }
+    }
+    i += 1
+  }
+  tk.__wbUrlCredScannerReady = true
+}()

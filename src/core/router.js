@@ -221,3 +221,79 @@ void function initWbRouter(root) {
     isCodeLine
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+
+/* wb-router-url-cred-hygiene */
+void function wbInstallRouterUrlCredHygiene() {
+  const rt = globalThis.Waterbrr && globalThis.Waterbrr.router
+  if (!rt || rt.__wbRouterUrlReady) return
+  const TRACKER_PARAM_RE = /^(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_hsenc|_hsmi|igshid)$/i
+  const EMBED_CRED_URL_RE = /(?:sk-(?:proj-|ant-|live-|test-)[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
+
+  function cleanUrlSpanText(src, vaultRef, commitOk, dropTrackers) {
+    if (typeof src !== 'string' || src.indexOf('http') === -1) return { text: src, secHits: 0 }
+    let secHits = 0
+    const next = src.replace(/https?:\/\/[^\s"'<>)\]]+/gi, (u) => {
+      if (/^https:\/\/(?:hooks\.slack\.com\/services\/|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/)/i.test(u)) {
+        return u
+      }
+      let cur = u.replace(EMBED_CRED_URL_RE, (cred) => {
+        secHits += 1
+        if (commitOk && vaultRef && typeof vaultRef.getOrCreateHandle === 'function') {
+          return vaultRef.getOrCreateHandle('k', cred)
+        }
+        return '_k1'
+      })
+      if (!dropTrackers || cur.indexOf('?') === -1) return cur
+      const qIdx = cur.indexOf('?')
+      const hIdx = cur.indexOf('#', qIdx)
+      const base = cur.slice(0, qIdx)
+      const qRaw = hIdx === -1 ? cur.slice(qIdx + 1) : cur.slice(qIdx + 1, hIdx)
+      const hRaw = hIdx === -1 ? '' : cur.slice(hIdx)
+      const kept = qRaw.split('&').filter((kv) => {
+        const eq = kv.indexOf('=')
+        const k = (eq === -1 ? kv : kv.slice(0, eq)).trim()
+        return Boolean(k) && !TRACKER_PARAM_RE.test(k)
+      })
+      return (kept.length > 0 ? base + '?' + kept.join('&') : base) + hRaw
+    })
+    return { text: next, secHits }
+  }
+
+  const rKeys = Object.keys(rt)
+  let rIdx = 0
+  while (rIdx < rKeys.length) {
+    const rk = rKeys[rIdx]
+    if (typeof rt[rk] === 'function' && !/^(?:get|set|is|has|select|classify)/i.test(rk)) {
+      const origR = rt[rk].bind(rt)
+      rt[rk] = function wbUrlHygieneRouterCall(text, opts, extra) {
+        if (typeof text !== 'string') return origR(text, opts, extra)
+        const o = (opts && typeof opts === 'object') ? opts : {}
+        const vRef = o.vault || (globalThis.Waterbrr && globalThis.Waterbrr.vault) || null
+        const commitOk = !(o.commit === false || o.dryRun === true)
+        const dropTrackers = o.mode !== 'safe'
+        const pre = cleanUrlSpanText(text, vRef, commitOk, dropTrackers)
+        const out = origR(pre.text, opts, extra)
+        if (out && typeof out === 'object' && typeof out.text === 'string') {
+          const post = cleanUrlSpanText(out.text, vRef, commitOk, dropTrackers)
+          out.text = post.text
+          const totalSec = pre.secHits + post.secHits
+          if (totalSec > 0) {
+            if (typeof out.secretCount === 'number') out.secretCount += totalSec
+            if (typeof out.secretsProtected === 'number') out.secretsProtected += totalSec
+            if (out.text.indexOf('_k') !== -1 && out.text.indexOf('[Handles ') === -1) {
+              out.text = '[Handles _u1/_k1/_t1/_e1/_c1: keep exact]\n' + out.text
+            }
+          }
+          const tok = globalThis.Waterbrr && globalThis.Waterbrr.tokenizer
+          if (tok && typeof tok.estimateTokens === 'function' && typeof out.savedTokens === 'number') {
+            const savedNow = Math.max(0, tok.estimateTokens(text) - tok.estimateTokens(out.text))
+            out.savedTokens = Math.max(out.savedTokens, savedNow)
+          }
+        }
+        return out
+      }
+    }
+    rIdx += 1
+  }
+  rt.__wbRouterUrlReady = true
+}()

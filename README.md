@@ -6,7 +6,7 @@
 
 No cloud relay. No API keys. No telemetry. No extra downloads. Everything (including the `4,500`-test invariant stress suite, the full `192,449`-token official `o200k_base` benchmark studio, and offline `ECDSA P-256` `CTRP-PASS` license verification) ships self-contained and executes 100% locally in Chrome V8 under a strict `connect-src 'none'` Content Security Policy (`0 MB` neural weights, `0` bytes cloud egress, `USD 0` runtime cost).
 
-> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the product guide (Sections 1-5) and the authoritative `66`-file architecture, invariant, and coding-law specification (Sections 6-9). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 5 through 8 in full before proposing any code or scripts.**
+> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the product guide (Sections 1-5) and the authoritative `67`-file architecture, invariant, and coding-law specification (Sections 6-9). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 5 through 8 in full before proposing any code or scripts.**
 
 ---
 
@@ -92,9 +92,9 @@ Every metric below ships **pre-bundled inside the extension** (`src/extension/be
 
 ---
 
-## 5. Verification & Automated Runtime Architecture (`13` Suites via `node tests/run-tests.mjs`)
+## 5. Verification & Automated Runtime Architecture (`14` Suites via `node tests/run-tests.mjs`)
 
-Running `node tests/run-tests.mjs` executes **all 13 automated suites synchronously** across three verification layers (`exit code 0` required):
+Running `node tests/run-tests.mjs` executes **all 14 automated suites synchronously** across three verification layers (`exit code 0` required):
 
 ### Layer 1: Real Headless Chrome CDP Runtime (`chrome.exe` - Zero Mocks)
 - **Suite 13 (`tests/e2e/real-browser-cdp.mjs` - `23` Real Browser Gates):** Spawns actual headless `chrome.exe` over `--remote-debugging-pipe`, mounts the staged MV3 extension, and drives:
@@ -133,7 +133,7 @@ Running `node tests/run-tests.mjs` executes **all 13 automated suites synchronou
 
 ---
 
-## 7. Complete `66`-File Repository Map
+## 7. Complete `67`-File Repository Map
 
 ```text
 waterbrr/
@@ -187,7 +187,7 @@ waterbrr/
 |   |-- bench-cache-local/                # PRE-BUNDLED OFFLINE BENCHMARK CORPORA (3 files: o200k-ranks, real-corpora, real-corpora-v16-clean)
 |   `-- icons/icon-{16,48,128}.png        # Extension icons
 |
-`-- tests/                                # 13 AUTOMATED V8, FUZZ & REAL CHROME CDP SUITES + PLAYWRIGHT (16 files)
+`-- tests/                                # 14 AUTOMATED V8, FUZZ, USABILITY/INTENT & REAL CHROME CDP SUITES (17 files)
     |-- run-tests.mjs                     # Synchronous 13-suite test runner (Node V8 + 50-round ECDSA fuzz + Real Chrome CDP)
     |-- helpers/env.mjs                   # Browser/V8 environment loader
     |-- unit/core-engines.mjs             # Suite 1: Core engine unit tests
@@ -202,7 +202,8 @@ waterbrr/
     |-- e2e/deep-audit-suite.mjs          # Suite 10: Cold-restart AES-GCM IndexedDB, FoveaPack pixel canvas & Copy-rehydrate tests
     |-- unit/v180-upgrade.test.mjs        # Suite 11: 83 checks (Win32 CNG<->WebCrypto, _c1/ThymusDLP, 0/80 FPR, 1.62pp drift, SWE-bench)
     |-- e2e/stringent-v180-audit.mjs      # Suite 12: 103 checks (Max-Cut guard, 50-round ECDSA fuzz, 250k cap, Compact handoff, 11-host wire)
-    |-- e2e/real-browser-cdp.mjs          # Suite 13: Real headless chrome.exe CDP runtime (Popup, Shadow DOM, Enter block, 1500 Stress, o200k)
+    |-- e2e/real-browser-cdp.mjs          # Suite 13: Real headless chrome.exe CDP runtime (Popup, Shift+Enter, Tier Cycle, Paste, File Hold, 1500 Stress)
+    |-- e2e/usability-intent-edge.mjs     # Suite 14: 20 Edge-Case (EC-01..10) & Usability/User-Intent (UI-01..10) automated gates
     `-- e2e/release-browser.py            # Optional standalone Playwright Chromium smoke script
 ```
 
