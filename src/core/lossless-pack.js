@@ -1264,3 +1264,55 @@ void function initWaterbrrLosslessPack(root) {
     optimizeStructuredOrLogs
   }
 }(typeof globalThis !== 'undefined' ? globalThis : window)
+/* wb-mixed-log-traceback-synergy */
+void function wbEnableMixedLogTracebackFolding() {
+  const lp = globalThis.Waterbrr && globalThis.Waterbrr.losslessPack
+  if (!lp || lp.__wbLogTraceSynergy || typeof lp.optimizeStructuredOrLogs !== 'function') return
+  const origOpt = lp.optimizeStructuredOrLogs.bind(lp)
+  const TRACE_PATH_SHORT_RE = /^(\s*File ")(?:[A-Za-z]:)?(?:\/|\\)(?:[^"\n]*?(?:site-packages|dist-packages)(?:\/|\\)|(?:[^"\n]*?(?:\/|\\))?testbed(?:\/|\\))([^"]+")/gm
+
+  function compactEmbeddedTraceback(txt) {
+    if (typeof txt !== 'string' || txt.indexOf('File "') === -1) return txt
+    let next = txt.replace(TRACE_PATH_SHORT_RE, '$1$2')
+    const lines = next.split('\n')
+    const out = []
+    let i = 0
+    while (i < lines.length) {
+      if (i + 3 < lines.length && /^\s*File "/.test(lines[i]) && lines[i] === lines[i + 2] && lines[i + 1] === lines[i + 3]) {
+        const f1 = lines[i]
+        const f2 = lines[i + 1]
+        let reps = 1
+        let j = i + 2
+        while (j + 1 < lines.length && lines[j] === f1 && lines[j + 1] === f2) {
+          reps += 1
+          j += 2
+        }
+        out.push(f1)
+        out.push(f2)
+        if (reps >= 2) {
+          out.push('  [... ' + (reps - 1) + 'x recursive frames omitted ...]')
+        }
+        i = j
+        continue
+      }
+      out.push(lines[i])
+      i += 1
+    }
+    return out.join('\n')
+  }
+
+  lp.optimizeStructuredOrLogs = function wbTraceAwareOptimizeStructuredOrLogs(text, opts) {
+    const res = origOpt(text, opts)
+    if (!res || typeof res.text !== 'string' || (opts && opts.mode === 'safe')) return res
+    if (res.text.indexOf('Traceback (most recent call last):') === -1) return res
+    const compacted = compactEmbeddedTraceback(res.text)
+    if (compacted === res.text) return res
+    const tok = globalThis.Waterbrr && globalThis.Waterbrr.tokenizer
+    const extraTok = tok ? Math.max(0, tok.estimateTokens(res.text) - tok.estimateTokens(compacted)) : 0
+    return Object.assign({}, res, {
+      text: compacted,
+      savedTokens: (res.savedTokens || 0) + extraTok
+    })
+  }
+  lp.__wbLogTraceSynergy = true
+}()

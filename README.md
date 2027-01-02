@@ -6,7 +6,7 @@
 
 No cloud relay. No API keys. No telemetry. No extra downloads. Everything (including the `4,500`-test invariant stress suite, the full `192,449`-token official `o200k_base` benchmark studio, and offline `ECDSA P-256` `CTRP-PASS` license verification) ships self-contained and executes 100% locally in Chrome V8 under a strict `connect-src 'none'` Content Security Policy (`0 MB` neural weights, `0` bytes cloud egress, `USD 0` runtime cost).
 
-> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the product guide (Sections 1-5) and the authoritative `67`-file architecture, invariant, and coding-law specification (Sections 6-9). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 5 through 8 in full before proposing any code or scripts.**
+> **Mandatory Onboarding Spec for AI Coding Agents:** This `README.md` serves as both the product guide (Sections 1-5) and the authoritative `69`-file architecture, invariant, and coding-law specification (Sections 6-9). **Any AI assistant inspecting, debugging, or modifying `waterbrr` must read Sections 5 through 8 in full before proposing any code or scripts.**
 
 ---
 
@@ -92,48 +92,48 @@ Every metric below ships **pre-bundled inside the extension** (`src/extension/be
 
 ---
 
-## 5. Verification & Automated Runtime Architecture (`14` Suites via `node tests/run-tests.mjs`)
+## 5. Verification & Automated Runtime Architecture (`16` Suites across 6 Pyramid Layers via `node tests/run-tests.mjs`)
 
-Running `node tests/run-tests.mjs` executes **all 14 automated suites synchronously** across three verification layers (`exit code 0` required):
+Running `node tests/run-tests.mjs` executes **all 16 automated suites synchronously** (supports `--layer=unit|api|integration|functional|stress|runtime`) across three verification layers (`exit code 0` required):
 
 ### Layer 1: Real Headless Chrome CDP Runtime (`chrome.exe` - Zero Mocks)
-- **Suite 13 (`tests/e2e/real-browser-cdp.mjs` - `23` Real Browser Gates):** Spawns actual headless `chrome.exe` over `--remote-debugging-pipe`, mounts the staged MV3 extension, and drives:
+- **Suite 13 (`tests/runtime/chromium-cdp-extension.test.mjs` - `23` Real Browser Gates):** Spawns actual headless `chrome.exe` over `--remote-debugging-pipe`, mounts the staged MV3 extension, and drives:
   - Real `private.html` popup clicks, `chrome.storage.local` cold-reopen persistence, Private Paste redaction, and native Chrome WebCrypto `ECDSA P-256` `CTRP-PASS` verify/reject.
   - Real `MAIN` + `ISOLATED` content scripts on `perplexity.ai` and `gemini.google.com`, `window.fetch` `MAIN`-world wire blocking, hardware `Input.dispatchKeyEvent` (`isTrusted: true`) `Enter` blocking + auto-vaulting, closed `#waterbrr-host` Shadow-DOM `Trim`/`Undo`, Perplexity React `#ask-input` detach/remount (`0` Blink `addRange()` warnings), Gemini `Max Cut` unqueried column survival, and `250k` quota-cap DLP fail-safe.
   - Full in-browser execution of `stress-suite.html` (`1,500 / 1,500` runs with real `<canvas>`, `CompressionStream` PDF/XLSX/DOCX, and IndexedDB `AES-256-GCM`) and `real-bench.html` (`192,449` `o200k` tokens + `0/80` dev FPR).
 
 ### Layer 2: Multi-Module V8 Runtime VM & Adversarial Fuzz Suites
-- **Suite 9 (`tests/e2e/full-pipeline-e2e.mjs` - `59` checks):** Full content-script pipeline VM, Preview/Apply/Cancel/Undo UI state machine, log habituation, and static zero-exfiltration primitive audit across `src/`.
-- **Suite 10 (`tests/e2e/deep-audit-suite.mjs` - `31` checks):** Cold-restart IndexedDB `AES-256-GCM` decryption, 2D pixel-canvas `FoveaPack`, tier monotonicity, cross-fence `DeltaSpike`, MV3 service-worker messaging, and `__wbEarlyQueue` pre-hydration capture.
-- **Suite 12 (`tests/e2e/stringent-v180-audit.mjs` - `103` checks):** Unqueried `Max Cut` column survival + unclosed JSON fence stripping, `/testbed/` root-slash stripping, 2-question coding MCQ `1 point` bloat removal, **50-round ECDSA P-256 bit-flip + rogue-keypair fuzzing**, `250k` cap fail-safe, cross-thread vault isolation + Chrysalis `Compact` selective `_c1`/`_k1` handoff, all 11 AI host POST endpoints + Slack webhook blocking, and live `HotpotQA` + `Nemotron-PII` corpus verification.
+- **Suite 9 (`tests/integration/content-pipeline-security.test.mjs` - `59` checks):** Full content-script pipeline VM, Preview/Apply/Cancel/Undo UI state machine, log habituation, and static zero-exfiltration primitive audit across `src/`.
+- **Suite 10 (`tests/integration/storage-crypto-vision-bridge.test.mjs` - `31` checks):** Cold-restart IndexedDB `AES-256-GCM` decryption, 2D pixel-canvas `FoveaPack`, tier monotonicity, cross-fence `DeltaSpike`, MV3 service-worker messaging, and `__wbEarlyQueue` pre-hydration capture.
+- **Suite 12 (`tests/functional/security-fuzz-and-corpora.test.mjs` - `103` checks):** Unqueried `Max Cut` column survival + unclosed JSON fence stripping, `/testbed/` root-slash stripping, 2-question coding MCQ `1 point` bloat removal, **50-round ECDSA P-256 bit-flip + rogue-keypair fuzzing**, `250k` cap fail-safe, cross-thread vault isolation + Chrysalis `Compact` selective `_c1`/`_k1` handoff, all 11 AI host POST endpoints + Slack webhook blocking, and live `HotpotQA` + `Nemotron-PII` corpus verification.
 
 ### Layer 3: Deterministic Engine, Crypto, Checksum & Hygiene Unit/Stress Suites
-- **Suite 1 (`tests/unit/core-engines.mjs`):** `ChromaMorph` TOON tables, `BigInt` stats, `OccamSink` pruner, `SpliceBPE`, `DeltaSpike`, and `XylemDOM`.
-- **Suite 2 (`tests/unit/submod-operon.test.mjs` - `20` checks):** `SubMod-Operon` BM25+ passage selection, `HabitatBridge` 2-hop RAG, and `router.js` tier dispatch.
-- **Suite 3 (`tests/unit/vault-isolation.test.mjs` - `12` checks):** Conversation-scoped `AES-256-GCM` isolation, `pending::<host>` SPA promotion, `_k` vs `_t` handles, and manifest load order.
-- **Suite 4 (`tests/unit/enterprise-v120.test.mjs` - `48` checks):** NRIC/FIN, Luhn, IBAN, SSN, ABA checksums, binary PDF `/FlateDecode` + `TJ`/`/ToUnicode`, sparse XLSX padding, magic-byte spoof guard, and fail-closed encrypted archives.
-- **Suite 5 (`tests/unit/triad-v060.mjs` - `8` groups):** Zero-measure CSS prompt-injection stripping, `CircumfixSchema` URL factoring, and normative modal/negation locks.
-- **Suite 6 (`tests/unit/chrysalis-v070.mjs` - `8` groups):** Multi-host thread extraction and 1-click "Move to New Chat" state capsules.
-- **Suite 7 (`tests/stress/stress-v060.mjs` - `124` checks):** Scale/ReDoS latency budgets (`<35 ms`) + recursive repo-wide **0-semicolon** and **0-em-dash** hygiene enforcement.
-- **Suite 8 (`tests/stress/stress-v070.mjs` - `13` checks):** `100+`-turn marathon compaction (`89%` saved in `~1 ms`) and malformed input fuzzing.
-- **Suite 11 (`tests/unit/v180-upgrade.test.mjs` - `83` checks):** Win32 CNG <-> WebCrypto `ECDSA P-256`, `_c1` codenames + `ThymusDLP` `3/2/1`-grams, `0/80` (`0.0%`) developer-code FPR, `1.62 pp` `o200k` calibration, `SWE-bench` `10.7%/13.7%` lift, `11`-platform host registry, and detached-DOM `Selection.addRange` guard.
+- **Suite 1 (`tests/unit/engines-core.test.mjs`):** `ChromaMorph` TOON tables, `BigInt` stats, `OccamSink` pruner, `SpliceBPE`, `DeltaSpike`, and `XylemDOM`.
+- **Suite 2 (`tests/unit/submod-operon-router.test.mjs` - `20` checks):** `SubMod-Operon` BM25+ passage selection, `HabitatBridge` 2-hop RAG, and `router.js` tier dispatch.
+- **Suite 3 (`tests/unit/vault-scope-isolation.test.mjs` - `12` checks):** Conversation-scoped `AES-256-GCM` isolation, `pending::<host>` SPA promotion, `_k` vs `_t` handles, and manifest load order.
+- **Suite 4 (`tests/unit/dlp-checksums-and-files.test.mjs` - `48` checks):** NRIC/FIN, Luhn, IBAN, SSN, ABA checksums, binary PDF `/FlateDecode` + `TJ`/`/ToUnicode`, sparse XLSX padding, magic-byte spoof guard, and fail-closed encrypted archives.
+- **Suite 5 (`tests/unit/xylem-chromamorph-pruner.test.mjs` - `8` groups):** Zero-measure CSS prompt-injection stripping, `CircumfixSchema` URL factoring, and normative modal/negation locks.
+- **Suite 6 (`tests/unit/chrysalis-compactor.test.mjs` - `8` groups):** Multi-host thread extraction and 1-click "Move to New Chat" state capsules.
+- **Suite 7 (`tests/stress/throughput-redos-hygiene.test.mjs` - `124` checks):** Scale/ReDoS latency budgets (`<35 ms`) + recursive repo-wide **0-semicolon** and **0-em-dash** hygiene enforcement.
+- **Suite 8 (`tests/stress/marathon-thread-fuzz.test.mjs` - `13` checks):** `100+`-turn marathon compaction (`89%` saved in `~1 ms`) and malformed input fuzzing.
+- **Suite 11 (`tests/unit/licensing-codenames-calibration.test.mjs` - `83` checks):** Win32 CNG <-> WebCrypto `ECDSA P-256`, `_c1` codenames + `ThymusDLP` `3/2/1`-grams, `0/80` (`0.0%`) developer-code FPR, `1.62 pp` `o200k` calibration, `SWE-bench` `10.7%/13.7%` lift, `11`-platform host registry, and detached-DOM `Selection.addRange` guard.
 
 ---
 
 ## 6. Mandatory AI-Agent Coding & Patching Contract (`8` Non-Negotiable Laws)
 
-1. **Zero Semicolons (`;`) in Hand-Authored `.js` and `.mjs`:** Enforced across `src/`, `tests/`, and `benchmarks/` by `tests/stress/stress-v060.mjs` (including comments and strings). Use `String.fromCharCode(59)` if a semicolon character is ever needed at runtime.
+1. **Zero Semicolons (`;`) in Hand-Authored `.js` and `.mjs`:** Enforced across `src/`, `tests/`, and `benchmarks/` by `tests/stress/throughput-redos-hygiene.test.mjs` (including comments and strings). Use `String.fromCharCode(59)` if a semicolon character is ever needed at runtime.
 2. **Zero Em-Dashes (`U+2014`) Repo-Wide:** Enforced across all code, comments, UI text, and Markdown. Use colons, parentheses, or spaced ASCII hyphens (` - `).
 3. **Mandatory File-Scope IIFE Isolation (`wbIsolatedFileScope`):** Wrap browser scripts in IIFEs and attach exports idempotently onto `globalThis.Waterbrr` so hot-reloads never throw top-level `SyntaxError`.
 4. **ASCII `\uXXXX` Escapes Only in JS:** Never place raw non-ASCII punctuation in `.js`/`.mjs` files (`\u00B7`, `\u2713`, `\u2192`).
 5. **Stack-Safe Iterative Loops Only:** Never use recursion or unbounded spread calls on log/table arrays.
 6. **Chrome MV3 Directory Hygiene + Detached DOM Selection Safety:** Never create `_`-prefixed folders inside root; write temp files to `[System.IO.Path]::GetTempPath()`. Always check `isDocumentConnectedNode(el)` before `Selection.prototype.addRange` so Blink never logs C++ console warnings on React/Lexical DOM remounts.
 7. **Windows PowerShell 5.1 Discipline:** Keep **at most ONE dollar-sign character per line**, prefix variables with `wb`, write UTF-8 without BOM, invoke `Code.exe` (`ELECTRON_RUN_AS_NODE=1`) synchronously via `ProcessStartInfo` + `WaitForExit()` when `node.exe` is not in `PATH`, and never rely on `.ps1` child invocation when Windows `ExecutionPolicy` is `Restricted`.
-8. **Strict `connect-src 'none'` Preservation:** Never add network endpoints, `fetch(`, `XMLHttpRequest(`, `WebSocket(`, `sendBeacon(`, or `eval(` to extension pages or core modules (`tests/e2e/full-pipeline-e2e.mjs` enforces zero network primitives).
+8. **Strict `connect-src 'none'` Preservation:** Never add network endpoints, `fetch(`, `XMLHttpRequest(`, `WebSocket(`, `sendBeacon(`, or `eval(` to extension pages or core modules (`tests/integration/content-pipeline-security.test.mjs` enforces zero network primitives).
 
 ---
 
-## 7. Complete `67`-File Repository Map
+## 7. Complete `69`-File Repository Map
 
 ```text
 waterbrr/
@@ -187,24 +187,26 @@ waterbrr/
 |   |-- bench-cache-local/                # PRE-BUNDLED OFFLINE BENCHMARK CORPORA (3 files: o200k-ranks, real-corpora, real-corpora-v16-clean)
 |   `-- icons/icon-{16,48,128}.png        # Extension icons
 |
-`-- tests/                                # 14 AUTOMATED V8, FUZZ, USABILITY/INTENT & REAL CHROME CDP SUITES (17 files)
+`-- tests/                                # 16 AUTOMATED PYRAMID SUITES: UNIT, API, INTEGRATION, FUNCTIONAL, STRESS & RUNTIME (19 files)
     |-- run-tests.mjs                     # Synchronous 13-suite test runner (Node V8 + 50-round ECDSA fuzz + Real Chrome CDP)
     |-- helpers/env.mjs                   # Browser/V8 environment loader
-    |-- unit/core-engines.mjs             # Suite 1: Core engine unit tests
-    |-- unit/submod-operon.test.mjs       # Suite 2: SubMod-Operon & Router tests
-    |-- unit/vault-isolation.test.mjs     # Suite 3: Scoped AES-GCM vault, pending::<host> promotion & manifest order tests
-    |-- unit/enterprise-v120.test.mjs     # Suite 4: Checksum PII, PDF Flate+TJ, magic-byte spoof & NestedDecommute tests
-    |-- unit/triad-v060.mjs               # Suite 5: XylemDOM, ChromaMorph & OccamSink normative-rule tests
-    |-- unit/chrysalis-v070.mjs           # Suite 6: Chrysalis thread consolidation tests
-    |-- stress/stress-v060.mjs            # Suite 7: Scale/latency gates + recursive repo-wide 0-semicolon & 0-em-dash audit
-    |-- stress/stress-v070.mjs            # Suite 8: Multi-turn marathon & fuzz suite
-    |-- e2e/full-pipeline-e2e.mjs         # Suite 9: Full pipeline VM E2E + zero-network primitive audit across src/
-    |-- e2e/deep-audit-suite.mjs          # Suite 10: Cold-restart AES-GCM IndexedDB, FoveaPack pixel canvas & Copy-rehydrate tests
-    |-- unit/v180-upgrade.test.mjs        # Suite 11: 83 checks (Win32 CNG<->WebCrypto, _c1/ThymusDLP, 0/80 FPR, 1.62pp drift, SWE-bench)
-    |-- e2e/stringent-v180-audit.mjs      # Suite 12: 103 checks (Max-Cut guard, 50-round ECDSA fuzz, 250k cap, Compact handoff, 11-host wire)
-    |-- e2e/real-browser-cdp.mjs          # Suite 13: Real headless chrome.exe CDP runtime (Popup, Shift+Enter, Tier Cycle, Paste, File Hold, 1500 Stress)
-    |-- e2e/usability-intent-edge.mjs     # Suite 14: 20 Edge-Case (EC-01..10) & Usability/User-Intent (UI-01..10) automated gates
-    `-- e2e/release-browser.py            # Optional standalone Playwright Chromium smoke script
+    |-- unit/engines-core.test.mjs             # Suite 1: Core engine unit tests
+    |-- unit/submod-operon-router.test.mjs       # Suite 2: SubMod-Operon & Router tests
+    |-- unit/vault-scope-isolation.test.mjs     # Suite 3: Scoped AES-GCM vault, pending::<host> promotion & manifest order tests
+    |-- unit/dlp-checksums-and-files.test.mjs     # Suite 4: Checksum PII, PDF Flate+TJ, magic-byte spoof & NestedDecommute tests
+    |-- unit/xylem-chromamorph-pruner.test.mjs               # Suite 5: XylemDOM, ChromaMorph & OccamSink normative-rule tests
+    |-- unit/chrysalis-compactor.test.mjs           # Suite 6: Chrysalis thread consolidation tests
+    |-- stress/throughput-redos-hygiene.test.mjs            # Suite 7: Scale/latency gates + recursive repo-wide 0-semicolon & 0-em-dash audit
+    |-- stress/marathon-thread-fuzz.test.mjs            # Suite 8: Multi-turn marathon & fuzz suite
+    |-- integration/content-pipeline-security.test.mjs         # Suite 9: Full pipeline VM E2E + zero-network primitive audit across src/
+    |-- integration/storage-crypto-vision-bridge.test.mjs          # Suite 10: Cold-restart AES-GCM IndexedDB, FoveaPack pixel canvas & Copy-rehydrate tests
+    |-- api/public-module-contracts.test.mjs  # Suite 08: Manifest/MDM schema, 19-script reload idempotency & module API contracts
+    |-- integration/cross-engine-synergy.test.mjs # Suite 11: 8-stage pipeline, 4-tier monotonicity & all 13 AI host composers
+    |-- unit/licensing-codenames-calibration.test.mjs        # Suite 11: 83 checks (Win32 CNG<->WebCrypto, _c1/ThymusDLP, 0/80 FPR, 1.62pp drift, SWE-bench)
+    |-- functional/security-fuzz-and-corpora.test.mjs      # Suite 12: 103 checks (Max-Cut guard, 50-round ECDSA fuzz, 250k cap, Compact handoff, 11-host wire)
+    |-- runtime/chromium-cdp-extension.test.mjs          # Suite 13: Real headless chrome.exe CDP runtime (Popup, Shift+Enter, Tier Cycle, Paste, File Hold, 1500 Stress)
+    |-- functional/usability-intent-edge-cases.test.mjs     # Suite 14: 20 Edge-Case (EC-01..10) & Usability/User-Intent (UI-01..10) automated gates
+    `-- runtime/playwright-smoke.py            # Optional standalone Playwright Chromium smoke script
 ```
 
 ---

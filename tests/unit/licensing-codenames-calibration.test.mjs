@@ -637,7 +637,7 @@ export async function runV180UpgradeTests() {
     'src/extension/content.js',
     'src/extension/private.js',
     'tests/run-tests.mjs',
-    'tests/unit/v180-upgrade.test.mjs'
+    'tests/unit/licensing-codenames-calibration.test.mjs'
   ]
   for (const hf of hygieneFiles) {
     const src = fs.readFileSync(hf, 'utf8')
@@ -647,7 +647,7 @@ export async function runV180UpgradeTests() {
   checks += 17
 
   console.log(
-    '[PASS] tests/unit/v180-upgrade.test.mjs: all ' + checks + ' v1.8.0 assertions green | ' +
+    '[PASS] tests/unit/licensing-codenames-calibration.test.mjs: all ' + checks + ' v1.8.0 assertions green | ' +
     'R1 drift=' + r1DriftPp.toFixed(2) + ' pp | ' +
     'SWE-bench=' + sweBalCutPct.toFixed(1) + '%/' + sweMaxCutPct.toFixed(1) + '% (' +
     sweBalRecall.toFixed(0) + '%/' + sweMaxRecall.toFixed(0) + '% syms) | Dev FPR=0/80'
@@ -655,6 +655,6 @@ export async function runV180UpgradeTests() {
   return checks
 }
 
-if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('unit/v180-upgrade.test.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('unit/licensing-codenames-calibration.test.mjs')) {
   runV180UpgradeTests()
 }

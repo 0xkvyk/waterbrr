@@ -144,6 +144,6 @@ export async function runChrysalisV070UnitTests() {
   assert.ok(liveAudit.savedTokens >= 20, '2-message weather forecast should save >=20 tokens')
   passed += 1
 
-  console.log('[PASS] tests/unit/chrysalis-v070.mjs: ' + passed + ' v0.7.0 unit test groups passed')
+  console.log('[PASS] tests/unit/chrysalis-compactor.test.mjs: ' + passed + ' v0.7.0 unit test groups passed')
   return passed
 }

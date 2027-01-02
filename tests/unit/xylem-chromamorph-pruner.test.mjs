@@ -138,6 +138,6 @@ export async function runTriadV060Tests() {
   assert.ok(wb.tokenizer.estimateTokens(fencedThreeOut.text) <= wb.tokenizer.estimateTokens(fencedThree), 'Trap #3: monotonicity must hold')
   passed += 1
 
-  console.log('[PASS] tests/unit/triad-v060.mjs: ' + passed + ' unit test groups passed')
+  console.log('[PASS] tests/unit/xylem-chromamorph-pruner.test.mjs: ' + passed + ' unit test groups passed')
   return passed
 }

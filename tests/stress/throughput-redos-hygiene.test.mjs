@@ -328,6 +328,6 @@ export async function runStressV060Suite() {
   }
   assertions += 1 + csChecked
 
-  console.log('[PASS] tests/stress/stress-v060.mjs: ' + assertions + ' assertions passed (' + docMs.toFixed(1) + 'ms 300-sent / ' + jsonMs.toFixed(1) + 'ms 200-row JSON / ' + dosMs.toFixed(1) + 'ms 60KB DoS)')
+  console.log('[PASS] tests/stress/throughput-redos-hygiene.test.mjs: ' + assertions + ' assertions passed (' + docMs.toFixed(1) + 'ms 300-sent / ' + jsonMs.toFixed(1) + 'ms 200-row JSON / ' + dosMs.toFixed(1) + 'ms 60KB DoS)')
   return assertions
 }

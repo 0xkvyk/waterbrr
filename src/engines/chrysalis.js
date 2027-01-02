@@ -110,6 +110,9 @@ void function initWaterbrrChrysalis(root) {
         .replace(/^\s*(?:You said|Gemini said|ChatGPT said)\s+/gi, '')
         .trim()
     }
+    if (typeof node.cloneNode !== 'function') {
+      return String(node.innerText || node.textContent || '').trim()
+    }
     const clone = node.cloneNode(true)
     const noisy = clone.querySelectorAll('button, svg, style, script, nav, mat-icon, source-footnote, .source-inline-chip, [aria-hidden="true"]')
     let nIdx = 0

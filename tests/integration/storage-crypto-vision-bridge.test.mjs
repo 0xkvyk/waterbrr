@@ -589,6 +589,6 @@ export async function runDeepAuditSuite() {
     for (const id of intervals) clearInterval(id)
   }
 
-  console.log('[PASS] tests/e2e/deep-audit-suite.mjs: all ' + assertions + ' deep crypto, pixel-canvas, contract-monotonicity, cross-fence diff, service-worker, and event-interceptor assertions passed')
+  console.log('[PASS] tests/integration/storage-crypto-vision-bridge.test.mjs: all ' + assertions + ' deep crypto, pixel-canvas, contract-monotonicity, cross-fence diff, service-worker, and event-interceptor assertions passed')
   return assertions
 }

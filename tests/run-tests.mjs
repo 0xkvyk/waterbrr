@@ -6,48 +6,50 @@ async function runNamedExport(modPath, exportName) {
 }
 
 async function main() {
+  const argLayer = (process.argv.slice(2).find((a) => a.startsWith('--layer=')) || '').split('=')[1] || ''
   const suites = [
-    ['1. unit/core-engines.mjs', () => import('./unit/core-engines.mjs')],
-    ['2. unit/submod-operon.test.mjs', () => import('./unit/submod-operon.test.mjs')],
-    ['3. unit/vault-isolation.test.mjs', () => import('./unit/vault-isolation.test.mjs')],
-    ['4. unit/enterprise-v120.test.mjs', () => runNamedExport('./unit/enterprise-v120.test.mjs', 'runEnterpriseV120Tests')],
-    ['5. unit/triad-v060.mjs', () => runNamedExport('./unit/triad-v060.mjs', 'runTriadV060Tests')],
-    ['6. unit/chrysalis-v070.mjs', () => runNamedExport('./unit/chrysalis-v070.mjs', 'runChrysalisV070UnitTests')],
-    ['7. stress/stress-v060.mjs', () => runNamedExport('./stress/stress-v060.mjs', 'runStressV060Suite')],
-    ['8. stress/stress-v070.mjs', () => runNamedExport('./stress/stress-v070.mjs', 'runStressV070Suite')],
-    ['9. e2e/full-pipeline-e2e.mjs', () => runNamedExport('./e2e/full-pipeline-e2e.mjs', 'runFullPipelineE2E')],
-    ['10. e2e/deep-audit-suite.mjs', () => runNamedExport('./e2e/deep-audit-suite.mjs', 'runDeepAuditSuite')],
-    ['11. unit/v180-upgrade.test.mjs', () => runNamedExport('./unit/v180-upgrade.test.mjs', 'runV180UpgradeTests')],
-    ['12. e2e/stringent-v180-audit.mjs', () => runNamedExport('./e2e/stringent-v180-audit.mjs', 'runStringentV180Audit')],
-    ['13. e2e/real-browser-cdp.mjs', () => runNamedExport('./e2e/real-browser-cdp.mjs', 'runRealBrowserCdpSuite')],
-    ['14. e2e/usability-intent-edge.mjs', () => runNamedExport('./e2e/usability-intent-edge.mjs', 'runUsabilityIntentEdgeSuite')]
+    ['[01/16 UNIT]        unit/engines-core.test.mjs', 'unit', () => import('./unit/engines-core.test.mjs')],
+    ['[02/16 UNIT]        unit/submod-operon-router.test.mjs', 'unit', () => import('./unit/submod-operon-router.test.mjs')],
+    ['[03/16 UNIT]        unit/vault-scope-isolation.test.mjs', 'unit', () => import('./unit/vault-scope-isolation.test.mjs')],
+    ['[04/16 UNIT]        unit/dlp-checksums-and-files.test.mjs', 'unit', () => runNamedExport('./unit/dlp-checksums-and-files.test.mjs', 'runEnterpriseV120Tests')],
+    ['[05/16 UNIT]        unit/xylem-chromamorph-pruner.test.mjs', 'unit', () => runNamedExport('./unit/xylem-chromamorph-pruner.test.mjs', 'runTriadV060Tests')],
+    ['[06/16 UNIT]        unit/chrysalis-compactor.test.mjs', 'unit', () => runNamedExport('./unit/chrysalis-compactor.test.mjs', 'runChrysalisV070UnitTests')],
+    ['[07/16 UNIT]        unit/licensing-codenames-calibration.test.mjs', 'unit', () => runNamedExport('./unit/licensing-codenames-calibration.test.mjs', 'runV180UpgradeTests')],
+    ['[08/16 API]         api/public-module-contracts.test.mjs', 'api', () => runNamedExport('./api/public-module-contracts.test.mjs', 'runPublicModuleContractTests')],
+    ['[09/16 INTEGRATION] integration/content-pipeline-security.test.mjs', 'integration', () => runNamedExport('./integration/content-pipeline-security.test.mjs', 'runFullPipelineE2E')],
+    ['[10/16 INTEGRATION] integration/storage-crypto-vision-bridge.test.mjs', 'integration', () => runNamedExport('./integration/storage-crypto-vision-bridge.test.mjs', 'runDeepAuditSuite')],
+    ['[11/16 INTEGRATION] integration/cross-engine-synergy.test.mjs', 'integration', () => runNamedExport('./integration/cross-engine-synergy.test.mjs', 'runCrossEngineSynergyTests')],
+    ['[12/16 FUNCTIONAL]  functional/security-fuzz-and-corpora.test.mjs', 'functional', () => runNamedExport('./functional/security-fuzz-and-corpora.test.mjs', 'runStringentV180Audit')],
+    ['[13/16 FUNCTIONAL]  functional/usability-intent-edge-cases.test.mjs', 'functional', () => runNamedExport('./functional/usability-intent-edge-cases.test.mjs', 'runUsabilityIntentEdgeSuite')],
+    ['[14/16 STRESS]      stress/throughput-redos-hygiene.test.mjs', 'stress', () => runNamedExport('./stress/throughput-redos-hygiene.test.mjs', 'runStressV060Suite')],
+    ['[15/16 STRESS]      stress/marathon-thread-fuzz.test.mjs', 'stress', () => runNamedExport('./stress/marathon-thread-fuzz.test.mjs', 'runStressV070Suite')],
+    ['[16/16 RUNTIME]     runtime/chromium-cdp-extension.test.mjs', 'runtime', () => runNamedExport('./runtime/chromium-cdp-extension.test.mjs', 'runRealBrowserCdpSuite')]
   ]
 
-  let failedCount = 0
-  let idx = 0
-  while (idx < suites.length) {
-    const entry = suites[idx]
-    const label = entry[0]
-    const runner = entry[1]
-    try {
-      await runner()
-      console.log('[SUITE PASS] ' + label)
-    } catch (err) {
-      failedCount += 1
-      console.error('[SUITE FAIL] ' + label)
-      console.error(err && err.stack ? err.stack : err)
-    }
-    idx += 1
+  const filtered = argLayer ? suites.filter((s) => s[1] === argLayer.toLowerCase()) : suites
+  if (filtered.length === 0) {
+    throw new Error('No test suites matched --layer=' + argLayer)
   }
 
-  if (failedCount > 0) {
-    console.error('[TEST SUMMARY] ' + failedCount + ' of ' + suites.length + ' suites failed.')
+  let failed = 0
+  const t0 = Date.now()
+  for (const [label, _layer, fn] of filtered) {
+    const s0 = Date.now()
+    try {
+      await fn()
+      console.log('[SUITE PASS] ' + label + ' (' + (Date.now() - s0) + 'ms)')
+    } catch (err) {
+      failed += 1
+      console.error('[SUITE FAIL] ' + label)
+      console.error(err)
+    }
+  }
+
+  if (failed > 0) {
+    console.error('[TEST SUMMARY] ' + failed + ' of ' + filtered.length + ' suites failed.')
     process.exit(1)
   }
-  console.log('[ALL 14 SUITES GREEN] 100% of waterbrr v1.8.0 Enterprise modules, engines, vault, license-meter & DLP verified!')
+  console.log('[ALL ' + filtered.length + ' SUITES GREEN in ' + (Date.now() - t0) + 'ms] Unit + API + Integration + Functional + Stress + Real Chrome CDP Runtime verified!')
 }
 
-main().catch((err) => {
-  console.error('[FATAL TEST ERROR]', err)
-  process.exit(1)
-})
+main()

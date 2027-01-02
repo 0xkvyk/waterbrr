@@ -861,16 +861,16 @@ export async function runUsabilityIntentEdgeSuite() {
     const csvContent = 'id,email,token\n1,ops@contrapoise.com,' + makeTestSecret('csv') + '\n2,dev@contrapoise.com,clean\n'
     const csvScan = wb.enterpriseDlp.scanFullEnterpriseText(csvContent, { commit: false, redactLabels: true })
     assert.ok(!csvScan.text.includes(makeTestSecret('csv')) && !csvScan.text.includes('ops@contrapoise.com'), 'UI-10: CSV scanner must scrub both email PII and API token locally')
-    assert.equal(fs.readFileSync(path.join(rootDir, 'tests/e2e/usability-intent-edge.mjs'), 'utf8').includes(SEMI), false, 'Zero semicolons in usability-intent-edge.mjs')
+    assert.equal(fs.readFileSync(path.join(rootDir, 'tests/functional/usability-intent-edge-cases.test.mjs'), 'utf8').includes(SEMI), false, 'Zero semicolons in usability-intent-edge-cases.test.mjs')
     checks += 2
 
-    console.log('[PASS] tests/e2e/usability-intent-edge.mjs: all ' + checks + ' audited Edge-Case (EC-01..10) & Usability/Intent (UI-01..10) assertions green!')
+    console.log('[PASS] tests/functional/usability-intent-edge-cases.test.mjs: all ' + checks + ' audited Edge-Case (EC-01..10) & Usability/Intent (UI-01..10) assertions green!')
     return checks
   } finally {
     tab.cleanup()
   }
 }
 
-if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('e2e/usability-intent-edge.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('functional/usability-intent-edge-cases.test.mjs')) {
   runUsabilityIntentEdgeSuite()
 }

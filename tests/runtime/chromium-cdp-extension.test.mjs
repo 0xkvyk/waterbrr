@@ -119,7 +119,7 @@ function createPipeCdpTransport(proc) {
 export async function runRealBrowserCdpSuite() {
   const bin = findRealChromiumBinary()
   if (!bin) {
-    console.log('[SKIP] No local Chrome/Edge binary found for real-browser-cdp.mjs')
+    console.log('[SKIP] No local Chrome/Edge binary found for chromium-cdp-extension.test.mjs')
     return 0
   }
 
@@ -207,6 +207,10 @@ export async function runRealBrowserCdpSuite() {
         editorHtml = '<div id="ask-input" contenteditable="true" role="textbox" data-lexical-editor="true"></div>'
       } else if (host.includes('gemini.google.com')) {
         editorHtml = '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea>'
+      } else if (host.includes('claude.ai')) {
+        editorHtml = '<div class="ProseMirror" contenteditable="true" role="textbox"></div>'
+      } else if (host.includes('chatgpt.com')) {
+        editorHtml = '<div id="prompt-textarea" contenteditable="true" role="textbox"></div>'
       }
       const pageHtml = '<!doctype html><html><head><meta charset="utf-8"><title>WB Host</title><style>' + styleStr + '</style></head><body>' +
         editorHtml + '<button id="host-send" type="button" data-testid="send-button" aria-label="Send message">Send</button></body></html>'
@@ -845,11 +849,61 @@ export async function runRealBrowserCdpSuite() {
       '})()'
     ], 45000)
     assert.ok(benchOut.includes('192,449') && benchOut.includes('0.0% (0/80)'))
+// 5. Real Chrome 7-Engine Workbench UI (workbench.html) + ChatGPT & Claude ProseMirror Runtime Mount
+    const wbTab = await openExtensionPage('src/extension/workbench.html')
+    const wbUiCheck = await waitForTargetExpr(wbTab, 'workbench.html UI ready', [
+      '(() => {',
+      '  if (document.readyState !== "complete" || !window.Waterbrr) return null',
+      '  const nsCount = Object.keys(window.Waterbrr).length',
+      '  const visibleControls = Array.from(document.querySelectorAll("textarea,button")).filter((el) => el.getBoundingClientRect().width > 0).length',
+      '  if (nsCount < 5 || visibleControls < 2) return null',
+      '  return { nsCount, visibleControls }',
+      '})()'
+    ], 12000)
+    assert.ok(wbUiCheck.nsCount >= 5 && wbUiCheck.visibleControls >= 2, 'Real Chrome workbench.html must mount engine namespaces & visible controls')
+
+    const gptTab = await openHttpsSimulatedTab('https://chatgpt.com/')
+    await waitForTargetExpr(
+      gptTab,
+      'ChatGPT ISOLATED + MAIN firewall mount',
+      "Boolean(document.getElementById('waterbrr-host') && document.getElementById('prompt-textarea') && window.__wbMainFirewallActive === true)",
+      10000
+    )
+
+    const claudeTab = await openHttpsSimulatedTab('https://claude.ai/new')
+    await waitForTargetExpr(
+      claudeTab,
+      'Claude ProseMirror ISOLATED + MAIN mount',
+      "Boolean(document.getElementById('waterbrr-host') && document.querySelector('.ProseMirror') && window.__wbMainFirewallActive === true)",
+      10000
+    )
+    const claudeSec = buildRuntimeSecret('claude')
+    await evalInTarget(claudeTab, [
+      '(() => {',
+      "  const pm = document.querySelector('.ProseMirror')",
+      '  pm.focus()',
+      '  pm.textContent = ' + JSON.stringify('Audit Claude ProseMirror with Bearer ' + claudeSec),
+      "  pm.dispatchEvent(new InputEvent('input', { bubbles: true }))",
+      '})()'
+    ])
+    const claudePill = await waitForClosedShadowPill(claudeTab, /Shield/, 4000)
+    assert.ok(claudePill.includes('Shield'), 'Real Chrome Claude ProseMirror tab must arm Shield on secret')
+    await evalInClosedWaterbrrShadow(claudeTab, [
+      'function() {',
+      '  const btn = Array.from(this.querySelectorAll("button")).find((b) => (b.textContent || "").includes("waterbrr"))',
+      '  if (btn) btn.click()',
+      '}'
+    ])
+    await sleep(320)
+    const claudeAfter = await evalInTarget(claudeTab, "document.querySelector('.ProseMirror').innerText")
+    assert.ok(!claudeAfter.includes(claudeSec), 'Real Chrome Claude ProseMirror click must vault secret locally')
+    runtimeChecks += 5
+
     assert.equal(browserWarnings.length, 0, 'Real Chromium must emit 0 Blink/addRange/SyntaxError warnings: ' + browserWarnings.join(' | '))
     assert.equal(uncaughtErrors.length, 0, 'Real Chromium must emit 0 uncaught JS exceptions: ' + uncaughtErrors.join(' | '))
     runtimeChecks += 5
 
-    console.log('[PASS] tests/e2e/real-browser-cdp.mjs: all ' + runtimeChecks + ' REAL Headless Chrome CDP runtime gates green (Popup + Expired/Forged/Valid P-256 + Shift+Enter/Enter + 3-Tier Storage Cycle + File Hold + Blink XylemDOM + 1,500 Stress + 192,449-tok Bench + 0 Blink warnings)!')
+    console.log('[PASS] tests/runtime/chromium-cdp-extension.test.mjs: all ' + runtimeChecks + ' REAL Headless Chrome CDP runtime gates green (Popup + Expired/Forged/Valid P-256 + Shift+Enter/Enter + 3-Tier Storage Cycle + File Hold + Blink XylemDOM + 1,500 Stress + 192,449-tok Bench + 0 Blink warnings)!')
     return runtimeChecks
   } finally {
     cdp.close()
@@ -864,6 +918,6 @@ function stressTabUrlCheck(tab) {
   return tab
 }
 
-if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('e2e/real-browser-cdp.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('runtime/chromium-cdp-extension.test.mjs')) {
   runRealBrowserCdpSuite()
 }

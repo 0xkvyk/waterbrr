@@ -941,11 +941,11 @@ export async function runStringentV180Audit() {
     assert.equal(netAllowedCount, 0, 'Zero secret POSTs across all 11 AI platforms may reach network')
     assertions += 14
 
-    assert.equal(fs.readFileSync(path.join(rootDir, 'tests/e2e/stringent-v180-audit.mjs'), 'utf8').includes(SEMI), false, 'Zero semicolons in stringent-v180-audit.mjs')
+    assert.equal(fs.readFileSync(path.join(rootDir, 'tests/functional/security-fuzz-and-corpora.test.mjs'), 'utf8').includes(SEMI), false, 'Zero semicolons in security-fuzz-and-corpora.test.mjs')
     assertions += 4
 
     console.log(
-      '[PASS] tests/e2e/stringent-v180-audit.mjs: all ' + assertions +
+      '[PASS] tests/functional/security-fuzz-and-corpora.test.mjs: all ' + assertions +
       ' stringent E2E, 50-round ECDSA fuzz, 250k-cap fail-safe, cross-thread Compact handoff & live corpus checks green ' +
       '(HotpotQA=' + hpBalCut.toFixed(1) + '%/' + hpBalRecall.toFixed(0) + '% facts | Nemotron=' + nemRecall.toFixed(1) + '%)'
     )
@@ -956,6 +956,6 @@ export async function runStringentV180Audit() {
   }
 }
 
-if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('e2e/stringent-v180-audit.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('functional/security-fuzz-and-corpora.test.mjs')) {
   runStringentV180Audit()
 }

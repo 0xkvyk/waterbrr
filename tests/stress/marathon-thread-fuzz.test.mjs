@@ -85,6 +85,6 @@ export async function runStressV070Suite() {
   assert.equal(um.popUndo(), null)
   assertions += 5
 
-  console.log('[PASS] tests/stress/stress-v070.mjs: ' + assertions + ' v0.7.0 marathon (' + Math.round(mRes.reductionRatio * 100) + '% saved in ' + elapsedMs.toFixed(1) + 'ms) & fuzz assertions passed')
+  console.log('[PASS] tests/stress/marathon-thread-fuzz.test.mjs: ' + assertions + ' v0.7.0 marathon (' + Math.round(mRes.reductionRatio * 100) + '% saved in ' + elapsedMs.toFixed(1) + 'ms) & fuzz assertions passed')
   return assertions
 }

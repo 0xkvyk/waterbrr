@@ -528,6 +528,6 @@ export async function runFullPipelineE2E() {
   }
   assertions += 3
 
-  console.log('[PASS] tests/e2e/full-pipeline-e2e.mjs: all ' + assertions + ' end-to-end, UI VM, habituation, and zero-exfil security assertions passed')
+  console.log('[PASS] tests/integration/content-pipeline-security.test.mjs: all ' + assertions + ' end-to-end, UI VM, habituation, and zero-exfil security assertions passed')
   return assertions
 }

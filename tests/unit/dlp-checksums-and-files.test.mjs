@@ -220,10 +220,10 @@ export async function runEnterpriseV120Tests() {
   assert.equal(Boolean(avifAud.unscannable), false, 'AVIF image with NUL header bytes must route to Image Studio rather than opaque binary hold')
   assertions += 2
 
-  console.log('[PASS] tests/unit/enterprise-v120.test.mjs: ' + assertions + ' unified vault, PII checksum, PDF Flate+TJ, and fail-closed archive assertions passed')
+  console.log('[PASS] tests/unit/dlp-checksums-and-files.test.mjs: ' + assertions + ' unified vault, PII checksum, PDF Flate+TJ, and fail-closed archive assertions passed')
   return assertions
 }
 
-if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('unit/enterprise-v120.test.mjs')) {
+if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('unit/dlp-checksums-and-files.test.mjs')) {
   runEnterpriseV120Tests()
 }
